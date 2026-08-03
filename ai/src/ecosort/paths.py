@@ -6,6 +6,7 @@ ext4, so the paths cannot be hardcoded, and they differ per machine.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import yaml
@@ -62,3 +63,27 @@ def load_paths(path: Path = PATHS_FILE) -> Paths:
             )
 
     return Paths(doc)
+
+
+def ensure_fiftyone_env(paths: Paths | None = None) -> Path:
+    """Point FiftyOne's cache at our data directory. Call BEFORE importing fiftyone.
+
+    ai/ENVIRONMENT.md tells you to export FIFTYONE_DATABASE_DIR from ~/.bashrc,
+    and that works when a human types commands into a terminal. It does not work
+    for anything script-driven: Ubuntu's ~/.bashrc returns early when the shell
+    is non-interactive, so `bash -lc`, make recipes and CI never see the export.
+
+    Getting this wrong is silent -- FiftyOne just writes tens of GB to
+    ~/.fiftyone, outside the data layout, and nobody notices until the disk
+    fills. So the setting is enforced here rather than trusted to a dotfile.
+
+    An already-set FIFTYONE_DATABASE_DIR always wins, so overriding it still works.
+    """
+    existing = os.environ.get("FIFTYONE_DATABASE_DIR")
+    if existing:
+        return Path(existing)
+
+    target = (paths or load_paths()).path("data_root") / ".fiftyone"
+    target.mkdir(parents=True, exist_ok=True)
+    os.environ["FIFTYONE_DATABASE_DIR"] = str(target)
+    return target

@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ecosort.classes import load_classes
+from ecosort.paths import ensure_fiftyone_env
 from ecosort.sources import LabelMap, detections_field, load_label_map
 
 SOURCE = "openimages_v7"
@@ -29,6 +30,9 @@ def fetch(
     Returns the export directory. max_samples=None means the full split, which
     is large -- use a small sample for the visual spot check first.
     """
+    # Must happen before fiftyone is imported: it reads the env var at import.
+    ensure_fiftyone_env()
+
     import fiftyone as fo
     import fiftyone.zoo as foz
     from fiftyone import ViewField as F

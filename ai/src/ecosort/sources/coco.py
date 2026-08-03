@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ecosort.classes import load_classes
+from ecosort.paths import ensure_fiftyone_env
 from ecosort.sources import LabelMap, detections_field, load_label_map
 
 SOURCE = "coco"
@@ -25,6 +26,9 @@ def fetch(
     seed: int = 0,
 ) -> Path:
     """Download -> filter -> relabel -> export YOLOv5 into out_dir/<split>."""
+    # Must happen before fiftyone is imported: it reads the env var at import.
+    ensure_fiftyone_env()
+
     import fiftyone as fo
     import fiftyone.zoo as foz
     from fiftyone import ViewField as F

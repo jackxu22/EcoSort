@@ -106,6 +106,24 @@ Without it, FiftyOne writes tens of GB of cache to its default location
 (`~/.fiftyone`), which sits outside our data-directory plan and is easy to miss
 when cleaning up.
 
+**This line only covers interactive shells.** Ubuntu's `~/.bashrc` starts with
+
+```sh
+case $- in
+    *i*) ;;
+      *) return;;
+esac
+```
+
+so anything non-interactive -- `bash -lc`, a make recipe, CI -- never sees the
+export. Since getting this wrong fails silently, the pipeline does not rely on
+it: `ecosort.paths.ensure_fiftyone_env()` sets the variable from `paths.yaml`
+before `fiftyone` is imported, and `01`/`02` call it. An
+already-set `FIFTYONE_DATABASE_DIR` still wins, so you can override it.
+
+The `~/.bashrc` line is still worth having -- it covers ad-hoc commands like
+`fiftyone app launch`, which do not go through our code.
+
 ### Verify
 
 ```bash

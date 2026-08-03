@@ -7,6 +7,9 @@ theater -- it stays green if you delete the body of assert_no_leakage.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 
 from ecosort.classes import class_to_id, load_classes, write_labels_txt
@@ -16,6 +19,7 @@ from ecosort.integrity import (
     sha256_of,
     write_manifest,
 )
+from ecosort.paths import ensure_fiftyone_env, load_paths
 
 
 def _image(path, content: bytes):
@@ -135,3 +139,60 @@ def test_class_ids_are_dense_and_ordered():
         "changing the class order is a breaking change: bump the version and "
         "retrain"
     )
+
+
+# --------------------------------------------------------------------------
+# FiftyOne cache location
+
+
+def _paths_file(tmp_path):
+    root = tmp_path / "data"
+    body = (
+        f"data_root: {root}\n"
+        f"runs_root: {tmp_path / 'runs'}\n"
+        f"dataset: {root / 'dataset'}\n"
+        f"test_images: {root / 'test'}\n"
+    )
+    f = tmp_path / "paths.yaml"
+    f.write_text(body, encoding="utf-8")
+    return f, root
+
+
+def test_fiftyone_env_is_set_from_paths(tmp_path, monkeypatch):
+    """The ~/.bashrc export does not reach non-interactive shells, so the code
+    has to set this itself or FiftyOne silently caches tens of GB elsewhere."""
+    monkeypatch.delenv("FIFTYONE_DATABASE_DIR", raising=False)
+    f, root = _paths_file(tmp_path)
+
+    target = ensure_fiftyone_env(load_paths(f))
+
+    assert target == root / ".fiftyone"
+    assert target.is_dir()
+    assert os.environ["FIFTYONE_DATABASE_DIR"] == str(root / ".fiftyone")
+
+
+def test_fiftyone_env_respects_existing_override(tmp_path, monkeypatch):
+    monkeypatch.setenv("FIFTYONE_DATABASE_DIR", "/somewhere/else")
+    f, _ = _paths_file(tmp_path)
+    assert ensure_fiftyone_env(load_paths(f)) == Path("/somewhere/else")
+
+
+def test_paths_rejects_9p_mount(tmp_path):
+    """Datasets on /mnt/c/ are an order of magnitude slower to read."""
+    f = tmp_path / "paths.yaml"
+    f.write_text(
+        "data_root: /mnt/c/data\nruns_root: /r\ndataset: /d\ntest_images: /t\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="9P"):
+        load_paths(f)
+
+
+def test_paths_rejects_unfilled_template(tmp_path):
+    f = tmp_path / "paths.yaml"
+    f.write_text(
+        "data_root: /home/<you>/d\nruns_root: /r\ndataset: /d\ntest_images: /t\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="placeholder"):
+        load_paths(f)
