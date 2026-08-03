@@ -1,0 +1,41 @@
+// Shared editor config. Personal preferences (themes, layout) are not committed --
+// .gitignore only lets settings.json and extensions.json through.
+{
+  // The ecosort package lives at ai/src, so without this the editor marks every
+  // `from ecosort... import` as unresolved. The code still runs (scripts bootstrap
+  // sys.path, pytest uses pythonpath in ai/pyproject.toml) -- this only teaches
+  // go-to-definition and autocomplete where to look.
+  "python.analysis.extraPaths": ["ai/src"],
+
+  // pytest's config lives in ai/pyproject.toml. Without this the Test Explorer
+  // looks in the repo root, finds no config, and shows an empty list.
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.cwd": "${workspaceFolder}/ai",
+
+  // The training venv, for WSL. Windows users working on android/ can ignore the
+  // warning if this path does not exist on their side, or pick their own
+  // interpreter -- VS Code stores that choice outside this file.
+  "python.defaultInterpreterPath": "${env:HOME}/ecosort-venv/bin/python",
+
+  // Matches .gitattributes (* text=auto eol=lf). Keeps a Windows editor from
+  // introducing CRLF that git would just normalize away, which shows up as noisy
+  // whole-file diffs.
+  "files.eol": "\n",
+
+  // Generated and downloaded trees. Hiding them keeps search results usable;
+  // they are gitignored anyway.
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "ai/data": true,
+    "ai/runs": true,
+    "android/.gradle": true,
+    "android/**/build": true
+  },
+  "search.exclude": {
+    "**/__pycache__": true,
+    "ai/data": true,
+    "ai/runs": true
+  }
+}

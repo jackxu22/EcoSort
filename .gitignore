@@ -25,7 +25,13 @@ android/.idea/
 *.keystore
 
 # IDE / OS
-.vscode/
+# Shared editor config is worth committing so everyone gets the same import
+# resolution and test discovery; personal preferences are not.
+# Same pattern as ai/data above: git cannot re-include a file whose parent
+# directory is excluded, so exclude the contents rather than the directory.
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 .DS_Store
 Thumbs.db
 
