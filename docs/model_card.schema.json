@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/ecosort/ecosort/docs/model_card.schema.json",
+  "$id": "https://raw.githubusercontent.com/goeyqihang/EcoSort/main/docs/model_card.schema.json",
   "title": "EcoSort model card",
   "description": "The handoff contract between the AI side and the Android side. Every models/<version>/ directory must contain ecosort.tflite + labels.txt + model_card.json; do not commit a version missing any of them. Shipping only the .tflite will bite you: nobody remembers whether the input is NCHW or NHWC, whether coordinates are normalized, or whether the model already runs NMS.",
   "type": "object",
