@@ -1,0 +1,15 @@
+# EcoSort class order -- the single source of truth.
+#
+# Never hardcode this order anywhere else. Every read goes through
+# ai/src/ecosort/classes.py. A class id mismatch fails silently: the model
+# trains fine, the app runs fine, it just labels every plastic bottle "paper".
+#
+# Editing this file is a breaking change: bump the version, retrain the model,
+# and regenerate models/<ver>/labels.txt in the same change.
+version: "0.1.0"
+classes:
+  - paper      # 0
+  - plastic    # 1
+  - metal      # 2
+  - glass      # 3
+  - organic    # 4

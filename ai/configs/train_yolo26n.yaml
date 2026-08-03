@@ -1,0 +1,27 @@
+# Primary YOLO26-n training config.
+#
+# These keys are passed straight through to ultralytics' YOLO.train().
+# `data` and `project` are deliberately absent: 04_train.py fills them in from
+# paths.yaml, because they are machine-specific absolute paths that must not
+# enter git.
+
+model: yolo26n.pt
+
+# 320, not 322. See docs/decisions/0001-model-and-quantization.md.
+# YOLO requires imgsz to be a multiple of 32; 322 is silently rounded to 320 by
+# Ultralytics, so you would believe you trained at 322 when you did not.
+imgsz: 320
+
+epochs: 100
+patience: 30
+batch: 64          # nano@320 leaves headroom on 8GB VRAM; safe to raise
+workers: 8
+cache: ram         # biggest win from 32GB RAM: small models bottleneck on I/O
+amp: true
+device: 0
+seed: 0
+deterministic: true
+name: yolo26n_320
+exist_ok: false
+val: true
+plots: true

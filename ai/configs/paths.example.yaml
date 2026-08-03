@@ -1,0 +1,29 @@
+# Template for machine-local absolute paths.
+#
+#   cp ai/configs/paths.example.yaml ai/configs/paths.yaml
+#   then replace <you> with your WSL username.
+#
+# paths.yaml is gitignored -- everyone's machine differs, do not commit it.
+#
+# All paths must live on WSL's ext4 (under ~), never under /mnt/c/. Reading
+# hundreds of thousands of small images across the 9P mount is an order of
+# magnitude slower.
+
+# Dataset root: raw downloads plus the merged YOLO-format dataset
+data_root: /home/<you>/ecosort-data
+
+# Training output (weights, results.csv, plots)
+runs_root: /home/<you>/ecosort-runs
+
+# Where each source lands after download (FiftyOne's YOLOv5 export)
+raw:
+  openimages: /home/<you>/ecosort-data/raw/openimages
+  coco: /home/<you>/ecosort-data/raw/coco
+
+# Output of 03_merge_split.py: the dataset actually fed to ultralytics
+dataset: /home/<you>/ecosort-data/dataset
+
+# Held-out test set: 200-300 hand-picked real-world images that no script can
+# rebuild. It never takes part in the merge; ai/data/test_manifest.txt guards
+# it by content hash.
+test_images: /home/<you>/ecosort-data/test

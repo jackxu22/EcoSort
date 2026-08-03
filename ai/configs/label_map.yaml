@@ -1,0 +1,91 @@
+# Source-dataset classes -> EcoSort's 5 classes, plus annotation filters.
+#
+# The datasets themselves never enter git. What enters git is this recipe:
+# the scripts plus this config ARE the dataset version. Anyone who clones the
+# repo and runs `make data` should end up with the same data.
+#
+# Editing this file means you changed the dataset. Bump the version and say
+# why in the commit message.
+version: "0.1.0"
+
+filters:
+  # One box covering 5+ objects. Poison for us: the model never learns where a
+  # single item ends.
+  exclude_is_group_of: true
+  # Cartoons, illustrations, photos-of-photos.
+  exclude_is_depiction: true
+  # Shots of the inside of an object (Open Images' IsInside).
+  exclude_is_inside: true
+  # Minimum box area as a fraction of the image. Our scenario is close-range
+  # handheld/tabletop capture where the object dominates the frame; anything
+  # smaller than this is usually background clutter.
+  min_box_area: 0.02
+  # Open Images annotation provenance. "xclick" means human-drawn, highest
+  # quality. An empty list means "do not filter by source".
+  openimages_source_whitelist: ["xclick"]
+
+sources:
+  openimages_v7:
+    enabled: true
+    map:
+      Bottle: plastic           # see TODO at the bottom of this file
+      Plastic bag: plastic
+      Drinking straw: plastic
+      Tin can: metal
+      Box: paper                # see TODO at the bottom of this file
+      Book: paper
+      Paper towel: paper
+      Wine glass: glass
+      Apple: organic
+      Banana: organic
+      Orange: organic
+      Broccoli: organic
+      Carrot: organic
+      Bread: organic
+
+  coco:
+    enabled: true
+    map:
+      bottle: plastic
+      cup: paper
+      wine glass: glass
+      banana: organic
+      apple: organic
+      orange: organic
+      broccoli: organic
+      carrot: organic
+
+# ---------------------------------------------------------------------------
+# TODO -- must be confirmed by human visual inspection before this is final.
+# Do not let a script or an AI decide these.
+#
+# The underlying conflict: Open Images and COCO classes describe SHAPE, while
+# EcoSort classes describe MATERIAL. They do not line up, so no lookup table
+# can fully solve this.
+#
+#   1. `Bottle` covers both plastic and glass bottles -- exactly the two
+#      classes we need to tell apart. Mapping it unconditionally to plastic
+#      injects systematic noise into the glass class.
+#      Candidate options (undecided):
+#        a. Sample 200 Bottle images, count the plastic/glass ratio, and if it
+#           is overwhelmingly plastic, accept it and note it in the report.
+#        b. Feed glass only from `Wine glass` (both sources) and keep Bottle
+#           for plastic, accepting a smaller glass class.
+#        c. Re-annotate a Bottle subset by hand (expensive; the 8-month
+#           schedule may not allow it).
+#
+#   2. `Box` mixes cardboard boxes, plastic storage bins, gift boxes, and a lot
+#      of wooden crates that are not waste at all. Currently mapped to paper.
+#      Needs the same spot check.
+#
+#   3. `cup` (COCO) is equally suspect: it covers ceramic mugs, glass tumblers,
+#      paper cups, and plastic cups. Ceramic is not one of our 5 classes.
+#
+# How to run the spot check:
+#   python ai/scripts/01_fetch_openimages.py --split validation --max-samples 200
+#   fiftyone app launch    # then page through the images
+#
+# Write the conclusion into docs/decisions/0002-label-mapping.md, then update
+# the mapping here and bump the version. Until that happens, every mapping
+# above is a PLACEHOLDER.
+# ---------------------------------------------------------------------------

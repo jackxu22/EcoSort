@@ -1,0 +1,18 @@
+# Training environment (~/ecosort-venv).
+#
+# torch / torchvision are deliberately NOT in this file. Install them first,
+# on their own:
+#
+#     pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+#
+# Why: the RTX 5060 is Blackwell (sm_120) and only the cu128 wheels support it.
+# cu121 imports fine but fails the moment a CUDA kernel runs. And an
+# --index-url line inside a requirements file applies to the whole file, which
+# would send every other package to PyTorch's index where they do not exist.
+#
+# `make setup-train` already does this in the right order.
+
+ultralytics>=8.3.0
+fiftyone>=1.0.0
+pyyaml>=6.0
+pytest>=8.0

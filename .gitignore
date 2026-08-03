@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# AI artifacts -- never enter git.
+# Written as ai/data/* rather than ai/data/ so the negation below works:
+# git cannot re-include a file whose parent directory is excluded.
+ai/data/*
+!ai/data/test_manifest.txt
+ai/runs/
+ai/configs/paths.yaml
+*.pt
+!models/**/*.tflite
+.fiftyone/
+
+# Android
+android/local.properties
+android/.gradle/
+android/**/build/
+android/.idea/
+*.apk
+*.keystore
+
+# IDE / OS
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Notebook output
+*.ipynb_checkpoints/

@@ -1,0 +1,69 @@
+# 0001 — Model choice, input resolution, and quantization
+
+- **Status**: accepted
+- **Date**: 2026-08-03
+- **Affects**: `ai/configs/train_yolo26n.yaml`, `05_export_litert.py`, the
+  `models/` contract, the experiments chapter of the report
+
+## Context
+
+EcoSort must run real-time (camera preview rate) 5-class waste detection on a
+Pixel 10, with the model executing on-device. YOLO26-n is the primary model;
+RF-DETR-Nano is an ablation comparison (not on the critical path, and the first
+thing to cut if the schedule tightens).
+
+## Decision 1: YOLO uses imgsz 320, RF-DETR uses 322
+
+We considered running **both at 322** so the comparison would have "identical
+inputs". **That is wrong.**
+
+- Ultralytics requires `imgsz` to be a **multiple of 32** (stride alignment).
+  Passing 322 does not raise -- it is **silently rounded** to 320. You believe
+  you trained at 322 when you did not, and the logs do not show it.
+- RF-DETR's patch embedding requires a **multiple of 14**.
+- The common multiples of 32 and 14 are **224 / 448**. 224 is too blurry for
+  small objects and 448 is too slow on-device. Neither is acceptable.
+
+**Decision**: do not force alignment. YOLO26-n uses `imgsz=320`, RF-DETR-Nano
+uses `322`. The difference is 0.6%; note it and justify it as negligible in the
+experiments chapter.
+
+**Guardrail in code**: `04_train.py` and `05_export_litert.py` exit with an
+error when `imgsz % 32 != 0`, so the silent rounding cannot happen again.
+
+## Decision 2: quantize to w8a32, not full int8
+
+- **w8a32** (int8 weights, fp32 activations): conversion only needs
+  `optimizations=[Optimize.DEFAULT]`, **no representative dataset**, small
+  accuracy loss, essentially zero implementation cost.
+- **w8a8** (full int8): needs a few hundred representative calibration images.
+  The only genuinely representative images we have are the held-out test set --
+  and using those for calibration puts the test set inside the model's
+  production pipeline, which makes the NFR1 numbers dirty.
+
+**Decision**: ship w8a32 for the first delivered version. If latency on the
+Pixel 10 misses the target, collect a separate calibration set that is **not**
+part of the test set, move to w8a8, and record that in its own ADR.
+
+## Decision 3: the model card is read from the artifact, not hand-written
+
+`input.layout` is the easiest field to get wrong: the PyTorch side is NCHW, but
+the LiteRT export chain (ONNX -> onnx2tf -> TFLite) usually produces **NHWC**.
+Someone writing the model card by hand copies NCHW from the training code, the
+Android side feeds NCHW, the model does not complain, and the app simply draws
+garbage boxes.
+
+**Decision**: `05_export_litert.py` reads the real input/output details from the
+interpreter and writes those into `model_card.json`. The
+`[1, 3, 320, 320] / NCHW` in `docs/model_card.example.json` is a **format
+example, not a promise** -- the exported artifact is the authority.
+
+## Consequences
+
+- The two models use different input resolutions. The report must state this
+  plainly rather than blurring it into "both around 320".
+- A non-multiple-of-32 `imgsz` makes the scripts fail. This is intentional; do
+  not "fix" it.
+- The first app version receives a w8a32 model. Switching to w8a8 later changes
+  the Android-side input preprocessing (quantization scale / zero_point), which
+  is a breaking change.

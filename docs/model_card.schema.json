@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ecosort/ecosort/docs/model_card.schema.json",
+  "title": "EcoSort model card",
+  "description": "The handoff contract between the AI side and the Android side. Every models/<version>/ directory must contain ecosort.tflite + labels.txt + model_card.json; do not commit a version missing any of them. Shipping only the .tflite will bite you: nobody remembers whether the input is NCHW or NHWC, whether coordinates are normalized, or whether the model already runs NMS.",
+  "type": "object",
+  "required": ["version", "trained_at", "input", "output", "classes", "quantize"],
+  "additionalProperties": true,
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Model release version; must match the containing directory name",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "classes_version": {
+      "type": "string",
+      "description": "The version of ai/configs/classes.yaml at export time. A mismatch means the class definition changed and the model must be retrained."
+    },
+    "trained_at": {
+      "type": "string",
+      "description": "ISO 8601 timestamp (UTC)"
+    },
+    "source_weights": {
+      "type": "string",
+      "description": "Path to the .pt used for the export, so the artifact can be traced back to a specific run"
+    },
+    "input": {
+      "type": "object",
+      "required": ["shape", "layout", "dtype", "normalize"],
+      "properties": {
+        "shape": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "layout": {
+          "enum": ["NCHW", "NHWC", "unknown"],
+          "description": "Read back out of the exported .tflite, not copied from a template. The LiteRT chain (ONNX -> onnx2tf) usually yields NHWC, unlike the PyTorch side's NCHW."
+        },
+        "dtype": { "type": "string" },
+        "normalize": {
+          "type": "string",
+          "description": "Normalization the Android side must apply before feeding a frame, e.g. \"x/255.0\""
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "required": ["shape", "format", "coords", "nms_required"],
+      "properties": {
+        "shape": {
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "format": {
+          "type": "string",
+          "description": "Field order per row, e.g. \"xyxy,score,class_id\". Getting this wrong makes the app draw garbage boxes."
+        },
+        "coords": {
+          "enum": ["normalized", "pixels"],
+          "description": "normalized = [0,1] and must be scaled back to preview size; pixels = already in the model input's pixel space"
+        },
+        "nms_required": {
+          "type": "boolean",
+          "description": "true means the model does not run NMS and the app must do it"
+        }
+      }
+    },
+    "classes": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1,
+      "description": "Must match ai/configs/classes.yaml and the sibling labels.txt exactly, including order"
+    },
+    "quantize": {
+      "type": "string",
+      "description": "w8a32 = int8 weights / fp32 activations (dynamic range); w8a8 = full int8, requires a representative dataset",
+      "examples": ["w8a32", "w8a8", "fp16", "fp32"]
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "val_map50": { "type": ["number", "null"] },
+        "val_map50_95": { "type": ["number", "null"] }
+      }
+    }
+  }
+}

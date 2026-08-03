@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Merge the sources, dedupe, split train/val, write ultralytics' dataset.yaml.
+
+The leakage check runs BEFORE anything is written to disk and raises on any
+overlap. Do not add a --force style escape hatch: a check that can be skipped
+is not a check.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from ecosort import merge  # noqa: E402
+from ecosort.integrity import IMAGE_SUFFIXES, MANIFEST_PATH, write_manifest  # noqa: E402
+from ecosort.paths import load_paths  # noqa: E402
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--val-frac", type=float, default=0.1)
+    ap.add_argument("--manifest", type=Path, default=MANIFEST_PATH)
+    ap.add_argument(
+        "--rebuild-test-manifest",
+        action="store_true",
+        help="recompute the held-out test set's hashes, write the manifest, and "
+        "exit. Only for when the test set itself changes; commit that change "
+        "separately with a justification.",
+    )
+    args = ap.parse_args()
+
+    paths = load_paths()
+    test_images = paths.path("test_images")
+
+    if args.rebuild_test_manifest:
+        if not test_images.is_dir():
+            print(f"[03] test set directory not found: {test_images}", file=sys.stderr)
+            return 1
+        files = [
+            p
+            for p in sorted(test_images.rglob("*"))
+            if p.suffix.lower() in IMAGE_SUFFIXES
+        ]
+        count = write_manifest(files, args.manifest, note=f"source dir: {test_images}")
+        print(f"[03] recorded {count} held-out test images -> {args.manifest}")
+        print(
+            "[03] Commit this change on its own and explain in the message why "
+            "the test set changed."
+        )
+        return 0
+
+    raw_dirs = [paths.path("raw", "openimages"), paths.path("raw", "coco")]
+    raw_dirs = [d for d in raw_dirs if d.is_dir()]
+    if not raw_dirs:
+        print("[03] no raw data directories found; run 01/02 first", file=sys.stderr)
+        return 1
+
+    dataset_dir = paths.path("dataset")
+    print(f"[03] merging {len(raw_dirs)} source(s) -> {dataset_dir}")
+
+    stats = merge.build(
+        raw_dirs=raw_dirs,
+        dataset_dir=dataset_dir,
+        test_images=test_images if test_images.is_dir() else None,
+        manifest=args.manifest,
+        val_frac=args.val_frac,
+    )
+
+    print(
+        f"[03] collected {stats['collected']}, dropped "
+        f"{stats['duplicates_dropped']} duplicate(s), "
+        f"train={stats['train']} val={stats['val']}"
+    )
+    print(f"[03] dataset.yaml -> {dataset_dir / 'dataset.yaml'}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

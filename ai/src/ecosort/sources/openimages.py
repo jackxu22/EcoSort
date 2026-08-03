@@ -1,0 +1,105 @@
+"""Open Images V7 -> EcoSort's 5 classes, exported as YOLOv5 format.
+
+Open Images classes describe SHAPE (Bottle, Box); ours describe MATERIAL
+(plastic, glass). No amount of code fixes that mismatch -- see the TODO at the
+bottom of configs/label_map.yaml. This module only executes the mapping the
+config states, and makes no clever inferences of its own.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ecosort.classes import load_classes
+from ecosort.sources import LabelMap, detections_field, load_label_map
+
+SOURCE = "openimages_v7"
+ZOO_NAME = "open-images-v7"
+
+
+def fetch(
+    out_dir: Path,
+    split: str = "train",
+    max_samples: int | None = None,
+    label_map: LabelMap | None = None,
+    seed: int = 0,
+) -> Path:
+    """Download -> filter -> relabel -> export YOLOv5 into out_dir/<split>.
+
+    Returns the export directory. max_samples=None means the full split, which
+    is large -- use a small sample for the visual spot check first.
+    """
+    import fiftyone as fo
+    import fiftyone.zoo as foz
+    from fiftyone import ViewField as F
+
+    lm = label_map or load_label_map()
+    mapping = lm.mapping(SOURCE)
+    if not mapping:
+        raise RuntimeError(
+            f"{SOURCE} is disabled or has an empty map in label_map.yaml; "
+            f"nothing to fetch"
+        )
+
+    dataset = foz.load_zoo_dataset(
+        ZOO_NAME,
+        split=split,
+        label_types=["detections"],
+        classes=sorted(mapping),
+        max_samples=max_samples,
+        seed=seed,
+        shuffle=max_samples is not None,
+        dataset_name=f"ecosort-oiv7-{split}",
+        drop_existing_dataset=True,
+    )
+
+    field = detections_field(dataset)
+    view = dataset.filter_labels(field, F("label").is_in(sorted(mapping)))
+
+    f = lm.filters
+    # These attributes are Open Images' annotation-quality flags. Compare with
+    # `!= True` rather than `== False`: a missing value is None, and None means
+    # "this problem was not flagged", which should pass.
+    if f.exclude_is_group_of:
+        view = view.filter_labels(field, F("IsGroupOf") != True, only_matches=False)  # noqa: E712
+    if f.exclude_is_depiction:
+        view = view.filter_labels(field, F("IsDepiction") != True, only_matches=False)  # noqa: E712
+    if f.exclude_is_inside:
+        view = view.filter_labels(field, F("IsInside") != True, only_matches=False)  # noqa: E712
+    if f.openimages_source_whitelist:
+        # An empty whitelist means "do not filter" (see the config comment).
+        allowed = list(f.openimages_source_whitelist)
+        view = view.filter_labels(
+            field, F("Source").is_in(allowed), only_matches=False
+        )
+    if f.min_box_area > 0:
+        # bounding_box is [x, y, w, h] in normalized coords, so w*h is the
+        # fraction of the image the box covers.
+        area = F("bounding_box")[2] * F("bounding_box")[3]
+        view = view.filter_labels(field, area >= f.min_box_area, only_matches=False)
+
+    # Drop images left with no boxes at all after filtering.
+    view = view.match(F(f"{field}.detections").length() > 0)
+
+    _relabel(view, field, mapping)
+
+    out = Path(out_dir) / split
+    out.mkdir(parents=True, exist_ok=True)
+    view.export(
+        export_dir=str(out),
+        dataset_type=fo.types.YOLOv5Dataset,
+        label_field=field,
+        classes=load_classes(),  # force our class order; never let the exporter sort
+        split="val",  # YOLOv5Dataset only knows train/val; merge re-splits anyway
+    )
+    return out
+
+
+def _relabel(view, field: str, mapping: dict[str, str]) -> None:
+    """Rewrite Open Images' native class names into EcoSort names in place."""
+    for sample in view.iter_samples(progress=True, autosave=True):
+        dets = sample[field]
+        if dets is None:
+            continue
+        for det in dets.detections:
+            det.label = mapping[det.label]

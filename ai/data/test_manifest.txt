@@ -1,0 +1,15 @@
+# EcoSort held-out test set -- one image content SHA256 per line.
+#
+# This is the only data artifact that enters git. What it protects is our only
+# trustworthy evaluation baseline: 200-300 hand-picked real-world images that
+# no script can rebuild.
+#
+# Generated (never hand-written) by:
+#     python ai/scripts/03_merge_split.py --rebuild-test-manifest
+#
+# It is empty right now -- the test set has not been collected yet. Until it is,
+# 03_merge_split.py refuses to run. That is deliberate: better to block the
+# pipeline than to quietly produce a dataset that looks usable while having no
+# leakage defense at all.
+#
+# Every change here should be its own commit explaining why the test set changed.

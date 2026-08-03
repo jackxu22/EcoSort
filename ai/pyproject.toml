@@ -1,0 +1,7 @@
+# Currently this only carries pytest config. `ecosort` is not meant to be
+# published as a package: scripts/ bootstrap sys.path, and tests use the
+# pythonpath setting below.
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
