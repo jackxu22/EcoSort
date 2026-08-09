@@ -14,6 +14,7 @@ from ecosort.classes import load_classes
 from ecosort.paths import ensure_fiftyone_env
 from ecosort.sources import (
     LabelMap,
+    assert_export_landed,
     assert_labels_remain,
     attribute_present,
     detections_field,
@@ -133,17 +134,26 @@ def fetch(
     )
     assert_labels_remain(view, field, SOURCE)
 
-    _relabel(view, field, mapping)
+    # Materialize before relabelling. FiftyOne views are lazy: they re-evaluate
+    # against the database whenever they are used. This view is defined by
+    # `label in ("Bottle", "Tin can", ...)`, and _relabel rewrites exactly those
+    # values to paper/plastic/metal/..., so exporting the view afterwards would
+    # match nothing and silently write an empty dataset.
+    exported = view.clone(name=f"ecosort-oiv7-{split}-export", persistent=True)
+    _relabel(exported, field, mapping)
 
     out = Path(out_dir) / split
     out.mkdir(parents=True, exist_ok=True)
-    view.export(
+    exported.export(
         export_dir=str(out),
         dataset_type=fo.types.YOLOv5Dataset,
         label_field=field,
         classes=load_classes(),  # force our class order; never let the exporter sort
         split="val",  # YOLOv5Dataset only knows train/val; merge re-splits anyway
     )
+
+    n_images, n_labels = assert_export_landed(out, len(exported), SOURCE)
+    print(f"[openimages] exported {n_images} images / {n_labels} label files -> {out}")
     return out
 
 

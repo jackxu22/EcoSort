@@ -104,6 +104,28 @@ def assert_labels_remain(view, field: str, source: str) -> None:
         )
 
 
+def assert_export_landed(out: Path, expected_images: int, source: str) -> tuple[int, int]:
+    """Verify the export actually reached disk. Returns (images, label files).
+
+    Checking the in-memory view is not enough. Twice now a view reported
+    hundreds of surviving labels and still wrote nothing: once because a filter
+    matched an attribute FiftyOne does not carry, once because relabelling
+    invalidated the lazy view that was being exported. Both times the script
+    exited 0. Count the files instead of trusting the object.
+    """
+    images = [p for p in (out / "images").rglob("*") if p.is_file()]
+    label_dir = out / "labels"
+    labels = [p for p in label_dir.rglob("*.txt")] if label_dir.is_dir() else []
+
+    if not images or not labels:
+        raise RuntimeError(
+            f"{source}: {expected_images} images passed the filters, but the "
+            f"export wrote {len(images)} image(s) and {len(labels)} label "
+            f"file(s) to {out}. Refusing to report success on an empty export."
+        )
+    return len(images), len(labels)
+
+
 def attribute_present(dataset, field: str, name: str) -> bool:
     """Does this detection attribute actually exist on the loaded data?
 

@@ -14,6 +14,7 @@ from ecosort.classes import load_classes
 from ecosort.paths import ensure_fiftyone_env
 from ecosort.sources import (
     LabelMap,
+    assert_export_landed,
     assert_labels_remain,
     detections_field,
     load_label_map,
@@ -89,17 +90,23 @@ def fetch(
     )
     assert_labels_remain(view, field, SOURCE)
 
-    _relabel(view, field, mapping)
+    # Materialize before relabelling -- see the note in openimages.py: a lazy
+    # view filtered on label values cannot survive having those values rewritten.
+    exported = view.clone(name=f"ecosort-coco-{split}-export", persistent=True)
+    _relabel(exported, field, mapping)
 
     out = Path(out_dir) / split
     out.mkdir(parents=True, exist_ok=True)
-    view.export(
+    exported.export(
         export_dir=str(out),
         dataset_type=fo.types.YOLOv5Dataset,
         label_field=field,
         classes=load_classes(),  # class order has exactly one source
         split="val",
     )
+
+    n_images, n_labels = assert_export_landed(out, len(exported), SOURCE)
+    print(f"[coco] exported {n_images} images / {n_labels} label files -> {out}")
     return out
 
 
