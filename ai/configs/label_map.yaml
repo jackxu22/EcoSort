@@ -20,9 +20,17 @@ filters:
   # handheld/tabletop capture where the object dominates the frame; anything
   # smaller than this is usually background clutter.
   min_box_area: 0.02
-  # Open Images annotation provenance. "xclick" means human-drawn, highest
-  # quality. An empty list means "do not filter by source".
-  openimages_source_whitelist: ["xclick"]
+  # Open Images annotation provenance ("xclick" means human-drawn). Empty list
+  # means do not filter.
+  #
+  # Kept empty deliberately: Open Images' CSVs have a Source column, but
+  # FiftyOne's zoo importer does not carry it onto the loaded detections.
+  # Filtering on an absent attribute matches nothing, so setting this removed
+  # all 427 labels from a 200-image sample while the script still reported
+  # success. openimages.py now raises instead of filtering blindly, so if you
+  # set this you will get an error rather than an empty dataset -- but to
+  # actually filter by provenance you have to parse the annotation CSV yourself.
+  openimages_source_whitelist: []
 
 sources:
   openimages_v7:

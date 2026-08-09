@@ -162,19 +162,41 @@ def test_fiftyone_env_is_set_from_paths(tmp_path, monkeypatch):
     """The ~/.bashrc export does not reach non-interactive shells, so the code
     has to set this itself or FiftyOne silently caches tens of GB elsewhere."""
     monkeypatch.delenv("FIFTYONE_DATABASE_DIR", raising=False)
+    monkeypatch.delenv("FIFTYONE_DATASET_ZOO_DIR", raising=False)
     f, root = _paths_file(tmp_path)
 
-    target = ensure_fiftyone_env(load_paths(f))
+    resolved = ensure_fiftyone_env(load_paths(f))
 
-    assert target == root / ".fiftyone"
-    assert target.is_dir()
+    assert resolved["FIFTYONE_DATABASE_DIR"] == root / ".fiftyone"
     assert os.environ["FIFTYONE_DATABASE_DIR"] == str(root / ".fiftyone")
+    assert (root / ".fiftyone").is_dir()
+
+
+def test_fiftyone_zoo_dir_is_also_set(tmp_path, monkeypatch):
+    """The zoo dir holds the downloaded images -- tens of GB. Its default is
+    ~/fiftyone, which is outside data_root and survives every cleanup."""
+    monkeypatch.delenv("FIFTYONE_DATABASE_DIR", raising=False)
+    monkeypatch.delenv("FIFTYONE_DATASET_ZOO_DIR", raising=False)
+    f, root = _paths_file(tmp_path)
+
+    resolved = ensure_fiftyone_env(load_paths(f))
+
+    assert resolved["FIFTYONE_DATASET_ZOO_DIR"] == root / "zoo"
+    assert os.environ["FIFTYONE_DATASET_ZOO_DIR"] == str(root / "zoo")
+    assert (root / "zoo").is_dir()
+    # Both must live under data_root, not in two different places.
+    assert resolved["FIFTYONE_DATABASE_DIR"].parent == resolved[
+        "FIFTYONE_DATASET_ZOO_DIR"
+    ].parent
 
 
 def test_fiftyone_env_respects_existing_override(tmp_path, monkeypatch):
     monkeypatch.setenv("FIFTYONE_DATABASE_DIR", "/somewhere/else")
+    monkeypatch.setenv("FIFTYONE_DATASET_ZOO_DIR", "/zoo/elsewhere")
     f, _ = _paths_file(tmp_path)
-    assert ensure_fiftyone_env(load_paths(f)) == Path("/somewhere/else")
+    resolved = ensure_fiftyone_env(load_paths(f))
+    assert resolved["FIFTYONE_DATABASE_DIR"] == Path("/somewhere/else")
+    assert resolved["FIFTYONE_DATASET_ZOO_DIR"] == Path("/zoo/elsewhere")
 
 
 def test_paths_rejects_9p_mount(tmp_path):

@@ -12,7 +12,14 @@ from pathlib import Path
 
 from ecosort.classes import load_classes
 from ecosort.paths import ensure_fiftyone_env
-from ecosort.sources import LabelMap, detections_field, load_label_map
+from ecosort.sources import (
+    LabelMap,
+    assert_labels_remain,
+    attribute_present,
+    detections_field,
+    load_label_map,
+    report_stage,
+)
 
 SOURCE = "openimages_v7"
 ZOO_NAME = "open-images-v7"
@@ -57,33 +64,74 @@ def fetch(
         drop_existing_dataset=True,
     )
 
+    # Keep it around after the process exits so `fiftyone app launch` can show
+    # it -- that is the whole point of the small-sample visual spot check.
+    dataset.persistent = True
+
     field = detections_field(dataset)
-    view = dataset.filter_labels(field, F("label").is_in(sorted(mapping)))
+    print(f"[openimages] filter funnel ({len(dataset)} images downloaded):")
+    view = report_stage(
+        dataset.filter_labels(field, F("label").is_in(sorted(mapping))),
+        field,
+        "class whitelist",
+    )
 
     f = lm.filters
     # These attributes are Open Images' annotation-quality flags. Compare with
     # `!= True` rather than `== False`: a missing value is None, and None means
     # "this problem was not flagged", which should pass.
     if f.exclude_is_group_of:
-        view = view.filter_labels(field, F("IsGroupOf") != True, only_matches=False)  # noqa: E712
+        view = report_stage(
+            view.filter_labels(field, F("IsGroupOf") != True, only_matches=False),  # noqa: E712
+            field,
+            "not IsGroupOf",
+        )
     if f.exclude_is_depiction:
-        view = view.filter_labels(field, F("IsDepiction") != True, only_matches=False)  # noqa: E712
+        view = report_stage(
+            view.filter_labels(field, F("IsDepiction") != True, only_matches=False),  # noqa: E712
+            field,
+            "not IsDepiction",
+        )
     if f.exclude_is_inside:
-        view = view.filter_labels(field, F("IsInside") != True, only_matches=False)  # noqa: E712
+        view = report_stage(
+            view.filter_labels(field, F("IsInside") != True, only_matches=False),  # noqa: E712
+            field,
+            "not IsInside",
+        )
     if f.openimages_source_whitelist:
         # An empty whitelist means "do not filter" (see the config comment).
+        # FiftyOne's importer drops Open Images' `Source` column, and filtering
+        # on an attribute that is not there matches nothing -- which silently
+        # deletes every label instead of failing. Check before filtering.
+        if not attribute_present(dataset, field, "Source"):
+            raise RuntimeError(
+                "configs/label_map.yaml sets openimages_source_whitelist="
+                f"{list(f.openimages_source_whitelist)}, but FiftyOne's Open "
+                "Images importer does not carry a `Source` attribute on "
+                "detections, so this filter would remove every label. Set it "
+                "to [] , or filter the raw annotation CSV yourself."
+            )
         allowed = list(f.openimages_source_whitelist)
-        view = view.filter_labels(
-            field, F("Source").is_in(allowed), only_matches=False
+        view = report_stage(
+            view.filter_labels(field, F("Source").is_in(allowed), only_matches=False),
+            field,
+            "Source whitelist",
         )
     if f.min_box_area > 0:
         # bounding_box is [x, y, w, h] in normalized coords, so w*h is the
         # fraction of the image the box covers.
         area = F("bounding_box")[2] * F("bounding_box")[3]
-        view = view.filter_labels(field, area >= f.min_box_area, only_matches=False)
+        view = report_stage(
+            view.filter_labels(field, area >= f.min_box_area, only_matches=False),
+            field,
+            f"area >= {f.min_box_area}",
+        )
 
     # Drop images left with no boxes at all after filtering.
-    view = view.match(F(f"{field}.detections").length() > 0)
+    view = report_stage(
+        view.match(F(f"{field}.detections").length() > 0), field, "images with boxes"
+    )
+    assert_labels_remain(view, field, SOURCE)
 
     _relabel(view, field, mapping)
 

@@ -12,7 +12,13 @@ from pathlib import Path
 
 from ecosort.classes import load_classes
 from ecosort.paths import ensure_fiftyone_env
-from ecosort.sources import LabelMap, detections_field, load_label_map
+from ecosort.sources import (
+    LabelMap,
+    assert_labels_remain,
+    detections_field,
+    load_label_map,
+    report_stage,
+)
 
 SOURCE = "coco"
 ZOO_NAME = "coco-2017"
@@ -50,19 +56,38 @@ def fetch(
         drop_existing_dataset=True,
     )
 
+    # Keep it inspectable in the FiftyOne App after the process exits.
+    dataset.persistent = True
+
     field = detections_field(dataset)
-    view = dataset.filter_labels(field, F("label").is_in(sorted(mapping)))
+    print(f"[coco] filter funnel ({len(dataset)} images downloaded):")
+    view = report_stage(
+        dataset.filter_labels(field, F("label").is_in(sorted(mapping))),
+        field,
+        "class whitelist",
+    )
 
     # COCO has no IsGroupOf / IsDepiction / IsInside; only iscrowd and
     # min_box_area have equivalents here.
-    view = view.filter_labels(field, F("iscrowd") != 1, only_matches=False)
+    view = report_stage(
+        view.filter_labels(field, F("iscrowd") != 1, only_matches=False),
+        field,
+        "not iscrowd",
+    )
 
     min_area = lm.filters.min_box_area
     if min_area > 0:
         area = F("bounding_box")[2] * F("bounding_box")[3]
-        view = view.filter_labels(field, area >= min_area, only_matches=False)
+        view = report_stage(
+            view.filter_labels(field, area >= min_area, only_matches=False),
+            field,
+            f"area >= {min_area}",
+        )
 
-    view = view.match(F(f"{field}.detections").length() > 0)
+    view = report_stage(
+        view.match(F(f"{field}.detections").length() > 0), field, "images with boxes"
+    )
+    assert_labels_remain(view, field, SOURCE)
 
     _relabel(view, field, mapping)
 

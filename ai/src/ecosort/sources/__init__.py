@@ -81,6 +81,45 @@ def load_label_map(path: Path = CONFIG_PATH) -> LabelMap:
     return label_map
 
 
+def report_stage(view, field: str, label: str):
+    """Print how many labels survive one filter stage, and return the view.
+
+    This exists because of a real failure: the openimages_source_whitelist
+    filter matched nothing, silently removed all 427 labels, and 01 still
+    printed "done" and exited 0 after exporting an empty dataset. Per-stage
+    counts make an over-aggressive filter obvious the moment it happens.
+    """
+    count = view.count(f"{field}.detections")
+    print(f"    {label:<26} labels={count:>7}  images={len(view)}")
+    return view
+
+
+def assert_labels_remain(view, field: str, source: str) -> None:
+    """Refuse to export an empty dataset."""
+    if view.count(f"{field}.detections") == 0:
+        raise RuntimeError(
+            f"{source}: the filters in configs/label_map.yaml removed every "
+            f"label. The per-stage counts above show which one. Refusing to "
+            f"export an empty dataset -- fix the filters and re-run."
+        )
+
+
+def attribute_present(dataset, field: str, name: str) -> bool:
+    """Does this detection attribute actually exist on the loaded data?
+
+    FiftyOne's zoo importers do not necessarily carry every column of the
+    source dataset. Open Images' CSVs have a `Source` column; the importer
+    drops it. Filtering on an absent attribute is always false, so it removes
+    everything rather than erroring.
+    """
+    for sample in dataset.iter_samples():
+        dets = sample[field]
+        if dets is None or not dets.detections:
+            continue
+        return name in dets.detections[0].to_dict()
+    return False
+
+
 def detections_field(dataset) -> str:
     """Work out which field holds Detections on a FiftyOne dataset.
 
