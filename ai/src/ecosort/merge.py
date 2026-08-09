@@ -46,9 +46,25 @@ def collect_pairs(raw_dir: Path) -> list[Pair]:
         )
 
     pairs: list[Pair] = []
+    seen_stems: dict[str, Path] = {}
     for image in sorted(images_root.rglob("*")):
         if image.suffix.lower() not in IMAGE_SUFFIXES:
             continue
+
+        # Images are matched to labels by stem, so two images sharing one is
+        # not a cosmetic clash: both resolve to the same .txt and one silently
+        # inherits the other's boxes. Compare case-insensitively -- foo.jpg and
+        # foo.JPG coexist on Linux but collide everywhere else.
+        key = str(image.relative_to(images_root).with_suffix("")).lower()
+        if key in seen_stems:
+            raise RuntimeError(
+                f"two images share the stem {key!r} in {raw_dir}:\n"
+                f"  {seen_stems[key]}\n  {image}\n"
+                f"They would resolve to the same label file, so one would take "
+                f"the other's boxes. Give the source's exporter unique names."
+            )
+        seen_stems[key] = image
+
         rel = image.relative_to(images_root).with_suffix(".txt")
         label = labels_root / rel
         pairs.append(Pair(image=image, label=label if label.exists() else None))

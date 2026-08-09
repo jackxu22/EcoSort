@@ -210,6 +210,46 @@ def test_paths_rejects_9p_mount(tmp_path):
         load_paths(f)
 
 
+def test_colliding_image_stems_raise(tmp_path):
+    """Two images with one stem resolve to the same .txt, so one would silently
+    take the other's boxes.
+
+    TACO hit this as batch_1/000097.jpg vs batch_2/000097.JPG, which the YOLO
+    exporter flattens to the same stem. That exact pair cannot be written on a
+    case-insensitive filesystem -- Windows would collapse it before the test
+    even runs -- so use two suffixes that stay distinct everywhere. The check
+    itself is case-insensitive and catches both shapes.
+    """
+    from ecosort.merge import collect_pairs
+
+    raw = tmp_path / "raw"
+    (raw / "images" / "val").mkdir(parents=True)
+    (raw / "labels" / "val").mkdir(parents=True)
+    (raw / "images" / "val" / "000097.jpg").write_bytes(b"a")
+    (raw / "images" / "val" / "000097.png").write_bytes(b"b")
+    (raw / "labels" / "val" / "000097.txt").write_text("0 0.5 0.5 0.2 0.2\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="share the stem"):
+        collect_pairs(raw)
+
+
+def test_distinct_stems_are_fine(tmp_path):
+    from ecosort.merge import collect_pairs
+
+    raw = tmp_path / "raw"
+    (raw / "images" / "val").mkdir(parents=True)
+    (raw / "labels" / "val").mkdir(parents=True)
+    for name in ("batch_1__000097.jpg", "batch_2__000097.jpg"):
+        (raw / "images" / "val" / name).write_bytes(b"x")
+        (raw / "labels" / "val" / name).with_suffix(".txt").write_text(
+            "0 0.5 0.5 0.2 0.2\n", encoding="utf-8"
+        )
+
+    pairs = collect_pairs(raw)
+    assert len(pairs) == 2
+    assert all(p.label is not None for p in pairs)
+
+
 def test_filters_reject_inverted_bounds():
     """min >= max would silently keep nothing."""
     from ecosort.sources import Filters

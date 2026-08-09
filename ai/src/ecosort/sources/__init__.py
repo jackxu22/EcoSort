@@ -11,6 +11,7 @@ all happen in ecosort.merge.
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -137,6 +138,21 @@ def assert_labels_remain(view, field: str, source: str) -> None:
             f"label. The per-stage counts above show which one. Refusing to "
             f"export an empty dataset -- fix the filters and re-run."
         )
+
+
+def prepare_export_dir(out: Path) -> Path:
+    """Empty the export directory before writing to it.
+
+    FiftyOne's exporter merges into whatever is already there. Re-running with
+    different filters therefore leaves the previously-exported images behind,
+    and a stale image with no matching label file is not inert -- YOLO reads it
+    as a background sample.
+    """
+    out = Path(out)
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    return out
 
 
 def assert_export_landed(out: Path, expected_images: int, source: str) -> tuple[int, int]:

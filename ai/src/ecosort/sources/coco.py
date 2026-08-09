@@ -18,6 +18,7 @@ from ecosort.sources import (
     assert_labels_remain,
     detections_field,
     load_label_map,
+    prepare_export_dir,
     report_stage,
 )
 
@@ -105,8 +106,7 @@ def fetch(
     exported = view.clone(name=export_name, persistent=True)
     _relabel(exported, field, mapping)
 
-    out = Path(out_dir) / split
-    out.mkdir(parents=True, exist_ok=True)
+    out = prepare_export_dir(Path(out_dir) / split)
     exported.export(
         export_dir=str(out),
         dataset_type=fo.types.YOLOv5Dataset,

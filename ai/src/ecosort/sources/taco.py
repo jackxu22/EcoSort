@@ -29,6 +29,7 @@ from ecosort.sources import (
     assert_labels_remain,
     detections_field,
     load_label_map,
+    prepare_export_dir,
     report_stage,
 )
 
@@ -77,6 +78,20 @@ def _subset(doc: dict, keep_categories: set[int], max_samples: int | None, seed:
         image_ids = {im["id"] for im in images}
         wanted_ann = [a for a in wanted_ann if a["image_id"] in image_ids]
 
+    # TACO's file names are only unique within their batch directory
+    # (batch_1/000097.jpg and batch_2/000097.JPG both exist), and the YOLOv5
+    # exporter flattens directories. Flatten the name ourselves, keeping the
+    # batch in it, so nothing downstream can collide -- including on
+    # case-insensitive filesystems, hence the lowercased suffix.
+    seen: set[str] = set()
+    for im in images:
+        raw = Path(im["file_name"])
+        flat = f"{'__'.join(raw.parts[:-1] + (raw.stem,))}{raw.suffix.lower()}"
+        if flat in seen:
+            raise RuntimeError(f"TACO file name still collides after flattening: {flat}")
+        seen.add(flat)
+        im["flat_name"] = flat
+
     return {
         "info": doc.get("info", {}),
         "licenses": doc.get("licenses", []),
@@ -95,7 +110,7 @@ def _download_images(images: list[dict], data_dir: Path, workers: int = 16) -> t
     """
 
     def one(image: dict) -> bool:
-        dest = data_dir / image["file_name"]
+        dest = data_dir / image["flat_name"]
         if dest.exists() and dest.stat().st_size > 0:
             return True
         url = image.get("flickr_640_url") or image.get("flickr_url")
@@ -179,9 +194,13 @@ def fetch(
         )
 
     # Drop records whose image never arrived, or the COCO importer will fail.
-    present = {im["id"] for im in subset["images"] if (data_dir / im["file_name"]).exists()}
+    present = {im["id"] for im in subset["images"] if (data_dir / im["flat_name"]).exists()}
     subset["images"] = [im for im in subset["images"] if im["id"] in present]
     subset["annotations"] = [a for a in subset["annotations"] if a["image_id"] in present]
+
+    # The importer resolves images by file_name, so point it at the flat names.
+    for im in subset["images"]:
+        im["file_name"] = im.pop("flat_name")
 
     labels_path = cache / f"annotations_subset_{split}.json"
     labels_path.write_text(json.dumps(subset), encoding="utf-8")
@@ -242,8 +261,7 @@ def fetch(
     exported = view.clone(name=export_name, persistent=True)
     _relabel(exported, field, mapping)
 
-    out = Path(out_dir) / split
-    out.mkdir(parents=True, exist_ok=True)
+    out = prepare_export_dir(Path(out_dir) / split)
     exported.export(
         export_dir=str(out),
         dataset_type=fo.types.YOLOv5Dataset,
