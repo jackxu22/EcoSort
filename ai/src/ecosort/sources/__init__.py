@@ -21,13 +21,40 @@ CONFIG_PATH = Path(__file__).resolve().parents[3] / "configs" / "label_map.yaml"
 
 @dataclass(frozen=True)
 class Filters:
-    """Parsed `filters:` block from label_map.yaml."""
+    """Parsed `filters:` block from label_map.yaml.
+
+    min/max_box_area are fractions of the image. Both bounds matter, for
+    different reasons -- see the derivation in configs/label_map.yaml.
+    """
 
     exclude_is_group_of: bool = True
     exclude_is_depiction: bool = True
     exclude_is_inside: bool = True
     min_box_area: float = 0.0
+    max_box_area: float = 1.0
     openimages_source_whitelist: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.min_box_area < self.max_box_area <= 1.0:
+            raise ValueError(
+                f"need 0 <= min_box_area ({self.min_box_area}) < max_box_area "
+                f"({self.max_box_area}) <= 1"
+            )
+
+
+def _build_filters(raw: dict, base: Filters | None = None) -> Filters:
+    """Parse a filters block, falling back to `base` for anything unset."""
+    b = base or Filters()
+    return Filters(
+        exclude_is_group_of=bool(raw.get("exclude_is_group_of", b.exclude_is_group_of)),
+        exclude_is_depiction=bool(raw.get("exclude_is_depiction", b.exclude_is_depiction)),
+        exclude_is_inside=bool(raw.get("exclude_is_inside", b.exclude_is_inside)),
+        min_box_area=float(raw.get("min_box_area", b.min_box_area)),
+        max_box_area=float(raw.get("max_box_area", b.max_box_area)),
+        openimages_source_whitelist=tuple(
+            raw.get("openimages_source_whitelist", b.openimages_source_whitelist)
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -44,28 +71,36 @@ class LabelMap:
             return {}
         return dict(spec.get("map") or {})
 
+    def filters_for(self, source: str) -> Filters:
+        """Global filters, with any per-source overrides applied.
+
+        Sources photograph genuinely different things -- TACO's median box is
+        34px at imgsz=320, Open Images' is 83px -- so a source occasionally
+        needs to deviate. The global block stays the definition of what a
+        deployment-like box looks like; an override is a documented exception.
+        """
+        spec = self.sources.get(source) or {}
+        override = spec.get("filters")
+        if not override:
+            return self.filters
+        return _build_filters(override, base=self.filters)
+
 
 def load_label_map(path: Path = CONFIG_PATH) -> LabelMap:
     from ecosort.classes import load_classes
 
     doc = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig")) or {}
-    raw_filters = doc.get("filters") or {}
-
-    filters = Filters(
-        exclude_is_group_of=bool(raw_filters.get("exclude_is_group_of", True)),
-        exclude_is_depiction=bool(raw_filters.get("exclude_is_depiction", True)),
-        exclude_is_inside=bool(raw_filters.get("exclude_is_inside", True)),
-        min_box_area=float(raw_filters.get("min_box_area", 0.0)),
-        openimages_source_whitelist=tuple(
-            raw_filters.get("openimages_source_whitelist") or ()
-        ),
-    )
 
     label_map = LabelMap(
         version=str(doc.get("version", "unknown")),
-        filters=filters,
+        filters=_build_filters(doc.get("filters") or {}),
         sources=doc.get("sources") or {},
     )
+
+    # Validate every per-source override now, so a typo fails at load time
+    # rather than midway through a multi-GB download.
+    for source_name in label_map.sources:
+        label_map.filters_for(source_name)
 
     # Every mapping target must exist in classes.yaml, otherwise the export
     # silently drops those annotations.

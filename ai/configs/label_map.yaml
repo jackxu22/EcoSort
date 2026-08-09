@@ -16,10 +16,28 @@ filters:
   exclude_is_depiction: true
   # Shots of the inside of an object (Open Images' IsInside).
   exclude_is_inside: true
-  # Minimum box area as a fraction of the image. Our scenario is close-range
-  # handheld/tabletop capture where the object dominates the frame; anything
-  # smaller than this is usually background clutter.
-  min_box_area: 0.02
+  # Box area as a fraction of the image. Both bounds are derived, not guessed --
+  # rerun scripts/ area analysis after changing a source to re-check them.
+  #
+  # LOWER BOUND -- set by the architecture, not by taste.
+  #   At imgsz=320 a box of area `a` is about 320*sqrt(a) px on a side. YOLO's
+  #   finest head has stride 8 (a 40x40 grid), and an object must span roughly
+  #   two cells (~16px, a = 0.0025) to be matched reliably. Below that the
+  #   target is one the model structurally cannot hit, so it contributes loss
+  #   noise rather than signal.
+  #     0.0025 -> 16px, 2.0 cells   (the floor)
+  #     0.0050 -> 23px, 2.8 cells   <- chosen: clear of the floor with margin
+  #     0.0200 -> 45px, 5.7 cells   (previous value; discarded 61% of TACO)
+  min_box_area: 0.005
+  #
+  # UPPER BOUND -- set by the data.
+  #   4.7% of Open Images annotations for our classes cover >=95% of the frame;
+  #   at the 99th percentile the box IS the whole image. Those carry no
+  #   localisation signal and teach the model that a valid answer can be the
+  #   entire frame, which at inference shows up as a confident box around the
+  #   whole screen -- an AR overlay that looks broken. TACO has almost none of
+  #   these (0.1%), so this bound is really about Open Images.
+  max_box_area: 0.9
   # Open Images annotation provenance ("xclick" means human-drawn). Empty list
   # means do not filter.
   #

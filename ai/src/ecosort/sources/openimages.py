@@ -77,7 +77,7 @@ def fetch(
         "class whitelist",
     )
 
-    f = lm.filters
+    f = lm.filters_for(SOURCE)
     # These attributes are Open Images' annotation-quality flags. Compare with
     # `!= True` rather than `== False`: a missing value is None, and None means
     # "this problem was not flagged", which should pass.
@@ -118,14 +118,20 @@ def fetch(
             field,
             "Source whitelist",
         )
+    # bounding_box is [x, y, w, h] in normalized coords, so w*h is the fraction
+    # of the image the box covers.
+    area = F("bounding_box")[2] * F("bounding_box")[3]
     if f.min_box_area > 0:
-        # bounding_box is [x, y, w, h] in normalized coords, so w*h is the
-        # fraction of the image the box covers.
-        area = F("bounding_box")[2] * F("bounding_box")[3]
         view = report_stage(
             view.filter_labels(field, area >= f.min_box_area, only_matches=False),
             field,
             f"area >= {f.min_box_area}",
+        )
+    if f.max_box_area < 1.0:
+        view = report_stage(
+            view.filter_labels(field, area <= f.max_box_area, only_matches=False),
+            field,
+            f"area <= {f.max_box_area}",
         )
 
     # Drop images left with no boxes at all after filtering.

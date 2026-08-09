@@ -76,13 +76,19 @@ def fetch(
         "not iscrowd",
     )
 
-    min_area = lm.filters.min_box_area
-    if min_area > 0:
-        area = F("bounding_box")[2] * F("bounding_box")[3]
+    f = lm.filters_for(SOURCE)
+    area = F("bounding_box")[2] * F("bounding_box")[3]
+    if f.min_box_area > 0:
         view = report_stage(
-            view.filter_labels(field, area >= min_area, only_matches=False),
+            view.filter_labels(field, area >= f.min_box_area, only_matches=False),
             field,
-            f"area >= {min_area}",
+            f"area >= {f.min_box_area}",
+        )
+    if f.max_box_area < 1.0:
+        view = report_stage(
+            view.filter_labels(field, area <= f.max_box_area, only_matches=False),
+            field,
+            f"area <= {f.max_box_area}",
         )
 
     view = report_stage(

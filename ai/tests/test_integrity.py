@@ -210,6 +210,74 @@ def test_paths_rejects_9p_mount(tmp_path):
         load_paths(f)
 
 
+def test_filters_reject_inverted_bounds():
+    """min >= max would silently keep nothing."""
+    from ecosort.sources import Filters
+
+    with pytest.raises(ValueError):
+        Filters(min_box_area=0.9, max_box_area=0.1)
+    with pytest.raises(ValueError):
+        Filters(min_box_area=0.5, max_box_area=0.5)
+    with pytest.raises(ValueError):
+        Filters(max_box_area=1.5)
+
+
+def test_per_source_filters_override_the_global_block(tmp_path):
+    """Sources photograph different things, so one may deviate -- but only in
+    the fields it names."""
+    from ecosort.sources import load_label_map
+
+    f = tmp_path / "label_map.yaml"
+    f.write_text(
+        "version: '1'\n"
+        "filters:\n"
+        "  min_box_area: 0.02\n"
+        "  max_box_area: 0.9\n"
+        "  exclude_is_group_of: true\n"
+        "sources:\n"
+        "  taco:\n"
+        "    enabled: true\n"
+        "    filters:\n"
+        "      min_box_area: 0.005\n"
+        "    map:\n"
+        "      Drink can: metal\n"
+        "  openimages_v7:\n"
+        "    enabled: true\n"
+        "    map:\n"
+        "      Tin can: metal\n",
+        encoding="utf-8",
+    )
+    lm = load_label_map(f)
+
+    assert lm.filters_for("taco").min_box_area == 0.005
+    # untouched fields still come from the global block
+    assert lm.filters_for("taco").max_box_area == 0.9
+    assert lm.filters_for("taco").exclude_is_group_of is True
+    # a source with no override gets the global block unchanged
+    assert lm.filters_for("openimages_v7").min_box_area == 0.02
+
+
+def test_bad_per_source_filters_fail_at_load(tmp_path):
+    """A typo must fail before a multi-GB download, not halfway through it."""
+    from ecosort.sources import load_label_map
+
+    f = tmp_path / "label_map.yaml"
+    f.write_text(
+        "version: '1'\n"
+        "sources:\n"
+        "  taco:\n"
+        "    enabled: true\n"
+        "    filters:\n"
+        "      min_box_area: 0.95\n"
+        "      max_box_area: 0.10\n"
+        "    map:\n"
+        "      Drink can: metal\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        load_label_map(f)
+
+
 def test_paths_rejects_unfilled_template(tmp_path):
     f = tmp_path / "paths.yaml"
     f.write_text(
