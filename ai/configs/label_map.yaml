@@ -63,6 +63,70 @@ sources:
       broccoli: organic
       carrot: organic
 
+  # TACO (Trash Annotations in Context), MIT licence, 1500 images / 4784 anns.
+  # Unlike the two above, TACO's taxonomy is already material-aware, which is
+  # why it is here: `Glass bottle` and `Clear plastic bottle` are separate
+  # categories, so the Bottle ambiguity that poisons the Open Images mapping
+  # simply does not arise. Counts below are TACO's own annotation totals.
+  taco:
+    enabled: true
+    map:
+      # --- containers you would actually hold up to the camera ---
+      Clear plastic bottle: plastic      # 285
+      Other plastic bottle: plastic      # 50
+      Glass bottle: glass                # 104  <- the distinction Open Images cannot make
+      Drink can: metal                   # 229  <- aluminium beverage cans
+      Food Can: metal                    # 34
+      Glass jar: glass                   # 6
+      Paper cup: paper                   # 67
+      Disposable plastic cup: plastic    # 104
+      Glass cup: glass                   # 6
+      Other plastic cup: plastic         # 2
+      Aluminium foil: metal              # 62
+      Scrap metal: metal                 # 20
+
+      # --- cartons: liquid paperboard is a composite, not pure paper ---
+      Corrugated carton: paper           # 64
+      Other carton: paper                # 93
+      Meal carton: paper                 # 30
+      Egg carton: paper                  # 11
+      Pizza box: paper                   # 3
+      # Drink carton: paper              # 45  -- TODO: plastic-lined + foil.
+      #   Malaysia's recyclers often refuse these. Decide with the team.
+
+      # --- loose paper ---
+      Normal paper: paper                # 82
+      Magazine paper: paper              # 12
+      Paper bag: paper                   # 27
+
+# --------------------------------------------------------------------------
+# Deliberately NOT mapped, with reasons. Uncomment only after deciding.
+#
+#   Cigarette              667  biggest category in TACO, and irrelevant to us
+#   Unlabeled litter       517  no material information at all
+#   Plastic film           451  }
+#   Other plastic wrapper  260  } the largest plastic categories, but film and
+#   Single-use carrier bag  61  } wrappers look nothing like bottles and are
+#   Crisp packet            39  } worth ~nothing in Malaysia. Including them
+#   Garbage bag             31  } would let `plastic` be dominated by a shape
+#                               } the app does not care about.
+#   Broken glass           138  not something a user picks up and sorts
+#   Plastic bottle cap     209  }
+#   Metal bottle cap        80  } caps and pop tabs are tiny -- most fall below
+#   Pop tab                 99  } min_box_area anyway. Revisit if the product
+#   Metal lid               10  } direction makes small metal parts matter.
+#   Plastic straw          157  low value, easily confused with pens/sticks
+#   Styrofoam piece        112  not one of our 5 classes
+#   Tissues                 42  contaminated paper, not recyclable
+#   Food waste               8  the only organic source in TACO -- far too few
+#                               to train the organic class from
+#
+# Note what that last line means: TACO cannot supply `organic` at all. If the
+# team keeps that class, it has to come from elsewhere (Open Images has ~940
+# annotations across Bread/Orange/Apple/Broccoli/Banana/Carrot). If the class
+# is dropped, TACO alone covers the remaining four.
+# --------------------------------------------------------------------------
+
 # ---------------------------------------------------------------------------
 # TODO -- must be confirmed by human visual inspection before this is final.
 # Do not let a script or an AI decide these.
