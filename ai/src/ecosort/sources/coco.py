@@ -92,7 +92,11 @@ def fetch(
 
     # Materialize before relabelling -- see the note in openimages.py: a lazy
     # view filtered on label values cannot survive having those values rewritten.
-    exported = view.clone(name=f"ecosort-coco-{split}-export", persistent=True)
+    # Mirrors drop_existing_dataset above: these scripts must be re-runnable.
+    export_name = f"ecosort-coco-{split}-export"
+    if fo.dataset_exists(export_name):
+        fo.delete_dataset(export_name)
+    exported = view.clone(name=export_name, persistent=True)
     _relabel(exported, field, mapping)
 
     out = Path(out_dir) / split

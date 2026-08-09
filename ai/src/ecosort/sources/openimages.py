@@ -139,7 +139,11 @@ def fetch(
     # `label in ("Bottle", "Tin can", ...)`, and _relabel rewrites exactly those
     # values to paper/plastic/metal/..., so exporting the view afterwards would
     # match nothing and silently write an empty dataset.
-    exported = view.clone(name=f"ecosort-oiv7-{split}-export", persistent=True)
+    # Mirrors drop_existing_dataset above: these scripts must be re-runnable.
+    export_name = f"ecosort-oiv7-{split}-export"
+    if fo.dataset_exists(export_name):
+        fo.delete_dataset(export_name)
+    exported = view.clone(name=export_name, persistent=True)
     _relabel(exported, field, mapping)
 
     out = Path(out_dir) / split
