@@ -53,9 +53,20 @@ def _yolo_dir() -> Path:
     return root
 
 
-def _read_label(path: Path) -> list[tuple[str, list[float]]]:
-    """YOLO cx,cy,w,h (normalised) -> FiftyOne's top-left x,y,w,h."""
-    out = []
+def _read_label(path: Path) -> tuple[list[tuple[str, list[float]]], int, int]:
+    """YOLO cx,cy,w,h (normalised) -> FiftyOne's top-left x,y,w,h.
+
+    Returns (boxes, clipped, dropped).
+
+    3.9% of this archive's boxes run past the image edge. Most overshoot by a
+    fraction of a pixel, but some are substantial -- one aluminium can is
+    annotated 1.047 of the image tall. They are clipped rather than kept: the
+    object really does touch the edge, so the box should stop there, and
+    merge.validate_labels refuses anything outside [0,1] anyway.
+    """
+    out: list[tuple[str, list[float]]] = []
+    clipped = dropped = 0
+
     for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
         if not line:
@@ -70,8 +81,20 @@ def _read_label(path: Path) -> list[tuple[str, list[float]]]:
                 f"defines {sorted(CLASS_IDS)}"
             )
         cx, cy, w, h = (float(v) for v in parts[1:])
-        out.append((CLASS_IDS[cid], [cx - w / 2, cy - h / 2, w, h]))
-    return out
+
+        x1, y1 = cx - w / 2, cy - h / 2
+        x2, y2 = cx + w / 2, cy + h / 2
+        if x1 < 0 or y1 < 0 or x2 > 1 or y2 > 1:
+            clipped += 1
+            x1, y1 = max(0.0, x1), max(0.0, y1)
+            x2, y2 = min(1.0, x2), min(1.0, y2)
+
+        if x2 - x1 <= 0 or y2 - y1 <= 0:
+            dropped += 1
+            continue
+        out.append((CLASS_IDS[cid], [x1, y1, x2 - x1, y2 - y1]))
+
+    return out, clipped, dropped
 
 
 def fetch(
@@ -113,7 +136,7 @@ def fetch(
     dataset = fo.Dataset(name)
 
     samples = []
-    missing_image = skipped_suffix = 0
+    missing_image = skipped_suffix = total_clipped = total_dropped = 0
     for label_path in label_files:
         image_path = None
         for suffix in (".jpg", ".JPG", ".jpeg", ".png"):
@@ -129,10 +152,10 @@ def fetch(
                 missing_image += 1
             continue
 
-        detections = [
-            fo.Detection(label=native, bounding_box=box)
-            for native, box in _read_label(label_path)
-        ]
+        boxes, clipped, dropped = _read_label(label_path)
+        total_clipped += clipped
+        total_dropped += dropped
+        detections = [fo.Detection(label=native, bounding_box=box) for native, box in boxes]
         if detections:
             samples.append(
                 fo.Sample(
@@ -145,6 +168,11 @@ def fetch(
         print(
             f"[drinking_waste] skipped {missing_image} labels with no image and "
             f"{skipped_suffix} HEIC-only entries"
+        )
+    if total_clipped or total_dropped:
+        print(
+            f"[drinking_waste] clipped {total_clipped} boxes to the image bounds, "
+            f"dropped {total_dropped} that were empty afterwards"
         )
     dataset.add_samples(samples)
     dataset.persistent = True
