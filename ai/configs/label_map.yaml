@@ -134,6 +134,26 @@ sources:
       # Trash: ...                       # 237 -- mixed/unsorted, no material
       # Garbage: ...                     # 80  -- same
 
+  # arkadiyhacks/drinking-waste-classification on Kaggle, ~4800 photographs of
+  # a single drink container, already in YOLO format. Closest public source to
+  # how EcoSort is actually used, and the first one with enough metal: 1059
+  # aluminium can boxes against 606 from TACO and hf_garbage combined.
+  #
+  # The archive ships class ids only. The id -> name mapping was recovered by
+  # cross-referencing every label file's filename prefix against the ids inside
+  # it: 0 AluCan, 1 Glass, 2 HDPEM, 3 PET.
+  drinking_waste:
+    enabled: true
+    map:
+      AluCan: metal                      # 1059
+      Glass: glass                       # 1386
+      PET: plastic                       # 1489
+      HDPEM: plastic                     # 1026 -- HDPE milk bottles
+      # NOTE: PET + HDPEM together give plastic 2515 boxes, which would make it
+      # roughly double every other class. Revisit once the class list is final;
+      # dropping HDPEM is the obvious lever, and in Malaysia plain milk bottles
+      # are worth nothing anyway.
+
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.
 #
