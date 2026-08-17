@@ -30,6 +30,22 @@ class Pair:
     label: Path | None
 
 
+def find_export_dirs(raw_root: Path) -> list[Path]:
+    """Every YOLOv5 export under raw_root, at any depth.
+
+    Sources write to <raw>/<source>/<split>/, so the exports sit one level
+    deeper than the per-source directory -- and each new source would otherwise
+    have to be added to 03_merge_split.py by hand, which is exactly how TACO
+    came to be silently left out of the merge. Discover them instead.
+    """
+    raw_root = Path(raw_root)
+    if not raw_root.is_dir():
+        return []
+    return sorted(
+        images.parent for images in raw_root.rglob("images") if images.is_dir()
+    )
+
+
 def collect_pairs(raw_dir: Path) -> list[Pair]:
     """Collect (image, label) pairs from a YOLOv5-format export directory.
 

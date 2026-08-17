@@ -233,6 +233,32 @@ def test_colliding_image_stems_raise(tmp_path):
         collect_pairs(raw)
 
 
+def test_find_export_dirs_discovers_nested_sources(tmp_path):
+    """Sources export to <raw>/<source>/<split>/, one level below the per-source
+    directory. Enumerating sources by hand is how TACO got left out of the
+    merge entirely."""
+    from ecosort.merge import find_export_dirs
+
+    raw = tmp_path / "raw"
+    for rel in ("openimages/validation", "taco/train", "coco/train"):
+        (raw / rel / "images" / "val").mkdir(parents=True)
+        (raw / rel / "labels" / "val").mkdir(parents=True)
+    (raw / "notes.txt").write_text("not an export", encoding="utf-8")
+
+    found = find_export_dirs(raw)
+    assert [p.relative_to(raw).as_posix() for p in found] == [
+        "coco/train",
+        "openimages/validation",
+        "taco/train",
+    ]
+
+
+def test_find_export_dirs_on_missing_root(tmp_path):
+    from ecosort.merge import find_export_dirs
+
+    assert find_export_dirs(tmp_path / "nope") == []
+
+
 def test_distinct_stems_are_fine(tmp_path):
     from ecosort.merge import collect_pairs
 

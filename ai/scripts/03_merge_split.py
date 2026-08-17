@@ -52,14 +52,16 @@ def main() -> int:
         )
         return 0
 
-    raw_dirs = [paths.path("raw", "openimages"), paths.path("raw", "coco")]
-    raw_dirs = [d for d in raw_dirs if d.is_dir()]
+    raw_dirs = merge.find_export_dirs(paths.path("data_root") / "raw")
     if not raw_dirs:
-        print("[03] no raw data directories found; run 01/02 first", file=sys.stderr)
+        print("[03] no exports found under <data_root>/raw; run 01/02/02b first",
+              file=sys.stderr)
         return 1
 
     dataset_dir = paths.path("dataset")
-    print(f"[03] merging {len(raw_dirs)} source(s) -> {dataset_dir}")
+    print(f"[03] merging {len(raw_dirs)} export(s) -> {dataset_dir}")
+    for d in raw_dirs:
+        print(f"[03]   {d}")
 
     stats = merge.build(
         raw_dirs=raw_dirs,
