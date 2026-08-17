@@ -117,6 +117,23 @@ sources:
       Magazine paper: paper              # 12
       Paper bag: paper                   # 27
 
+  # dmedhi/garbage-image-classification-detection on Hugging Face, CC-BY-4.0,
+  # 3094 train rows of 640x640 tabletop photos. Classes are already material
+  # names, so the mapping is nearly the identity. It is here for glass above
+  # all: TACO yields 83 glass annotations, this yields 736. Its domain is also
+  # closer to ours -- one object photographed close up, not litter on the
+  # ground. Boxes are COCO xywh; verified, not assumed.
+  hf_garbage:
+    enabled: true
+    map:
+      Glass: glass                       # 736
+      Paper: paper                       # 637
+      Plastic: plastic                   # 574
+      Metal: metal                       # 512
+      Cardboard: paper                   # 318
+      # Trash: ...                       # 237 -- mixed/unsorted, no material
+      # Garbage: ...                     # 80  -- same
+
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.
 #
