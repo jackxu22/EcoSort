@@ -58,6 +58,39 @@ def _parquet(cache: Path, split: str) -> Path:
     return path
 
 
+def _dedupe_by_image(df):
+    """One row per unique image. Returns (df, duplicate_rows, conflicting_images).
+
+    9.8% of this dataset's rows are repeats of an image that is already in it.
+    They are not multi-object images split across rows: the repeats carry the
+    same object annotated a second time with a few pixels of jitter
+    ([120,77,432,549] vs [118,74,427,555]), so merging them would give one
+    object two overlapping boxes and hand the model contradictory targets.
+
+    Ten images carry two different material labels. There is no basis for
+    picking one, so they are dropped rather than guessed at.
+
+    Deduplication also has to happen here rather than in ecosort.merge: merge
+    dedupes the training pool against itself, so a duplicate that straddles the
+    train/test boundary would land in both -- which is exactly how this was
+    found, via assert_no_leakage.
+    """
+    import hashlib
+
+    digests = [hashlib.sha256(rec["bytes"]).hexdigest() for rec in df["image"]]
+    df = df.assign(_digest=digests)
+
+    labels_per_image = df.groupby("_digest")["class_name"].nunique()
+    conflicting = set(labels_per_image[labels_per_image > 1].index)
+
+    conflicting_rows = df[df["_digest"].isin(conflicting)]
+    kept = df[~df["_digest"].isin(conflicting)].drop_duplicates(
+        subset="_digest", keep="first"
+    )
+    duplicate_rows = len(df) - len(conflicting_rows) - len(kept)
+    return kept.drop(columns="_digest"), duplicate_rows, len(conflicting_rows)
+
+
 def fetch(
     out_dir: Path,
     split: str = "train",
@@ -89,6 +122,13 @@ def fetch(
         )
 
     df = df[df["class_name"].isin(mapping)]
+    df, dup_dropped, conflict_dropped = _dedupe_by_image(df)
+    print(
+        f"[hf_garbage] {len(df)} unique images "
+        f"(dropped {dup_dropped} duplicate rows, {conflict_dropped} with "
+        f"conflicting class labels)"
+    )
+
     if max_samples is not None and max_samples < len(df):
         df = df.sample(n=max_samples, random_state=seed)
     if df.empty:
