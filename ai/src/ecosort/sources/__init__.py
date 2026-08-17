@@ -140,6 +140,29 @@ def assert_labels_remain(view, field: str, source: str) -> None:
         )
 
 
+def drop_duplicate_images(samples: list) -> tuple[list, int]:
+    """Keep one sample per unique image content. Returns (kept, dropped).
+
+    Two of the three sources ship the same photograph under two filenames --
+    75 such pairs in Drinking Waste, 302 in the HF garbage set. Nothing
+    downstream notices until the held-out split is carved by filename, which
+    puts one copy in training and the other in test; assert_no_leakage then
+    correctly refuses to proceed. Deduplicate before a split exists to be
+    confused by.
+    """
+    from ecosort.integrity import sha256_of
+
+    seen: set[str] = set()
+    kept = []
+    for sample in samples:
+        digest = sha256_of(Path(sample.filepath))
+        if digest in seen:
+            continue
+        seen.add(digest)
+        kept.append(sample)
+    return kept, len(samples) - len(kept)
+
+
 def prepare_export_dir(out: Path) -> Path:
     """Empty the export directory before writing to it.
 

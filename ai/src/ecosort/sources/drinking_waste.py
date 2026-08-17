@@ -27,6 +27,7 @@ from ecosort.sources import (
     assert_export_landed,
     assert_labels_remain,
     detections_field,
+    drop_duplicate_images,
     load_label_map,
     prepare_export_dir,
     report_stage,
@@ -174,6 +175,10 @@ def fetch(
             f"[drinking_waste] clipped {total_clipped} boxes to the image bounds, "
             f"dropped {total_dropped} that were empty afterwards"
         )
+    samples, duplicates = drop_duplicate_images(samples)
+    if duplicates:
+        print(f"[drinking_waste] dropped {duplicates} images duplicated under another name")
+
     dataset.add_samples(samples)
     dataset.persistent = True
 
