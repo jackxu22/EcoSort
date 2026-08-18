@@ -19,7 +19,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ecosort.classes import load_classes
-from ecosort.integrity import IMAGE_SUFFIXES, MANIFEST_PATH, assert_no_leakage, sha256_of
+from ecosort.integrity import (
+    IMAGE_SUFFIXES,
+    MANIFEST_PATH,
+    assert_no_leakage,
+    read_excluded,
+    sha256_of,
+)
 
 
 @dataclass(frozen=True)
@@ -236,6 +242,21 @@ def build(
         pairs.extend(found)
 
     unique, dropped = dedupe(pairs)
+
+    # Manual review comes after the automated filters, not instead of them:
+    # label_map.yaml catches whole categories, this catches the individual
+    # images a human looked at and rejected.
+    excluded = read_excluded()
+    before = len(unique)
+    if excluded:
+        unique = [(h, p) for h, p in unique if h not in excluded]
+    manually_excluded = before - len(unique)
+    if not unique:
+        raise RuntimeError(
+            "every image was excluded by ai/data/excluded.txt -- that is almost "
+            "certainly a mistake in the exclusion list rather than the data"
+        )
+
     names = load_classes()
     validate_labels([p for _, p in unique], num_classes=len(names))
 
@@ -249,6 +270,7 @@ def build(
     return {
         "collected": len(pairs),
         "duplicates_dropped": dropped,
+        "manually_excluded": manually_excluded,
         "train": len(splits["train"]),
         "val": len(splits["val"]),
     }

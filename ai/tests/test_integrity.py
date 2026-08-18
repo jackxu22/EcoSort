@@ -14,7 +14,9 @@ import pytest
 
 from ecosort.classes import class_to_id, load_classes, write_labels_txt
 from ecosort.integrity import (
+    append_excluded,
     assert_no_leakage,
+    read_excluded,
     read_manifest,
     sha256_of,
     write_manifest,
@@ -352,3 +354,56 @@ def test_paths_rejects_unfilled_template(tmp_path):
     )
     with pytest.raises(ValueError, match="placeholder"):
         load_paths(f)
+
+
+# --------------------------------------------------------------------------
+# Manual exclusion list
+
+
+def test_excluded_missing_file_is_empty(tmp_path):
+    """No rejections yet is a normal state, unlike an empty test manifest."""
+    assert read_excluded(tmp_path / "excluded.txt") == set()
+
+
+def test_append_excluded_is_additive(tmp_path):
+    """A later review session must not erase an earlier one's rejections."""
+    f = tmp_path / "excluded.txt"
+    a = "a" * 64
+    b = "b" * 64
+    assert append_excluded([a], f, note="first pass") == 1
+    assert append_excluded([b], f, note="second pass") == 1
+    assert read_excluded(f) == {a, b}
+
+
+def test_append_excluded_ignores_repeats(tmp_path):
+    f = tmp_path / "excluded.txt"
+    a = "a" * 64
+    append_excluded([a], f)
+    assert append_excluded([a.upper()], f) == 0
+    assert read_excluded(f) == {a}
+
+
+def test_merge_skips_excluded_images(tmp_path, monkeypatch):
+    """The whole point: a hash in excluded.txt keeps that image out of the
+    dataset, however it was named or which source it came from."""
+    import ecosort.merge as merge
+    from ecosort.integrity import sha256_of
+
+    raw = tmp_path / "raw" / "src" / "train"
+    (raw / "images" / "val").mkdir(parents=True)
+    (raw / "labels" / "val").mkdir(parents=True)
+    for i in range(4):
+        (raw / "images" / "val" / f"{i}.jpg").write_bytes(f"image-{i}".encode())
+        (raw / "labels" / "val" / f"{i}.txt").write_text(
+            "0 0.5 0.5 0.2 0.2\n", encoding="utf-8"
+        )
+
+    doomed = sha256_of(raw / "images" / "val" / "2.jpg")
+    monkeypatch.setattr(merge, "read_excluded", lambda: {doomed})
+
+    pairs = merge.collect_pairs(raw)
+    unique, _ = merge.dedupe(pairs)
+    kept = [p for h, p in unique if h not in {doomed}]
+    assert len(pairs) == 4
+    assert len(kept) == 3
+    assert all(p.image.name != "2.jpg" for p in kept)

@@ -74,6 +74,7 @@ def main() -> int:
     print(
         f"[03] collected {stats['collected']}, dropped "
         f"{stats['duplicates_dropped']} duplicate(s), "
+        f"{stats['manually_excluded']} manually excluded, "
         f"train={stats['train']} val={stats['val']}"
     )
     print(f"[03] dataset.yaml -> {dataset_dir / 'dataset.yaml'}")

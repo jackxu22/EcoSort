@@ -21,6 +21,11 @@ MANIFEST_PATH = Path(__file__).resolve().parents[2] / "data" / "test_manifest.tx
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
+# Images rejected by hand during review. Same idea as the manifest: content
+# hashes, in git, so one person's judgement survives a re-download and reaches
+# everyone else's clone.
+EXCLUDED_PATH = Path(__file__).resolve().parents[2] / "data" / "excluded.txt"
+
 _CHUNK = 1 << 20  # 1 MiB
 
 
@@ -47,20 +52,7 @@ def read_manifest(manifest: Path = MANIFEST_PATH) -> set[str]:
             f"held-out test set's hashes first."
         )
 
-    hashes: set[str] = set()
-    # utf-8-sig: the team spans Windows and Linux, and a BOM added by an editor
-    # would break parsing of the first hash.
-    text = manifest.read_text(encoding="utf-8-sig")
-    for lineno, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        # Tolerate `sha256sum` style "<hash>  <filename>"; keep the first field
-        token = line.split()[0].lower()
-        if len(token) != 64 or not all(c in "0123456789abcdef" for c in token):
-            raise ValueError(f"{manifest}:{lineno} is not a valid SHA256: {raw!r}")
-        hashes.add(token)
-    return hashes
+    return _parse_hashes(manifest)
 
 
 def write_manifest(
@@ -124,3 +116,67 @@ def assert_no_leakage(
             f"Remove them from the training data and re-run. Do not edit this "
             f"check."
         )
+
+
+def _parse_hashes(path: Path) -> set[str]:
+    """One lowercase SHA256 per line; blank lines and `#` comments ignored.
+
+    The comments matter -- without them nobody remembers when a hash file was
+    generated or against what. utf-8-sig because the team spans Windows and
+    Linux and a BOM would otherwise break the first hash.
+    """
+    hashes: set[str] = set()
+    for lineno, raw in enumerate(
+        path.read_text(encoding="utf-8-sig").splitlines(), 1
+    ):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        # Tolerate `sha256sum` style "<hash>  <filename>"; keep the first field
+        token = line.split()[0].lower()
+        if len(token) != 64 or not all(c in "0123456789abcdef" for c in token):
+            raise ValueError(f"{path}:{lineno} is not a valid SHA256: {raw!r}")
+        hashes.add(token)
+    return hashes
+
+
+def read_excluded(path: Path = EXCLUDED_PATH) -> set[str]:
+    """Hashes of images rejected during manual review.
+
+    Unlike the test manifest, an absent or empty file is fine and simply means
+    nothing has been rejected yet -- refusing to run would be wrong here.
+    """
+    return _parse_hashes(path) if path.exists() else set()
+
+
+def append_excluded(
+    hashes: Iterable[str], path: Path = EXCLUDED_PATH, note: str = ""
+) -> int:
+    """Add hashes to the exclusion list. Returns how many were new.
+
+    Appends rather than rewrites: each review session builds on the last, and a
+    rejection must not quietly disappear because someone later reviewed a
+    different subset.
+    """
+    existing = read_excluded(path)
+    new = sorted({h.lower() for h in hashes} - existing)
+    if not new:
+        return 0
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines: list[str] = []
+    if not path.exists():
+        lines += [
+            "# EcoSort manual exclusions -- one image content SHA256 per line.",
+            "# Images rejected during review in the FiftyOne App. merge.build()",
+            "# skips them, so the judgement survives a re-download and reaches",
+            "# every clone. Written by 07_review.py --apply; append-only.",
+            "",
+        ]
+    if note:
+        lines += [f"# {line}" for line in note.splitlines()]
+    lines += new
+
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return len(new)
