@@ -51,26 +51,41 @@ filters:
   openimages_source_whitelist: []
 
 sources:
+  # Reduced to a single category. Open Images organises classes by shape, which
+  # made most of this mapping unusable: on a 200-image sample, 98.4% of the
+  # `plastic` class came from `Bottle`, and inspecting those put roughly half
+  # of them at glass, while `glass` was 100% wine glasses and contained no
+  # bottles at all. A model trained on that learns to call glass bottles
+  # plastic, confidently.
+  #
+  # `Box` is the exception and was checked separately: visual inspection found
+  # it accurate for paper/cardboard. It is kept because paper is now the weakest
+  # class -- 819 boxes against 2691 for plastic, and held-out mAP50 0.762
+  # against 0.934. Open Images' validation split holds 127 Box annotations, so
+  # the train split should hold roughly 5000.
   openimages_v7:
     enabled: true
     map:
-      Bottle: plastic           # see TODO at the bottom of this file
-      Plastic bag: plastic
-      Drinking straw: plastic
-      Tin can: metal
-      Box: paper                # see TODO at the bottom of this file
-      Book: paper
-      Paper towel: paper
-      Wine glass: glass
-      Apple: organic
-      Banana: organic
-      Orange: organic
-      Broccoli: organic
-      Carrot: organic
-      Bread: organic
+      Box: paper                # ~5000 in the train split; verified by eye
+      # Everything below is deliberately disabled -- see the note above and the
+      # TODO at the bottom of this file. Do not re-enable without re-checking.
+      # Bottle: plastic         # ~half are glass bottles
+      # Wine glass: glass       # stemware only, no bottles
+      # Tin can: metal          # generic, mixes food and drink cans
+      # Book: paper             # not a recycling target
+      # Paper towel: paper      # 2 annotations in the whole validation split
+      # Plastic bag: plastic    # 9
+      # Drinking straw: plastic # 9
+      # Apple / Banana / Orange / Broccoli / Carrot / Bread: organic
+      #   -- half the original mapping, for a class with no product purpose
 
+  # Disabled. Same shape-vs-material problem as Open Images, and sneakier:
+  # COCO's `cup` covers ceramic mugs, glass tumblers, paper cups and plastic
+  # cups, and ceramic is not one of our 5 classes. `bottle` is generic in the
+  # same way `Bottle` is. Left in place so the reasoning is on record, and so
+  # nobody re-derives the mapping from scratch and re-introduces the problem.
   coco:
-    enabled: true
+    enabled: false
     map:
       bottle: plastic
       cup: paper
