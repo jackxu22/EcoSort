@@ -5,9 +5,10 @@ The automated filters in label_map.yaml work on whole categories. This is for
 the judgements only a person can make: a mislabelled object, a box around the
 wrong thing, a photo that looks nothing like how the app will be used.
 
-    python ai/scripts/07_review.py --build     # one dataset across all sources
-    python ai/scripts/07_review.py --launch    # open it in the browser
-    python ai/scripts/07_review.py --apply     # record what you tagged
+    python ai/scripts/07_review.py --build            # one dataset, all sources
+    python ai/scripts/07_review.py --near-duplicates  # flag near-copies
+    python ai/scripts/07_review.py --launch           # open it in the browser
+    python ai/scripts/07_review.py --apply            # record what you tagged
 
 In the app, select samples and press Ctrl+T to tag them `reject`. --apply then
 writes their content hashes to ai/data/excluded.txt, which is committed to git
@@ -82,6 +83,62 @@ def build() -> int:
     return 0
 
 
+def near_duplicates(threshold: float) -> int:
+    """Find images that are near-copies of each other and tag them for review.
+
+    merge.dedupe() already removes byte-identical images, and across the four
+    sources it currently finds none. What a hash cannot see is the same photo
+    re-encoded, resized or lightly augmented -- which is exactly what happens
+    when one public dataset is a re-export of another. Training on both copies
+    inflates the held-out score without the model having learnt anything.
+
+    This embeds every image and clusters by distance, so those survive. It only
+    tags; deciding what to throw out stays a human call, and --apply is what
+    records it.
+    """
+    ensure_fiftyone_env()
+    import fiftyone as fo
+    import fiftyone.brain as fob
+
+    if not fo.dataset_exists(REVIEW_DATASET):
+        print(f"[07] {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
+        return 1
+
+    dataset = fo.load_dataset(REVIEW_DATASET)
+    print(f"[07] embedding {len(dataset)} images (first run downloads a model)")
+    index = fob.compute_near_duplicates(dataset, threshold=threshold)
+
+    dup_ids = index.duplicate_ids
+    if not dup_ids:
+        print(f"[07] no near-duplicates at threshold {threshold}")
+        return 0
+
+    # Report which source pairs are involved -- that is the question being
+    # asked: is one of these datasets a re-export of another?
+    pairs: dict[tuple[str, str], int] = {}
+    id_to_source = {}
+    for sample in dataset.select(list(index.neighbors_map) + dup_ids).iter_samples():
+        srcs = [t for t in sample.tags if t != REJECT_TAG]
+        id_to_source[sample.id] = srcs[0] if srcs else "?"
+
+    for keeper, neighbours in index.neighbors_map.items():
+        a = id_to_source.get(keeper, "?")
+        for dup_id, _dist in neighbours:
+            b = id_to_source.get(dup_id, "?")
+            key = tuple(sorted((a, b)))
+            pairs[key] = pairs.get(key, 0) + 1
+
+    dataset.select(dup_ids).tag_samples("near_duplicate")
+    print(f"[07] tagged {len(dup_ids)} near-duplicates at threshold {threshold}")
+    print("[07] source pairs involved:")
+    for (a, b), n in sorted(pairs.items(), key=lambda kv: -kv[1]):
+        marker = "  <- across sources" if a != b else ""
+        print(f"[07]   {a} / {b}: {n}{marker}")
+    print("[07] review them in the app (filter tags = near_duplicate), tag the")
+    print(f"[07] ones to drop as `{REJECT_TAG}`, then run --apply")
+    return 0
+
+
 def launch(port: int) -> int:
     ensure_fiftyone_env()
     import fiftyone as fo
@@ -137,11 +194,24 @@ def main() -> int:
     g.add_argument("--build", action="store_true", help="rebuild the review dataset")
     g.add_argument("--launch", action="store_true", help="open the FiftyOne app")
     g.add_argument("--apply", action="store_true", help="write tagged rejects to excluded.txt")
+    g.add_argument(
+        "--near-duplicates",
+        action="store_true",
+        help="tag images that are near-copies of each other, across sources too",
+    )
     ap.add_argument("--port", type=int, default=5151)
+    ap.add_argument(
+        "--threshold",
+        type=float,
+        default=0.2,
+        help="near-duplicate distance; 0.1-0.25 is the useful range, lower is stricter",
+    )
     args = ap.parse_args()
 
     if args.build:
         return build()
+    if args.near_duplicates:
+        return near_duplicates(args.threshold)
     if args.launch:
         return launch(args.port)
     return apply()
