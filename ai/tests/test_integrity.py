@@ -15,6 +15,7 @@ import pytest
 from ecosort.classes import class_to_id, load_classes, write_labels_txt
 from ecosort.integrity import (
     append_excluded,
+    assert_test_set_current,
     assert_no_leakage,
     read_excluded,
     read_manifest,
@@ -408,3 +409,52 @@ def test_merge_skips_excluded_images(tmp_path, monkeypatch):
     assert len(pairs) == 4
     assert len(kept) == 3
     assert all(p.image.name != "2.jpg" for p in kept)
+
+
+# --------------------------------------------------------------------------
+# Held-out set vs the class list
+
+
+def test_unstamped_manifest_is_rejected(tmp_path):
+    """A manifest with no version stamp predates the check, so its labels may
+    be in an older class id space."""
+    m = tmp_path / "test_manifest.txt"
+    m.write_text("# no stamp here\n" + "a" * 64 + "\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="no `classes_version:` stamp"):
+        assert_test_set_current(m)
+
+
+def test_stale_class_version_is_rejected(tmp_path):
+    """The real failure this guards: the class list went 5 -> 12, every source
+    was re-exported, the held-out set was not. Its old ids stayed in range, so
+    nothing raised and the model scored mAP50 0.008 against wrong ground truth.
+    """
+    m = tmp_path / "test_manifest.txt"
+    m.write_text(
+        "# classes_version: 0.0.1-old\n" + "a" * 64 + "\n", encoding="utf-8"
+    )
+    with pytest.raises(RuntimeError, match="built for classes.yaml"):
+        assert_test_set_current(m)
+
+
+def test_current_class_version_passes(tmp_path):
+    from ecosort.classes import classes_version
+
+    m = tmp_path / "test_manifest.txt"
+    m.write_text(
+        f"# classes_version: {classes_version()}\n" + "a" * 64 + "\n",
+        encoding="utf-8",
+    )
+    assert_test_set_current(m)
+
+
+def test_write_manifest_stamps_the_class_version(tmp_path):
+    from ecosort.classes import classes_version
+    from ecosort.integrity import manifest_classes_version
+
+    d = tmp_path / "test"
+    d.mkdir()
+    (d / "a.jpg").write_bytes(b"x")
+    m = tmp_path / "test_manifest.txt"
+    write_manifest([d / "a.jpg"], m)
+    assert manifest_classes_version(m) == classes_version()
