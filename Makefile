@@ -15,20 +15,22 @@ PY_EXPORT   := $(VENV_EXPORT)/bin/python
 TORCH_CUDA_INDEX := https://download.pytorch.org/whl/cu128
 TORCH_CPU_INDEX  := https://download.pytorch.org/whl/cpu
 
-# make export WEIGHTS=~/ecosort-runs/yolo26n_320/weights/best.pt VERSION=0.1.0
+# make export WEIGHTS=~/ecosort-runs/yolo26n_320_c12/weights/best.pt VERSION=0.1.0
 VERSION ?= 0.1.0
 WEIGHTS ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help setup-train setup-export verify-gpu data train export check clean-runs
+.PHONY: help setup-train setup-export verify-gpu data data-coco train eval export check clean-runs
 
 help:
 	@echo "EcoSort:"
 	@echo "  make setup-train    create $(VENV_TRAIN) (cu128 torch + ultralytics + fiftyone)"
 	@echo "  make setup-export   create $(VENV_EXPORT) (separate; deps conflict with training)"
 	@echo "  make verify-gpu     must print True and NVIDIA GeForce RTX 5060"
-	@echo "  make data           01 -> 02 -> 03, rebuild the dataset end to end"
+	@echo "  make data           01 -> 02b -> 02c -> 02d -> 03, rebuild the dataset end to end"
+	@echo "  make data-coco      02 on its own; COCO is disabled in label_map.yaml"
 	@echo "  make train          04, train YOLO26-n"
+	@echo "  make eval           08, score WEIGHTS= against the held-out set"
 	@echo "  make export         05 -> 06, export the LiteRT triple (needs WEIGHTS= and VERSION=)"
 	@echo "  make check          pytest + class consistency + models/ contract"
 
@@ -50,34 +52,85 @@ setup-export:
 	python3 -m venv $(VENV_EXPORT)
 	$(PY_EXPORT) -m pip install --upgrade pip
 	@echo ">> Export needs no GPU; CPU torch is enough."
-	$(PY_EXPORT) -m pip install torch --index-url $(TORCH_CPU_INDEX)
+	@echo ">> torchvision must be installed HERE, from the same index, and with"
+	@echo ">> the explicit +cpu build tag. Installing torch alone lets"
+	@echo ">> requirements-export.txt pull torchvision from PyPI instead, whose"
+	@echo ">> version number matches but whose binary links against the CUDA"
+	@echo ">> torch. pip sees the version as satisfied and leaves it. The result"
+	@echo ">> imports far enough to look fine and then fails with"
+	@echo ">> 'operator torchvision::nms does not exist' the first time anything"
+	@echo ">> touches a torchvision op."
+	$(PY_EXPORT) -m pip install torch torchvision --index-url $(TORCH_CPU_INDEX)
 	$(PY_EXPORT) -m pip install -r ai/requirements-export.txt
+	@$(PY_EXPORT) -c "import torch, torchvision; torch.ops.torchvision.nms; print('>> torch', torch.__version__, '+ torchvision', torchvision.__version__, 'ops OK')"
 
 verify-gpu:
 	@$(PY_TRAIN) -c "import torch; ok=torch.cuda.is_available(); print(ok); print(torch.cuda.get_device_name(0) if ok else 'no CUDA device'); print('torch', torch.__version__, '| cuda', torch.version.cuda)"
 
 # ---------------------------------------------------------------- data
 
+# Every enabled source in label_map.yaml, in order, then the merge. If a source
+# is not in this list it is not in the dataset, however faithfully its fetch
+# script is committed -- that is how TACO came to be left out once already.
+#
+# 02d needs the Drinking Waste archive downloaded first (Kaggle login required):
+#
+#     kaggle auth login
+#     kaggle datasets download arkadiyhacks/drinking-waste-classification \
+#         --unzip -p <data_root>/zoo/drinking_waste
 data:
 	$(PY_TRAIN) ai/scripts/01_fetch_openimages.py
-	$(PY_TRAIN) ai/scripts/02_fetch_coco.py
+	$(PY_TRAIN) ai/scripts/02b_fetch_taco.py
+	$(PY_TRAIN) ai/scripts/02c_fetch_hf_garbage.py
+	$(PY_TRAIN) ai/scripts/02d_fetch_drinking_waste.py
 	$(PY_TRAIN) ai/scripts/03_merge_split.py
+
+# COCO is `enabled: false` in label_map.yaml -- its `bottle` and `cup` classes
+# describe shape, not material (see docs/decisions/0002-label-mapping.md), so it
+# is kept out of `make data`. Run this only if you are re-opening that decision.
+data-coco:
+	$(PY_TRAIN) ai/scripts/02_fetch_coco.py
 
 # ---------------------------------------------------------------- training
 
 train:
 	$(PY_TRAIN) ai/scripts/04_train.py
 
+# ---------------------------------------------------------------- evaluation
+
+# Runs in the TRAINING venv, unlike export. Pass VERSION= as well to write the
+# metrics into that model card:
+#
+#     make eval WEIGHTS=~/ecosort-runs/<run>/weights/best.pt VERSION=0.1.0
+eval:
+	@if [ -z "$(WEIGHTS)" ]; then \
+		echo "usage: make eval WEIGHTS=~/ecosort-runs/<run>/weights/best.pt [VERSION=0.1.0]" >&2; \
+		exit 1; \
+	fi
+	$(PY_TRAIN) ai/scripts/08_eval_heldout.py "$(WEIGHTS)" \
+		$(if $(wildcard models/$(VERSION)/model_card.json),--write-card "$(VERSION)",)
+
 # ---------------------------------------------------------------- export
 
+# CUDA is forced off for the whole export. This venv installs CPU torch and the
+# stock `tensorflow` wheel, which is GPU-enabled: on a machine that has a CUDA
+# driver but not the CUDA runtime libraries -- exactly what this venv is --
+# TensorFlow's grappler pass aborts the conversion with
+#
+#     RuntimeError: Bad StatusOr access: INTERNAL: CUDA Runtime error:
+#     Error loading CUDA libraries. GPU will not be used.
+#
+# It reads like a missing-driver problem and is not: export only runs a single
+# forward trace and never wanted the GPU. Do not "fix" this by installing CUDA
+# into the export venv -- that is what setup-export deliberately avoids.
 export:
 	@if [ -z "$(WEIGHTS)" ]; then \
 		echo "usage: make export WEIGHTS=~/ecosort-runs/<run>/weights/best.pt VERSION=0.1.0" >&2; \
 		exit 1; \
 	fi
-	$(PY_EXPORT) ai/scripts/05_export_litert.py "$(WEIGHTS)" --version "$(VERSION)"
-	$(PY_EXPORT) ai/scripts/06_gen_labels_txt.py --version "$(VERSION)"
-	$(PY_EXPORT) ai/scripts/06_gen_labels_txt.py --verify-all
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/05_export_litert.py "$(WEIGHTS)" --version "$(VERSION)"
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/06_gen_labels_txt.py --version "$(VERSION)"
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/06_gen_labels_txt.py --verify-all
 
 # ---------------------------------------------------------------- checks
 

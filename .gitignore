@@ -15,6 +15,8 @@ ai/configs/paths.yaml
 *.pt
 !models/**/*.tflite
 .fiftyone/
+# onnx2tf downloads this into the working directory during `make export`.
+calibration_image_sample_data_*.npy
 
 # Android
 android/local.properties
