@@ -6,10 +6,22 @@
 #
 # Editing this file is a breaking change: bump the version, retrain the model,
 # and regenerate models/<ver>/labels.txt in the same change.
-version: "0.1.0"
+version: "0.2.0"
 classes:
-  - paper      # 0
-  - plastic    # 1
-  - metal      # 2
-  - glass      # 3
-  - organic    # 4
+  # --- Plastic ---
+  - plastic_bottle      # 0
+  - plastic_cup         # 1
+  - plastic_bag         # 2
+  # --- Metal ---
+  - aluminum_can        # 3
+  - food_can            # 4
+  # --- Glass ---
+  - glass_bottle        # 5
+  - glass_jar           # 6
+  # --- Paper ---
+  - cardboard_box       # 7
+  - paper_cup           # 8
+  - paper_sheet         # 9
+  # --- Organic ---
+  - fruit               # 10
+  - food_waste          # 11

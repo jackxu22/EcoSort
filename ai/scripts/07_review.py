@@ -121,21 +121,31 @@ def near_duplicates(threshold: float) -> int:
         srcs = [t for t in sample.tags if t != REJECT_TAG]
         id_to_source[sample.id] = srcs[0] if srcs else "?"
 
-    for keeper, neighbours in index.neighbors_map.items():
-        a = id_to_source.get(keeper, "?")
-        for dup_id, _dist in neighbours:
-            b = id_to_source.get(dup_id, "?")
-            key = tuple(sorted((a, b)))
-            pairs[key] = pairs.get(key, 0) + 1
-
+    keeper_ids = list(index.neighbors_map.keys())
+    dataset.select(keeper_ids).tag_samples("keeper")
     dataset.select(dup_ids).tag_samples("near_duplicate")
-    print(f"[07] tagged {len(dup_ids)} near-duplicates at threshold {threshold}")
+
+    # Assign group IDs so pairs/clusters can be viewed together in the FiftyOne UI
+    for group_idx, (keeper_id, neighbours) in enumerate(index.neighbors_map.items(), 1):
+        group_name = f"dup_group_{group_idx:04d}"
+        keeper_sample = dataset[keeper_id]
+        keeper_sample["dup_group"] = group_name
+        keeper_sample["is_keeper"] = True
+        keeper_sample.save()
+        for dup_id, dist in neighbours:
+            dup_sample = dataset[dup_id]
+            dup_sample["dup_group"] = group_name
+            dup_sample["is_keeper"] = False
+            dup_sample["dup_distance"] = round(float(dist), 4)
+            dup_sample.save()
+
+    print(f"[07] tagged {len(keeper_ids)} keepers and {len(dup_ids)} near-duplicates across {len(keeper_ids)} groups")
     print("[07] source pairs involved:")
     for (a, b), n in sorted(pairs.items(), key=lambda kv: -kv[1]):
         marker = "  <- across sources" if a != b else ""
         print(f"[07]   {a} / {b}: {n}{marker}")
-    print("[07] review them in the app (filter tags = near_duplicate), tag the")
-    print(f"[07] ones to drop as `{REJECT_TAG}`, then run --apply")
+    print("[07] In FiftyOne: filter by tags 'keeper' and 'near_duplicate', or sort by 'dup_group'")
+    print(f"[07] to see each original image alongside its duplicates. Tag rejects as `{REJECT_TAG}`, then --apply")
     return 0
 
 

@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.1.0"
+version: "0.2.0"
 
 filters:
   # One box covering 5+ objects. Poison for us: the model never learns where a
@@ -16,158 +16,84 @@ filters:
   exclude_is_depiction: true
   # Shots of the inside of an object (Open Images' IsInside).
   exclude_is_inside: true
-  # Box area as a fraction of the image. Both bounds are derived, not guessed --
-  # rerun scripts/ area analysis after changing a source to re-check them.
-  #
-  # LOWER BOUND -- set by the architecture, not by taste.
-  #   At imgsz=320 a box of area `a` is about 320*sqrt(a) px on a side. YOLO's
-  #   finest head has stride 8 (a 40x40 grid), and an object must span roughly
-  #   two cells (~16px, a = 0.0025) to be matched reliably. Below that the
-  #   target is one the model structurally cannot hit, so it contributes loss
-  #   noise rather than signal.
-  #     0.0025 -> 16px, 2.0 cells   (the floor)
-  #     0.0050 -> 23px, 2.8 cells   <- chosen: clear of the floor with margin
-  #     0.0200 -> 45px, 5.7 cells   (previous value; discarded 61% of TACO)
   min_box_area: 0.005
-  #
-  # UPPER BOUND -- set by the data.
-  #   4.7% of Open Images annotations for our classes cover >=95% of the frame;
-  #   at the 99th percentile the box IS the whole image. Those carry no
-  #   localisation signal and teach the model that a valid answer can be the
-  #   entire frame, which at inference shows up as a confident box around the
-  #   whole screen -- an AR overlay that looks broken. TACO has almost none of
-  #   these (0.1%), so this bound is really about Open Images.
   max_box_area: 0.9
-  # Open Images annotation provenance ("xclick" means human-drawn). Empty list
-  # means do not filter.
-  #
-  # Kept empty deliberately: Open Images' CSVs have a Source column, but
-  # FiftyOne's zoo importer does not carry it onto the loaded detections.
-  # Filtering on an absent attribute matches nothing, so setting this removed
-  # all 427 labels from a 200-image sample while the script still reported
-  # success. openimages.py now raises instead of filtering blindly, so if you
-  # set this you will get an error rather than an empty dataset -- but to
-  # actually filter by provenance you have to parse the annotation CSV yourself.
   openimages_source_whitelist: []
 
 sources:
-  # Reduced to a single category. Open Images organises classes by shape, which
-  # made most of this mapping unusable: on a 200-image sample, 98.4% of the
-  # `plastic` class came from `Bottle`, and inspecting those put roughly half
-  # of them at glass, while `glass` was 100% wine glasses and contained no
-  # bottles at all. A model trained on that learns to call glass bottles
-  # plastic, confidently.
-  #
-  # `Box` is the exception and was checked separately: visual inspection found
-  # it accurate for paper/cardboard. It is kept because paper is now the weakest
-  # class -- 819 boxes against 2691 for plastic, and held-out mAP50 0.762
-  # against 0.934. Open Images' validation split holds 127 Box annotations, so
-  # the train split should hold roughly 5000.
   openimages_v7:
     enabled: true
     map:
-      Box: paper                # ~5000 in the train split; verified by eye
-      # Everything below is deliberately disabled -- see the note above and the
-      # TODO at the bottom of this file. Do not re-enable without re-checking.
-      # Bottle: plastic         # ~half are glass bottles
-      # Wine glass: glass       # stemware only, no bottles
-      # Tin can: metal          # generic, mixes food and drink cans
-      # Book: paper             # not a recycling target
-      # Paper towel: paper      # 2 annotations in the whole validation split
-      # Plastic bag: plastic    # 9
-      # Drinking straw: plastic # 9
-      # Apple / Banana / Orange / Broccoli / Carrot / Bread: organic
-      #   -- half the original mapping, for a class with no product purpose
+      Box: cardboard_box
+      Apple: fruit
+      Banana: fruit
+      Orange: fruit
+      Tomato: fruit
+      Bread: food_waste
+      Broccoli: food_waste
+      Carrot: food_waste
 
-  # Disabled. Same shape-vs-material problem as Open Images, and sneakier:
-  # COCO's `cup` covers ceramic mugs, glass tumblers, paper cups and plastic
-  # cups, and ceramic is not one of our 5 classes. `bottle` is generic in the
-  # same way `Bottle` is. Left in place so the reasoning is on record, and so
-  # nobody re-derives the mapping from scratch and re-introduces the problem.
   coco:
     enabled: false
     map:
-      bottle: plastic
-      cup: paper
-      wine glass: glass
-      banana: organic
-      apple: organic
-      orange: organic
-      broccoli: organic
-      carrot: organic
+      bottle: plastic_bottle
+      cup: paper_cup
+      wine glass: glass_bottle
+      banana: fruit
+      apple: fruit
+      orange: fruit
+      broccoli: food_waste
+      carrot: food_waste
 
-  # TACO (Trash Annotations in Context), MIT licence, 1500 images / 4784 anns.
-  # Unlike the two above, TACO's taxonomy is already material-aware, which is
-  # why it is here: `Glass bottle` and `Clear plastic bottle` are separate
-  # categories, so the Bottle ambiguity that poisons the Open Images mapping
-  # simply does not arise. Counts below are TACO's own annotation totals.
   taco:
     enabled: true
     map:
-      # --- containers you would actually hold up to the camera ---
-      Clear plastic bottle: plastic      # 285
-      Other plastic bottle: plastic      # 50
-      Glass bottle: glass                # 104  <- the distinction Open Images cannot make
-      Drink can: metal                   # 229  <- aluminium beverage cans
-      Food Can: metal                    # 34
-      Glass jar: glass                   # 6
-      Paper cup: paper                   # 67
-      Disposable plastic cup: plastic    # 104
-      Glass cup: glass                   # 6
-      Other plastic cup: plastic         # 2
-      Aluminium foil: metal              # 62
-      Scrap metal: metal                 # 20
+      # --- Plastic ---
+      Clear plastic bottle: plastic_bottle
+      Other plastic bottle: plastic_bottle
+      Disposable plastic cup: plastic_cup
+      Other plastic cup: plastic_cup
+      Single-use carrier bag: plastic_bag
+      Polypropylene bag: plastic_bag
+      Plastic film: plastic_bag
+      Other plastic wrapper: plastic_bag
+      Garbage bag: plastic_bag
+      # --- Metal ---
+      Drink can: aluminum_can
+      Food Can: food_can
+      # --- Glass ---
+      Glass bottle: glass_bottle
+      Glass jar: glass_jar
+      Glass cup: glass_jar
+      # --- Paper ---
+      Corrugated carton: cardboard_box
+      Other carton: cardboard_box
+      Meal carton: cardboard_box
+      Egg carton: cardboard_box
+      Pizza box: cardboard_box
+      Paper cup: paper_cup
+      Normal paper: paper_sheet
+      Magazine paper: paper_sheet
+      Paper bag: paper_sheet
+      # --- Organic ---
+      Food waste: food_waste
 
-      # --- cartons: liquid paperboard is a composite, not pure paper ---
-      Corrugated carton: paper           # 64
-      Other carton: paper                # 93
-      Meal carton: paper                 # 30
-      Egg carton: paper                  # 11
-      Pizza box: paper                   # 3
-      # Drink carton: paper              # 45  -- TODO: plastic-lined + foil.
-      #   Malaysia's recyclers often refuse these. Decide with the team.
-
-      # --- loose paper ---
-      Normal paper: paper                # 82
-      Magazine paper: paper              # 12
-      Paper bag: paper                   # 27
-
-  # dmedhi/garbage-image-classification-detection on Hugging Face, CC-BY-4.0,
-  # 3094 train rows of 640x640 tabletop photos. Classes are already material
-  # names, so the mapping is nearly the identity. It is here for glass above
-  # all: TACO yields 83 glass annotations, this yields 736. Its domain is also
-  # closer to ours -- one object photographed close up, not litter on the
-  # ground. Boxes are COCO xywh; verified, not assumed.
   hf_garbage:
     enabled: true
     map:
-      Glass: glass                       # 736
-      Paper: paper                       # 637
-      Plastic: plastic                   # 574
-      Metal: metal                       # 512
-      Cardboard: paper                   # 318
-      # Trash: ...                       # 237 -- mixed/unsorted, no material
-      # Garbage: ...                     # 80  -- same
+      Glass: glass_bottle
+      Paper: paper_sheet
+      Plastic: plastic_bottle
+      Metal: food_can
+      Cardboard: cardboard_box
 
-  # arkadiyhacks/drinking-waste-classification on Kaggle, ~4800 photographs of
-  # a single drink container, already in YOLO format. Closest public source to
-  # how EcoSort is actually used, and the first one with enough metal: 1059
-  # aluminium can boxes against 606 from TACO and hf_garbage combined.
-  #
-  # The archive ships class ids only. The id -> name mapping was recovered by
-  # cross-referencing every label file's filename prefix against the ids inside
-  # it: 0 AluCan, 1 Glass, 2 HDPEM, 3 PET.
   drinking_waste:
     enabled: true
     map:
-      AluCan: metal                      # 1059
-      Glass: glass                       # 1386
-      PET: plastic                       # 1489
-      HDPEM: plastic                     # 1026 -- HDPE milk bottles
-      # NOTE: PET + HDPEM together give plastic 2515 boxes, which would make it
-      # roughly double every other class. Revisit once the class list is final;
-      # dropping HDPEM is the obvious lever, and in Malaysia plain milk bottles
-      # are worth nothing anyway.
+      AluCan: aluminum_can
+      Glass: glass_bottle
+      PET: plastic_bottle
+      HDPEM: plastic_bottle
 
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.

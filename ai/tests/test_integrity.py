@@ -136,8 +136,9 @@ def test_labels_txt_uses_lf(tmp_path):
 
 def test_class_ids_are_dense_and_ordered():
     names = load_classes()
+    assert len(names) == 12
     assert class_to_id() == {n: i for i, n in enumerate(names)}
-    assert names[0] == "paper", (
+    assert names[0] == "plastic_bottle", (
         "changing the class order is a breaking change: bump the version and "
         "retrain"
     )
@@ -308,11 +309,11 @@ def test_per_source_filters_override_the_global_block(tmp_path):
         "    filters:\n"
         "      min_box_area: 0.005\n"
         "    map:\n"
-        "      Drink can: metal\n"
+        "      Drink can: aluminum_can\n"
         "  openimages_v7:\n"
         "    enabled: true\n"
         "    map:\n"
-        "      Tin can: metal\n",
+        "      Box: cardboard_box\n",
         encoding="utf-8",
     )
     lm = load_label_map(f)
