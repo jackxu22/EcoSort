@@ -458,3 +458,93 @@ def test_write_manifest_stamps_the_class_version(tmp_path):
     m = tmp_path / "test_manifest.txt"
     write_manifest([d / "a.jpg"], m)
     assert manifest_classes_version(m) == classes_version()
+
+
+# --------------------------------------------------------------------------
+# The models/ handoff contract (06_gen_labels_txt.py verify())
+#
+# These guard invariant 5. Every one of them describes a card that is valid
+# JSON, complete-looking, and wrong -- the export succeeds, nothing raises, and
+# the Android side receives it. As with the leakage test above, what matters is
+# that each actually triggers; a card that merely passes proves nothing.
+
+
+def _load_verify():
+    """06_gen_labels_txt.py is a script, not an importable module."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "06_gen_labels_txt.py"
+    spec = importlib.util.spec_from_file_location("gen_labels", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.verify
+
+
+def _model_dir(tmp_path, card_changes=None, version="0.1.0"):
+    """A models/<version>/ directory that passes, then broken as asked."""
+    import json
+
+    out = tmp_path / version
+    out.mkdir(parents=True)
+    (out / "ecosort.tflite").write_bytes(b"not a real model, verify() only checks presence")
+    write_labels_txt(out / "labels.txt")
+
+    card = {
+        "version": version,
+        "classes": load_classes(),
+        "quantize": "w8a32",
+        "input": {"shape": [1, 320, 320, 3], "layout": "NHWC",
+                  "dtype": "float32", "normalize": "x/255.0"},
+        "output": {"shape": [1, 300, 6], "format": "xyxy,score,class_id",
+                   "coords": "pixels", "nms_required": False,
+                   "head": "one2many+nms",
+                   "probe": {"coords": "pixels", "nms_required": False}},
+        "metrics": {"heldout_head": "one2many+nms"},
+    }
+    if card_changes:
+        card_changes(card)
+    (out / "model_card.json").write_text(json.dumps(card, indent=2), encoding="utf-8")
+    return out
+
+
+def test_a_well_formed_card_passes(tmp_path):
+    """Anchors the rest: without this, every test below could pass vacuously."""
+    assert _load_verify()(_model_dir(tmp_path)) == []
+
+
+def test_unknown_input_layout_is_rejected(tmp_path):
+    """'unknown' is a legal enum value and an unshippable artifact: it is the
+    export saying it cannot tell NCHW from NHWC."""
+    problems = _load_verify()(_model_dir(tmp_path, lambda c: c["input"].update(layout="unknown")))
+    assert any("unknown" in p for p in problems)
+
+
+def test_missing_nested_field_is_rejected(tmp_path):
+    """A missing input.layout reads as 'undocumented', not 'broken'."""
+    problems = _load_verify()(_model_dir(tmp_path, lambda c: c["input"].pop("layout")))
+    assert any("input.layout" in p for p in problems)
+
+
+def test_version_must_match_its_directory(tmp_path):
+    """Copying or renaming a version directory otherwise leaves a card
+    describing a different release than the .tflite beside it."""
+    problems = _load_verify()(_model_dir(tmp_path, lambda c: c.update(version="0.2.0")))
+    assert any("0.2.0" in p for p in problems)
+
+
+def test_metrics_head_must_match_the_exported_head(tmp_path):
+    """08_eval_heldout.py can score either head. Scoring the one that was not
+    exported is off by a couple of mAP points -- it reads as normal variation."""
+    problems = _load_verify()(
+        _model_dir(tmp_path, lambda c: c["metrics"].update(heldout_head="end2end"))
+    )
+    assert any("end2end" in p for p in problems)
+
+
+def test_hand_edited_conclusion_contradicts_the_probe(tmp_path):
+    """nms_required is measured, and the probe leaves its evidence in the card,
+    so editing the conclusion by hand stops the two agreeing."""
+    problems = _load_verify()(
+        _model_dir(tmp_path, lambda c: c["output"].update(nms_required=True))
+    )
+    assert any("probe measured" in p for p in problems)
