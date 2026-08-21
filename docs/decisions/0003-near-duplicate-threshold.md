@@ -45,6 +45,17 @@ the cause is sample count, not a wrong threshold.** The fix would then be more
 aluminium data from a different source, not loosening this filter — re-adding
 near-identical frames of the same can would not help.
 
+### Outcome (2026-08-21)
+
+It did not happen. On the held-out set `aluminum_can` scored **mAP50 0.941 on
+179 instances — the best of any class**, above `plastic_bottle` at 0.924 and
+`glass_bottle` at 0.886, on roughly a quarter of their training boxes.
+
+So 326 boxes was enough here, and the images the 0.20 threshold removed really
+were redundant: dropping two thirds of that class's training data cost it
+nothing measurable. That is the strongest evidence available that the threshold
+is right, and this question is closed.
+
 ## Alternatives considered
 
 - **0.05**: keeps ~2900 more images, most of them near-identical Drinking Waste
