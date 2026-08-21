@@ -23,7 +23,14 @@ raw:
 # Output of 03_merge_split.py: the dataset actually fed to ultralytics
 dataset: /home/<you>/ecosort-data/dataset
 
-# Held-out test set: 200-300 hand-picked real-world images that no script can
-# rebuild. It never takes part in the merge; ai/data/test_manifest.txt guards
-# it by content hash.
+# Held-out test set: hand-picked real-world images that no script can rebuild
+# (1194 of them as of classes.yaml 0.2.0). It never takes part in the merge;
+# ai/data/test_manifest.txt guards it by content hash and records the class
+# list its labels were written against.
+#
+# Its labels do NOT get regenerated when classes.yaml changes, because the
+# images are moved out of the source exports before the merge runs. Re-carve it
+# and re-run `03_merge_split.py --rebuild-test-manifest` whenever the class list
+# changes -- stale ids stay in range and score the model against wrong ground
+# truth. That has happened once already.
 test_images: /home/<you>/ecosort-data/test

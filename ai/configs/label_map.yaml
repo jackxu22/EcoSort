@@ -124,36 +124,28 @@ sources:
 # --------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# TODO -- must be confirmed by human visual inspection before this is final.
-# Do not let a script or an AI decide these.
+# RESOLVED -- see docs/decisions/0002-label-mapping.md.
 #
-# The underlying conflict: Open Images and COCO classes describe SHAPE, while
-# EcoSort classes describe MATERIAL. They do not line up, so no lookup table
-# can fully solve this.
+# The conflict was that Open Images and COCO classes describe SHAPE while
+# EcoSort classes describe MATERIAL, so a single source category (`Bottle`,
+# `cup`) contains several of our classes and no lookup table can separate them.
 #
-#   1. `Bottle` covers both plastic and glass bottles -- exactly the two
-#      classes we need to tell apart. Mapping it unconditionally to plastic
-#      injects systematic noise into the glass class.
-#      Candidate options (undecided):
-#        a. Sample 200 Bottle images, count the plastic/glass ratio, and if it
-#           is overwhelmingly plastic, accept it and note it in the report.
-#        b. Feed glass only from `Wine glass` (both sources) and keep Bottle
-#           for plastic, accepting a smaller glass class.
-#        c. Re-annotate a Bottle subset by hand (expensive; the 8-month
-#           schedule may not allow it).
+# The fix was to change the source rather than the mapping: material-ambiguous
+# classes are now fed only from material-aware taxonomies (TACO, Drinking
+# Waste, HF garbage), Open Images is reduced to `Box` plus the organic
+# categories, and COCO is disabled. `Bottle`, `Wine glass` and COCO's `cup` are
+# no longer mapped at all. Held-out mAP50 came out at 0.924 for plastic_bottle
+# and 0.886 for glass_bottle.
 #
-#   2. `Box` mixes cardboard boxes, plastic storage bins, gift boxes, and a lot
-#      of wooden crates that are not waste at all. Currently mapped to paper.
-#      Needs the same spot check.
+# STILL OPEN: `Box` is the one shape-labelled mapping left in the dataset. It
+# was spot-checked by eye and kept, but cardboard_box now holds 41% of all
+# training annotations and still scores only 0.590 -- more data than any other
+# class and a middling score, which points at label noise rather than scarcity.
+# Before adding data to that class, re-check the mapping:
 #
-#   3. `cup` (COCO) is equally suspect: it covers ceramic mugs, glass tumblers,
-#      paper cups, and plastic cups. Ceramic is not one of our 5 classes.
-#
-# How to run the spot check:
 #   python ai/scripts/01_fetch_openimages.py --split validation --max-samples 200
-#   fiftyone app launch    # then page through the images
+#   python ai/scripts/07_review.py --build --launch    # then page through Box
 #
-# Write the conclusion into docs/decisions/0002-label-mapping.md, then update
-# the mapping here and bump the version. Until that happens, every mapping
-# above is a PLACEHOLDER.
+# Count how many are wooden crates or plastic bins rather than cardboard. If
+# the answer is "many", narrow or drop this mapping and bump the version.
 # ---------------------------------------------------------------------------

@@ -1,10 +1,11 @@
 """Fetching and normalization for each public dataset source.
 
-All data comes from public datasets (Open Images V7 / COCO / Objects365).
-Self-collected data is not allowed.
+All data comes from public datasets -- Open Images V7, TACO, the Hugging Face
+garbage detection set, and Kaggle's Drinking Waste. COCO is mapped but disabled
+(see docs/decisions/0002-label-mapping.md). Self-collected data is not allowed.
 
 Each source module does exactly one job: pull the source down, rewrite its
-native class names into EcoSort's 5 classes per label_map.yaml, and export
+native class names into EcoSort's classes per label_map.yaml, and export
 YOLOv5 format. Cross-source merging, dedupe, splitting and the leakage check
 all happen in ecosort.merge.
 """

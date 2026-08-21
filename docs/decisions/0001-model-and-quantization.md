@@ -7,10 +7,13 @@
 
 ## Context
 
-EcoSort must run real-time (camera preview rate) 5-class waste detection on a
-Pixel 10, with the model executing on-device. YOLO26-n is the primary model;
-RF-DETR-Nano is an ablation comparison (not on the critical path, and the first
-thing to cut if the schedule tightens).
+EcoSort must run real-time (camera preview rate) waste detection on a Pixel 10,
+with the model executing on-device. YOLO26-n is the primary model; RF-DETR-Nano
+is an ablation comparison (not on the critical path, and the first thing to cut
+if the schedule tightens).
+
+The class list is deliberately not named here — it is `ai/configs/classes.yaml`
+and it has already changed once (5 → 12). Nothing in this ADR depends on it.
 
 ## Decision 1: YOLO uses imgsz 320, RF-DETR uses 322
 
@@ -54,9 +57,23 @@ Android side feeds NCHW, the model does not complain, and the app simply draws
 garbage boxes.
 
 **Decision**: `05_export_litert.py` reads the real input/output details from the
-interpreter and writes those into `model_card.json`. The
-`[1, 3, 320, 320] / NCHW` in `docs/model_card.example.json` is a **format
-example, not a promise** -- the exported artifact is the authority.
+interpreter and writes those into `model_card.json`. The exported artifact is
+the authority. (It turned out to be NHWC, exactly as feared.)
+
+**There is deliberately no hand-written example card.** One existed and every
+field in it was wrong -- it claimed NCHW, normalised coordinates and
+`nms_required: false`, against a real export that is NHWC, pixels and `true`,
+and it still listed the original five class names. A template nothing generates
+is a template nothing keeps correct, and it fails in the most expensive
+direction: it looks authoritative. Use `docs/model_card.schema.json` for what
+the fields mean and any committed `models/<version>/model_card.json` for a
+concrete instance.
+
+This principle was later extended: two fields the interpreter's metadata does
+not expose -- whether coordinates are pixels or normalised, and whether NMS is
+still required -- were being hand-typed, and both were wrong. They are now
+measured by a probe forward pass at export time. See
+[0004](0004-inference-head.md).
 
 ## Consequences
 

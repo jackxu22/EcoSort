@@ -3,13 +3,17 @@
 On-device AI waste-sorting app for Android. Monash FIT3161 capstone, 4 people,
 8 months.
 
-- **AI side**: YOLO26-n object detection, 5 classes (paper / plastic / metal /
-  glass / organic), trained on WSL2 + RTX 5060, exported to LiteRT `.tflite`
+- **AI side**: YOLO26-n object detection, **12 classes** in 5 material families
+  (see `ai/configs/classes.yaml`), trained on WSL2 + RTX 5060, exported to
+  LiteRT `.tflite`
 - **Android side**: Kotlin + Jetpack Compose + CameraX + LiteRT, live detection
   with 2D box overlay
 - **Comparison**: RF-DETR-Nano as an ablation (not on the critical path)
-- All training data comes from public datasets (Open Images V7 / COCO /
-  Objects365). Self-collected data is not allowed.
+- All training data comes from public datasets — **Open Images V7, TACO,
+  Hugging Face garbage detection, and Kaggle Drinking Waste**. COCO is mapped
+  but disabled, and Objects365 is unused; see
+  [0002-label-mapping](docs/decisions/0002-label-mapping.md) for why.
+  Self-collected data is not allowed.
 
 ---
 
@@ -78,31 +82,135 @@ Full setup instructions: [ai/ENVIRONMENT.md](ai/ENVIRONMENT.md).
 cp ai/configs/paths.example.yaml ai/configs/paths.yaml   # edit to your paths
 make setup-train
 make verify-gpu       # must print True and NVIDIA GeForce RTX 5060
-make data             # 01 -> 02 -> 03
+make data             # 01 -> 02b -> 02c -> 02d -> 03
 make train            # 04
+make eval WEIGHTS=~/ecosort-runs/<run>/weights/best.pt    # 08, held-out score
 make check            # pytest + contract checks
+```
+
+`make data` runs every source that is enabled in `label_map.yaml`. One of them
+needs a manual download first, because Kaggle requires a login:
+
+```bash
+kaggle auth login
+kaggle datasets download arkadiyhacks/drinking-waste-classification --unzip -p ~/ecosort-data/zoo/drinking_waste
 ```
 
 Export (in the export venv):
 
 ```bash
 make setup-export
-make export WEIGHTS=~/ecosort-runs/yolo26n_320/weights/best.pt VERSION=0.1.0
+make export WEIGHTS=~/ecosort-runs/yolo26n_320_c12/weights/best.pt VERSION=0.1.0
 ```
 
 ---
 
-## Current state / open items
+## Where the model stands
 
-- [ ] **The `Bottle` / `Box` / `cup` mappings are still placeholders.** Open
-      Images and COCO classes describe *shape*; ours describe *material*. They
-      do not line up. A visual spot check on a small sample is required before
-      finalizing; write the conclusion into
-      `docs/decisions/0002-label-mapping.md`. See the TODO at the bottom of
-      `ai/configs/label_map.yaml`.
-- [ ] **The held-out test set has not been collected**, so
-      `ai/data/test_manifest.txt` is empty. Until it is filled in,
-      `03_merge_split.py` refuses to run -- that is deliberate.
+Run `yolo26n_320_b128`, exported as `models/0.1.0/` with the one-to-many head
+and fused NMS ([0004](docs/decisions/0004-inference-head.md)). Held-out set:
+1194 images, 1626 instances. Reproduce with:
+
+```bash
+make eval WEIGHTS=~/ecosort-runs/yolo26n_320_b128/weights/best.pt VERSION=0.1.0
+```
+
+| class | mAP50 | mAP50-95 | train boxes | held-out instances |
+|---|---|---|---|---|
+| `plastic_bottle` | 0.953 | 0.814 | 1135 | 485 |
+| `aluminum_can` | 0.938 | 0.687 | 326 | 179 |
+| `glass_bottle` | 0.887 | 0.759 | 1073 | 361 |
+| `paper_sheet` | 0.818 | 0.692 | 393 | 84 |
+| `food_can` | 0.704 | 0.574 | 341 | 99 |
+| `cardboard_box` | 0.575 | 0.389 | 3952 | 381 |
+| `paper_cup` | 0.220 | 0.164 | 37 | 8 |
+| `plastic_bag` | 0.101 | 0.074 | 409 | 17 |
+| `plastic_cup` | 0.041 | 0.025 | 28 | 10 |
+| `glass_jar` | 0.000 | 0.000 | 9 | 2 |
+| `fruit` | *not evaluated* | — | 1257 | **0** |
+| `food_waste` | *not evaluated* | — | 613 | **0** |
+
+**Overall mAP50 is 0.524, and that number must never be quoted on its own.** Two
+things hide inside it:
+
+- It is the mean of **10 classes, not 12**. `fruit` and `food_waste` have no
+  held-out instances, so they are absent from the average entirely — not scored
+  zero in it. Nothing here says whether the model detects them.
+- Of the 10 it does average, six have real data on both sides and mean
+  **0.812**; the other four have almost none and drag the figure down.
+
+So 0.524 understates the model on the classes it was actually taught and says
+nothing at all about two others. Whichever number you quote, say which one it
+is and what it covers.
+
+The four sparse classes have 2–17 held-out instances each and swing hard between
+runs — between the `c12` and `b128` runs `paper_cup` went 0.036 → 0.220 while
+`plastic_cup` went 0.170 → 0.041, which very nearly cancelled in the total.
+**Treat any move in the overall figure under about 2 points as noise** unless
+the six well-supported classes moved with it.
+
+### What `models/0.1.0/` hands over
+
+Read `model_card.json` rather than this table — it is generated from the
+artifact and this is not — but the three facts most likely to be assumed
+wrongly, each of which draws garbage boxes rather than raising:
+
+- **Input is `[1, 320, 320, 3]` NHWC float32**, normalize `x/255.0`. The
+  PyTorch side is NCHW; the export chain flips it. This is the exact trap
+  [0001](docs/decisions/0001-model-and-quantization.md) was written about.
+- **Output coordinates are in PIXELS of the 320×320 input, not normalized.**
+  Boxes come back around `[154, 40, 275, 307]`, and values slightly outside
+  `0..320` are normal. Treating them as `[0,1]` and scaling by preview size
+  overshoots by roughly 320×.
+- **NMS is already done — the app must not run it again.** Output is
+  `[1, 300, 6]` (`xyxy,score,class_id`), already deduplicated, with unused
+  rows left as padding at score 0. Filter on score and draw; suppressing twice
+  would only delete real neighbouring objects.
+
+`coords` and `nms_required` are measured at export time by a probe forward pass
+and recorded under `output.probe`, because both were hand-typed once and both
+were wrong. `format` is still the one field nothing verifies — confirm the
+column order against a real frame before trusting the overlay.
+
+Two limits are compiled into the graph and are **not** app-tunable: the model
+cannot emit a box below `conf_threshold` (0.25), and its NMS runs at
+`nms_iou` 0.6. The app's own threshold can only ever be stricter; loosening
+either means re-exporting.
+
+## Open items
+
+- [ ] **The 12 labels do not resolve on the Android side.**
+      `WasteCategory` still enumerates the old five material names, so
+      `fromLabel("plastic_bottle")` returns `UNKNOWN` — as it does for all
+      twelve, which means every box would render as unknown. Every check in
+      this repo still passes: `labels.txt` matches `classes.yaml`, the model
+      card matches both, and nothing verifies that the app can resolve the
+      strings it is handed. Needs a fine-class → material-family mapping, and
+      a decision about where it lives — `classes.yaml` already groups the
+      twelve into five families, but only in comments, which no code can read.
+- [ ] **`fruit` and `food_waste` are trained but unevaluated.** The held-out
+      set was carved before the organic classes existed and contains zero
+      instances of either, so 1870 training boxes have no measured accuracy.
+      Either extend the held-out set (and re-run
+      `03_merge_split.py --rebuild-test-manifest`) or state the gap in the
+      report — but they cannot be quoted as working.
+- [ ] **Four classes are too small to have been learned**: `glass_jar` (9
+      training boxes), `plastic_cup` (28), `paper_cup` (37). Merge them into
+      their parent material, feed them from another source, or list them as
+      known gaps. This is a product decision.
+- [ ] **`plastic_bag` is a different problem** and should not be lumped in with
+      those three. It has 409 training boxes — more than `aluminum_can`, which
+      scores 0.938 — and still reaches only 0.101. A crumpled bag has no stable
+      shape, so more data of the same kind is unlikely to be the fix.
+- [ ] **`cardboard_box` is the largest class and one of the weaker ones.** See
+      the consequence section of
+      [0002-label-mapping](docs/decisions/0002-label-mapping.md): suspect the
+      `Box` mapping before the sample count.
+- [x] **The held-out set exists**: 1194 images, hashes in
+      `ai/data/test_manifest.txt`, stamped with the `classes.yaml` version they
+      were labelled under. `03_merge_split.py` refuses a set built for a
+      different class list — added after a stale one silently scored the model
+      at mAP50 0.008.
 - [x] `android/` holds the app skeleton: MVVM (Compose + ViewModel + StateFlow),
       Room, bottom-tab navigation, and the `WasteDetector` seam the LiteRT
       integration plugs into. See [android/ARCHITECTURE.md](android/ARCHITECTURE.md).
@@ -116,5 +224,13 @@ make export WEIGHTS=~/ecosort-runs/yolo26n_320/weights/best.pt VERSION=0.1.0
   handful of mistakes that break GPU passthrough
 - [docs/decisions/0001-model-and-quantization.md](docs/decisions/0001-model-and-quantization.md)
   — why YOLO uses 320 rather than 322, and why quantization is w8a32
+- [docs/decisions/0002-label-mapping.md](docs/decisions/0002-label-mapping.md)
+  — shape-labelled sources vs. material classes, and why the fix was to change
+  the source rather than the mapping
+- [docs/decisions/0003-near-duplicate-threshold.md](docs/decisions/0003-near-duplicate-threshold.md)
+  — why 46% of the images were excluded, and how that held up
+- [docs/decisions/0004-inference-head.md](docs/decisions/0004-inference-head.md)
+  — why the NMS-free head was measured, rejected, and replaced with one-to-many
+  plus fused NMS
 - [docs/model_card.schema.json](docs/model_card.schema.json) — the `models/`
   handoff contract
