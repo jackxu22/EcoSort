@@ -1,3 +1,30 @@
 <resources>
     <string name="app_name">EcoSort</string>
+
+    <string name="destination_scan">Scan</string>
+    <string name="destination_history">History</string>
+    <string name="destination_stats">Stats</string>
+
+    <string name="category_paper">Paper</string>
+    <string name="category_plastic">Plastic</string>
+    <string name="category_metal">Metal</string>
+    <string name="category_glass">Glass</string>
+    <string name="category_organic">Organic</string>
+    <string name="category_unknown">Unknown</string>
+
+    <string name="scan_placeholder_title">Point the camera at an item</string>
+    <string name="scan_camera_placeholder">Live preview and detection boxes arrive with M1</string>
+    <string name="scan_simulate">Simulate detection</string>
+    <string name="scan_save">Save</string>
+    <string name="scan_last_saved">Saved %1$s (%2$d%%)</string>
+    <string name="confidence_percent">%1$d%% confidence</string>
+    <string name="confidence_percent_short">%1$d%%</string>
+
+    <string name="history_empty_title">Nothing scanned yet</string>
+    <string name="history_empty">Save a detection from the Scan tab and it will show up here.</string>
+    <string name="history_delete">Delete</string>
+
+    <string name="stats_total">Total scans</string>
+    <string name="stats_by_category">By category</string>
+    <string name="stats_empty">Per-category counts appear after the first saved scan.</string>
 </resources>

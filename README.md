@@ -103,7 +103,10 @@ make export WEIGHTS=~/ecosort-runs/yolo26n_320/weights/best.pt VERSION=0.1.0
 - [ ] **The held-out test set has not been collected**, so
       `ai/data/test_manifest.txt` is empty. Until it is filled in,
       `03_merge_split.py` refuses to run -- that is deliberate.
-- [ ] `android/` is still an empty directory, awaiting the Android Studio project.
+- [x] `android/` holds the app skeleton: MVVM (Compose + ViewModel + StateFlow),
+      Room, bottom-tab navigation, and the `WasteDetector` seam the LiteRT
+      integration plugs into. See [android/ARCHITECTURE.md](android/ARCHITECTURE.md).
+      CameraX and the real detector are still to come (M1).
 
 ---
 

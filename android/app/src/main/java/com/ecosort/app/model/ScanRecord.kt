@@ -1,0 +1,15 @@
+package com.ecosort.app.model
+
+import java.time.Instant
+
+/** One saved detection; the unit the History and Stats screens work with. */
+data class ScanRecord(
+    val id: Long = 0,
+    val label: String,
+    val confidence: Float,
+    val capturedAt: Instant,
+    val modelVersion: String,
+) {
+    val category: WasteCategory
+        get() = WasteCategory.fromLabel(label)
+}
