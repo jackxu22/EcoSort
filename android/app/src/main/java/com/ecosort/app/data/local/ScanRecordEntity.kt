@@ -14,4 +14,6 @@ data class ScanRecordEntity(
     val capturedAtEpochMs: Long,
     @ColumnInfo(name = "model_version")
     val modelVersion: String,
+    /** Learn Mode guess outcome; NULL column for Quick Mode auto-scans. */
+    val correctness: Boolean? = null,
 )

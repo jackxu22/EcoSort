@@ -9,6 +9,8 @@ data class ScanRecord(
     val confidence: Float,
     val capturedAt: Instant,
     val modelVersion: String,
+    /** Learn Mode guess outcome; `null` for Quick Mode auto-scans. */
+    val correctness: Boolean? = null,
 ) {
     val category: WasteCategory
         get() = WasteCategory.fromLabel(label)
