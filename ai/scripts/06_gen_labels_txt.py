@@ -75,6 +75,83 @@ def verify(model_dir: Path) -> list[str]:
         if key not in card:
             problems.append(f"model_card.json is missing field `{key}`")
 
+    problems += _check_card_consistency(card, model_dir)
+    return problems
+
+
+def _check_card_consistency(card: dict, model_dir: Path) -> list[str]:
+    """Relationships a card must satisfy that its own structure cannot express.
+
+    `docs/model_card.schema.json` describes the shape of a valid card, and these
+    are deliberately not in it: every one is a relationship between two fields,
+    or between a field and the filesystem, which JSON Schema cannot state. The
+    schema even permits the first of them outright.
+
+    All four fail silently. None would stop the export, and the Android side
+    would receive a card that looks complete.
+    """
+    problems: list[str] = []
+    inp = card.get("input") or {}
+    out = card.get("output") or {}
+
+    # The nested fields the Android side actually reads. A missing one is as
+    # bad as a wrong one and reads as "the card is fine, this feature just
+    # isn't documented". Checked here rather than by validating against
+    # docs/model_card.schema.json, which would mean depending on jsonschema to
+    # catch a case a generated card can only hit if the exporter breaks.
+    for section, keys in (
+        ("input", ("shape", "layout", "dtype", "normalize")),
+        ("output", ("shape", "format", "coords", "nms_required")),
+    ):
+        for key in keys:
+            if key not in (card.get(section) or {}):
+                problems.append(f"model_card.json is missing `{section}.{key}`")
+
+    # The schema's enum allows "unknown" because _layout() has to return
+    # something when the tensor is neither NCHW nor NHWC. That is fine as a
+    # value and unacceptable as a deliverable: it is the artifact stating it
+    # does not know its own input layout, which is the one field
+    # docs/decisions/0001 exists for.
+    if inp.get("layout") == "unknown":
+        problems.append(
+            "model_card.json input.layout is 'unknown' -- the export could not "
+            "tell NCHW from NHWC, so this card cannot be handed over. Check the "
+            "exported tensor shape rather than filling the field in by hand."
+        )
+
+    # A card carries its own version, and nothing ties that to where it sits.
+    # Copying or renaming a version directory silently produces a card that
+    # describes a different release than the .tflite next to it.
+    if card.get("version") != model_dir.name:
+        problems.append(
+            f"model_card.json says version {card.get('version')!r} but sits in "
+            f"models/{model_dir.name}/ -- one of the two is wrong"
+        )
+
+    # 08_eval_heldout.py can be pointed at either inference head. Scoring the
+    # head that was not exported writes numbers that describe a model nobody
+    # runs -- off by a couple of mAP points, which reads as normal variation.
+    metrics = card.get("metrics") or {}
+    scored_head, shipped_head = metrics.get("heldout_head"), out.get("head")
+    if scored_head is not None and shipped_head is not None and scored_head != shipped_head:
+        problems.append(
+            f"metrics were measured on the {scored_head!r} head but the export "
+            f"is {shipped_head!r} -- re-run 08_eval_heldout.py --write-card"
+        )
+
+    # nms_required and coords are measured by a probe forward pass, which leaves
+    # its evidence in the card. That makes hand-editing the conclusion
+    # detectable: the stated value and the measured one stop agreeing.
+    probe = out.get("probe") or {}
+    for field in ("nms_required", "coords"):
+        stated, measured = out.get(field), probe.get(field)
+        if measured is not None and stated != measured:
+            problems.append(
+                f"model_card.json output.{field} is {stated!r} but the export "
+                f"probe measured {measured!r}. The probe is the evidence; do "
+                f"not edit the conclusion by hand."
+            )
+
     return problems
 
 

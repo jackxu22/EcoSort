@@ -6,9 +6,17 @@
 # backtrack endlessly and leaves neither working.
 #
 # This environment needs no GPU; CPU torch is enough (export only runs a single
-# forward trace):
+# forward trace). Install BOTH from the CPU index, before this file:
 #
-#     pip install torch --index-url https://download.pytorch.org/whl/cpu
+#     pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#
+# torchvision is not listed below on purpose, and leaving it to be pulled in as
+# an ultralytics dependency is a trap: PyPI's torchvision carries the same
+# version number as the CPU one, so pip reports the requirement satisfied, but
+# its binary links against the CUDA torch. Nothing complains until something
+# calls a torchvision op, at which point `import torchvision` itself dies with
+# "operator torchvision::nms does not exist". `make setup-export` does this in
+# the right order and then asserts the ops registered.
 
 ultralytics>=8.3.0
 onnx>=1.16.0

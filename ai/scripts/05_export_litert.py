@@ -7,6 +7,13 @@ contract: nobody remembers whether the export chain (ONNX -> onnx2tf -> TFLite)
 ends up NCHW or NHWC, and guessing wrong means the app draws garbage boxes. So
 we do not guess -- we ask the interpreter.
 
+Shape and dtype come from the interpreter's metadata. Two fields do not appear
+there at all -- whether box coordinates are normalized or in pixels, and
+whether the model still needs NMS -- so those are measured by running one
+forward pass over a real frame (`probe_output`). They used to be command-line
+flags with defaults, and for the first 12-class model both defaults were wrong
+in the direction that silently misplaces every box.
+
 Must run in the export venv (~/ecosort-venv-export): the training and export
 dependency sets conflict.
 """
@@ -45,6 +52,122 @@ def _layout(shape: list[int]) -> str:
     return "unknown"
 
 
+def _default_probe_image() -> Path | None:
+    """First held-out image, if this machine has the dataset. Best-effort: the
+    export venv can legitimately run on a machine with no data checked out."""
+    try:
+        from ecosort.integrity import IMAGE_SUFFIXES
+        from ecosort.paths import load_paths
+
+        test_dir = load_paths().path("test_images")
+    except Exception:
+        return None
+    if not test_dir.is_dir():
+        return None
+    return next(
+        (p for p in sorted(test_dir.rglob("*")) if p.suffix.lower() in IMAGE_SUFFIXES),
+        None,
+    )
+
+
+def _iou(a, b) -> float:
+    ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
+    ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, ix2 - ix1) * max(0.0, iy2 - iy1)
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    # float() rather than the numpy scalar these rows produce: it reaches
+    # model_card.json, and json.dumps refuses a float32.
+    return float(inter / union) if union > 0 else 0.0
+
+
+def probe_output(
+    interp, imgsz: int, image: Path | None, tflite_path: Path | None = None
+) -> dict:
+    """Run one forward pass to measure what the output rows actually contain.
+
+    `coords` and `nms_required` cannot be read from the interpreter's metadata
+    the way shape and dtype can, and both were previously typed in by hand and
+    both were wrong for this model -- it emits pixel coordinates and it does
+    need NMS. Getting either backwards does not raise: the app just draws boxes
+    in the wrong place, or stacks three of them on one bottle.
+
+    So measure instead of asking. Returns the fields it could determine plus
+    the evidence for each, and leaves anything it could not determine absent.
+
+    Raises when the output is not post-processed detections at all. That is not
+    a probe that failed, it is a model that breaks the handoff contract, and
+    there is deliberately no flag to skip it -- a check that can be skipped is
+    not a check.
+    """
+    import numpy as np
+
+    inp = interp.get_input_details()[0]
+    out = interp.get_output_details()[0]
+    shape = [int(x) for x in out["shape"]]
+    found: dict = {}
+
+    if len(shape) != 3 or shape[2] != 6:
+        classes = len(load_classes())
+        raise RuntimeError(
+            f"the exported model outputs {shape}, not [1, N, 6]. Post-processed "
+            f"detections are the models/ contract; this artifact is not one and "
+            f"must not be shipped.\n"
+            f"  The likely cause is exporting with the detection head's "
+            f"post-processing turned off -- `end2end=False` without `nms=True` "
+            f"emits raw anchor predictions, shaped [1, 4+{classes}, anchors] "
+            f"(2100 anchors at imgsz=320). Nothing downstream would raise on "
+            f"those: the app would decode garbage and draw thousands of boxes.\n"
+            f"  Export either the end-to-end head, or `end2end=False` together "
+            f"with `nms=True`. Both yield [1, 300, 6].\n"
+            f"  No model card was written, so this version directory cannot "
+            f"pass `06_gen_labels_txt.py --verify-all` either. Delete "
+            f"{tflite_path} before re-exporting."
+        )
+
+    if image is not None and image.exists():
+        from PIL import Image
+
+        frame = Image.open(image).convert("RGB").resize((imgsz, imgsz))
+        x = (np.asarray(frame, dtype=np.float32) / 255.0)[None, ...]
+        source = image.name
+    else:
+        # Without a real frame the coordinate check still holds -- the head
+        # emits all N rows regardless of confidence -- but nothing will score
+        # highly enough to reveal duplicates.
+        x = np.zeros([int(v) for v in inp["shape"]], dtype=np.float32)
+        source = "zero input (no probe image available)"
+
+    interp.set_tensor(inp["index"], x)
+    interp.invoke()
+    rows = interp.get_tensor(out["index"])[0]
+
+    boxes, scores, classes = rows[:, :4], rows[:, 4], rows[:, 5]
+
+    # Normalized coordinates cannot leave [0,1] by much; pixel coordinates on a
+    # 320px input run to ~320. Overshoot past the frame edge is normal for both.
+    extent = float(np.abs(boxes).max())
+    found["coords"] = "pixels" if extent > 1.5 else "normalized"
+    found["probe_coord_extent"] = round(extent, 2)
+
+    kept = rows[scores > 0.25]
+    worst = 0.0
+    for i in range(len(kept)):
+        for j in range(i + 1, len(kept)):
+            if int(kept[i][5]) == int(kept[j][5]):
+                worst = max(worst, _iou(kept[i][:4], kept[j][:4]))
+
+    if len(kept) >= 2:
+        # A model that has already suppressed duplicates does not leave two
+        # boxes for one object sitting at near-total overlap.
+        found["nms_required"] = bool(worst > 0.6)
+        found["probe_worst_iou"] = round(worst, 3)
+    found["probe_detections"] = int(len(kept))
+    found["probe_source"] = source
+    found["probe_classes_integral"] = bool(np.allclose(classes, np.round(classes)))
+    found["probe_score_ranked"] = bool(np.all(np.diff(scores) <= 1e-6))
+    return found
+
+
 def convert(saved_model_dir: Path, out_path: Path) -> Path:
     """SavedModel -> w8a32 TFLite (int8 weights, fp32 activations).
 
@@ -78,7 +201,42 @@ def main() -> int:
     ap.add_argument(
         "--nms-required",
         action="store_true",
-        help="the model does not include NMS; the app must run it itself",
+        help="force nms_required=true instead of measuring it. Only needed when "
+        "the probe cannot find two detections to compare.",
+    )
+    ap.add_argument(
+        "--coords",
+        choices=["pixels", "normalized"],
+        default=None,
+        help="force the coordinate space instead of measuring it",
+    )
+    ap.add_argument(
+        "--probe-image",
+        type=Path,
+        default=None,
+        help="frame used to measure the output semantics; defaults to one from "
+        "the held-out test set",
+    )
+    ap.add_argument(
+        "--end2end",
+        action="store_true",
+        help="export the NMS-free one-to-one head instead of the default "
+        "one-to-many head with fused NMS. Scores lower and emits duplicates; "
+        "see docs/decisions/0004-inference-head.md before using it.",
+    )
+    ap.add_argument(
+        "--nms-conf",
+        type=float,
+        default=0.25,
+        help="confidence floor baked into the graph (default 0.25). The model "
+        "cannot emit anything below this, and changing it means re-exporting.",
+    )
+    ap.add_argument(
+        "--nms-iou",
+        type=float,
+        default=0.6,
+        help="IoU threshold baked into the fused NMS (default 0.6, measured "
+        "slightly better than 0.7 on the held-out set)",
     )
     args = ap.parse_args()
 
@@ -95,9 +253,23 @@ def main() -> int:
 
     from ultralytics import YOLO
 
+    export_kwargs: dict = {"format": "saved_model", "imgsz": args.imgsz}
+    if args.end2end:
+        head = "end2end"
+    else:
+        # ultralytics refuses `nms=True` while the model still reports
+        # end2end (exporter.py: "'nms=True' is not available for end2end
+        # models"), so the head has to be switched off in the same call.
+        head = "one2many+nms"
+        export_kwargs.update(
+            end2end=False, nms=True, conf=args.nms_conf, iou=args.nms_iou
+        )
+
     print(f"[05] exporting SavedModel: {args.weights} @ {args.imgsz}")
+    print(f"[05] head={head}" + ("" if args.end2end else
+          f" conf={args.nms_conf} iou={args.nms_iou} (both baked in)"))
     model = YOLO(str(args.weights))
-    saved_model_dir = Path(model.export(format="saved_model", imgsz=args.imgsz))
+    saved_model_dir = Path(model.export(**export_kwargs))
 
     tflite_path = out_dir / "ecosort.tflite"
     print(f"[05] converting to LiteRT (w8a32) -> {tflite_path}")
@@ -108,6 +280,15 @@ def main() -> int:
     out = interp.get_output_details()[0]
     in_shape = [int(x) for x in inp["shape"]]
     out_shape = [int(x) for x in out["shape"]]
+
+    probe = probe_output(
+        interp,
+        args.imgsz,
+        args.probe_image or _default_probe_image(),
+        tflite_path=tflite_path,
+    )
+    coords = args.coords or probe.get("coords", "normalized")
+    nms_required = args.nms_required or probe.get("nms_required", False)
 
     card = {
         "version": args.version,
@@ -123,8 +304,15 @@ def main() -> int:
         "output": {
             "shape": out_shape,
             "format": args.output_format,
-            "coords": "normalized",
-            "nms_required": bool(args.nms_required),
+            "coords": coords,
+            "nms_required": bool(nms_required),
+            "head": head,
+            # Baked into the graph, not app-tunable. Recorded so the Android
+            # side knows the model can never emit a box below conf_threshold,
+            # and so 08_eval_heldout.py can score the head that actually shipped.
+            "conf_threshold": None if args.end2end else args.nms_conf,
+            "nms_iou": None if args.end2end else args.nms_iou,
+            "probe": probe,
         },
         "classes": load_classes(),
         "quantize": "w8a32",
@@ -140,11 +328,31 @@ def main() -> int:
     print(f"[05]   input  {in_shape} {_layout(in_shape)} {inp['dtype'].__name__}")
     print(f"[05]   output {out_shape} format={args.output_format!r}")
     print(f"[05]   labels {labels}")
+    print(f"[05] probed on {probe.get('probe_source', 'nothing')}:")
     print(
-        "[05] NOTE: output.format and coords are human-supplied. Walk through "
-        "them with the Android side before handing this over."
+        f"[05]   coords={coords} (max |box| = "
+        f"{probe.get('probe_coord_extent', '?')})"
     )
-    print("[05] NOTE: metrics are still null. Fill them in after val, then commit.")
+    if "nms_required" in probe:
+        print(
+            f"[05]   nms_required={nms_required} (worst same-class IoU among "
+            f"{probe['probe_detections']} detections = {probe['probe_worst_iou']})"
+        )
+    else:
+        print(
+            f"[05]   nms_required={nms_required} NOT MEASURED -- the probe found "
+            f"{probe.get('probe_detections', 0)} detection(s), too few to spot "
+            f"duplicates. Re-run with --probe-image pointing at a frame the "
+            f"model detects something in."
+        )
+    print(
+        "[05] NOTE: output.format is still human-supplied and is the one field "
+        "nothing here verifies. Walk it through with the Android side."
+    )
+    print(
+        "[05] NOTE: metrics are null. Run 08_eval_heldout.py --write-card "
+        f"{args.version} to fill them in, then commit."
+    )
     return 0
 
 

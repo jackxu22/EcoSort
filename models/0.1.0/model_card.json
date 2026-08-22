@@ -1,0 +1,112 @@
+{
+  "version": "0.1.0",
+  "classes_version": "0.2.0",
+  "trained_at": "2026-08-21T18:46:41+00:00",
+  "source_weights": "/home/goeyqihang/ecosort-runs/yolo26n_320_b128/weights/best.pt",
+  "input": {
+    "shape": [
+      1,
+      320,
+      320,
+      3
+    ],
+    "layout": "NHWC",
+    "dtype": "float32",
+    "normalize": "x/255.0"
+  },
+  "output": {
+    "shape": [
+      1,
+      300,
+      6
+    ],
+    "format": "xyxy,score,class_id",
+    "coords": "pixels",
+    "nms_required": false,
+    "head": "one2many+nms",
+    "conf_threshold": 0.25,
+    "nms_iou": 0.6,
+    "probe": {
+      "coords": "pixels",
+      "probe_coord_extent": 320.15,
+      "nms_required": false,
+      "probe_worst_iou": 0.186,
+      "probe_detections": 3,
+      "probe_source": "000f8c92d87bc4cf.jpg",
+      "probe_classes_integral": true,
+      "probe_score_ranked": true
+    }
+  },
+  "classes": [
+    "plastic_bottle",
+    "plastic_cup",
+    "plastic_bag",
+    "aluminum_can",
+    "food_can",
+    "glass_bottle",
+    "glass_jar",
+    "cardboard_box",
+    "paper_cup",
+    "paper_sheet",
+    "fruit",
+    "food_waste"
+  ],
+  "quantize": "w8a32",
+  "metrics": {
+    "val_map50": null,
+    "val_map50_95": null,
+    "heldout_head": "one2many+nms",
+    "heldout_map50": 0.5236,
+    "heldout_map50_95": 0.4179,
+    "heldout_classes_scored": 10,
+    "heldout_classes_total": 12,
+    "heldout_unevaluated": [
+      "fruit",
+      "food_waste"
+    ],
+    "heldout_per_class": {
+      "plastic_bottle": {
+        "map50": 0.9532,
+        "map50_95": 0.8137
+      },
+      "plastic_cup": {
+        "map50": 0.0407,
+        "map50_95": 0.0252
+      },
+      "plastic_bag": {
+        "map50": 0.101,
+        "map50_95": 0.0745
+      },
+      "aluminum_can": {
+        "map50": 0.9378,
+        "map50_95": 0.6874
+      },
+      "food_can": {
+        "map50": 0.7041,
+        "map50_95": 0.5739
+      },
+      "glass_bottle": {
+        "map50": 0.8868,
+        "map50_95": 0.7594
+      },
+      "glass_jar": {
+        "map50": 0.0,
+        "map50_95": 0.0
+      },
+      "cardboard_box": {
+        "map50": 0.5745,
+        "map50_95": 0.3885
+      },
+      "paper_cup": {
+        "map50": 0.2204,
+        "map50_95": 0.1644
+      },
+      "paper_sheet": {
+        "map50": 0.818,
+        "map50_95": 0.6919
+      },
+      "fruit": null,
+      "food_waste": null
+    }
+  }
+}

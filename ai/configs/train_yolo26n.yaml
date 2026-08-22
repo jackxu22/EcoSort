@@ -14,13 +14,55 @@ imgsz: 320
 
 epochs: 100
 patience: 30
-batch: 64          # nano@320 leaves headroom on 8GB VRAM; safe to raise
-workers: 8
-cache: ram         # biggest win from 32GB RAM: small models bottleneck on I/O
+
+# 128, and do not raise it further. Measured on the RTX 5060 (8 GB), 100 epochs:
+#
+#   batch  sec/epoch  reserved VRAM
+#      64      15.25          3.3 G
+#     128      12.81          4.8 G   <- here
+#     160      12.53          5.9 G
+#     192      11.78          7.0 G   only 1.1 G spare
+#     256      72.03          OOM
+#
+# 256 does not fit: TaskAlignedAssigner falls back to CPU and the epoch takes 5x
+# longer, while nvidia-smi shows *higher* GPU utilisation and near-full memory.
+# Both of those read like an improvement, which is why this is written down.
+#
+# 192 does fit but is not worth it: the assigner's memory tracks the number of
+# target boxes in a batch, which varies image to image, so the spare 1.1 G is
+# not a real margin -- a dense batch can OOM 80 epochs into a run.
+#
+# 64 -> 128 was validated for accuracy, not just speed: held-out mAP50 0.5182 ->
+# 0.5240 and mAP50-95 0.4187 -> 0.4180, i.e. flat. Doubling the batch halves the
+# optimiser steps (8500 -> 4300) and doubles the effective weight_decay
+# (trainer.py scales it by batch/nbs, nbs=64), so this needed checking rather
+# than assuming.
+batch: 128
+
+# 4, not 8. Measured 12.81 -> 12.20 sec/epoch. Counter-intuitive but real: with
+# cache=ram there is no decode work left to parallelise, so extra workers only
+# add IPC. Going the other way does nothing at all -- 8 -> 12 measured 12.81 ->
+# 12.80. Only one core is ever busy; this is not a parallelism problem.
+workers: 4
+
+cache: ram         # avoids re-decoding JPEGs every epoch; needs ~5 GB of the WSL RAM budget
 amp: true
 device: 0
 seed: 0
+
+# Keep this true. Verified, not assumed: two runs of this exact config produced
+# bit-identical metrics across every epoch, so it really is buying reproducible
+# experiments -- ultralytics' "cache='ram' may produce non-deterministic
+# results" warning did not hold here.
+#
+# It costs ~13%, because it is mutually exclusive with `compile`. Do NOT add
+# `compile: true` alongside it: torch.compile measured -7% on its own, but under
+# deterministic algorithms inductor silently falls back to eager and the setting
+# does nothing (measured 12.24 with compile vs 12.20 without). Turning
+# determinism off to unlock compile reaches 10.64 sec/epoch -- about 2.7 minutes
+# per 100-epoch run -- which is not worth losing reproducible experiments for.
 deterministic: true
+
 name: yolo26n_320
 exist_ok: false
 val: true

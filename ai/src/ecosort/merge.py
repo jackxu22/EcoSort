@@ -23,6 +23,7 @@ from ecosort.integrity import (
     IMAGE_SUFFIXES,
     MANIFEST_PATH,
     assert_no_leakage,
+    assert_test_set_current,
     read_excluded,
     sha256_of,
 )
@@ -262,6 +263,11 @@ def build(
 
     # Before anything is written to disk, not after.
     assert_no_leakage([p.image for _, p in unique], manifest)
+
+    # And refuse to point dataset.yaml at a held-out set built for a different
+    # class list -- its ids would still be in range, so nothing else catches it.
+    if test_images is not None:
+        assert_test_set_current(manifest)
 
     splits = split_by_hash(unique, val_frac=val_frac)
     materialize(splits, dataset_dir)

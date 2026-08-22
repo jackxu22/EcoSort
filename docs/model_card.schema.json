@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/goeyqihang/EcoSort/main/docs/model_card.schema.json",
   "title": "EcoSort model card",
-  "description": "The handoff contract between the AI side and the Android side. Every models/<version>/ directory must contain ecosort.tflite + labels.txt + model_card.json; do not commit a version missing any of them. Shipping only the .tflite will bite you: nobody remembers whether the input is NCHW or NHWC, whether coordinates are normalized, or whether the model already runs NMS.",
+  "description": "The handoff contract between the AI side and the Android side. Every models/<version>/ directory must contain ecosort.tflite + labels.txt + model_card.json; do not commit a version missing any of them. Shipping only the .tflite will bite you: nobody remembers whether the input is NCHW or NHWC, whether coordinates are normalized, or whether the model already runs NMS. This file defines the space of valid cards; for a concrete instance read any committed models/<version>/model_card.json, which is generated from the exported artifact. There is deliberately no hand-written example card -- the one that used to exist had every field wrong, see docs/decisions/0001.",
   "type": "object",
   "required": ["version", "trained_at", "input", "output", "classes", "quantize"],
   "additionalProperties": true,
@@ -64,6 +64,23 @@
         "nms_required": {
           "type": "boolean",
           "description": "true means the model does not run NMS and the app must do it"
+        },
+        "head": {
+          "enum": ["one2many+nms", "end2end"],
+          "description": "Which inference head was exported. 'one2many+nms' is the default and fuses NMS into the graph. 'end2end' is YOLO26's NMS-free one-to-one head, which scored lower and still emitted duplicates -- see docs/decisions/0004-inference-head.md. This is not cosmetic: it changes what the app must do with the output, and 08_eval_heldout.py reads it so the recorded metrics describe the head that actually shipped."
+        },
+        "conf_threshold": {
+          "type": ["number", "null"],
+          "description": "Confidence floor compiled into the graph. The model cannot emit a box below it at all, so the app's own threshold can only ever be stricter. null for the end2end head, which does not bake one in. Changing it requires a re-export."
+        },
+        "nms_iou": {
+          "type": ["number", "null"],
+          "description": "IoU threshold compiled into the fused NMS. Same constraint as conf_threshold: not tunable from the app. null for the end2end head."
+        },
+        "probe": {
+          "type": "object",
+          "description": "Evidence for `coords` and `nms_required`, measured by 05_export_litert.py running one forward pass over a real frame. Neither field can be read from the interpreter's metadata, both were previously typed in by hand, and both were wrong. probe_coord_extent is the largest absolute box value seen (>1.5 means pixels); probe_worst_iou is the highest same-class overlap among detections (>0.6 means duplicates survive, so NMS is still needed). If nms_required is absent from this object, the probe found too few detections to judge and the value in the parent came from a flag instead.",
+          "additionalProperties": true
         }
       }
     },
@@ -80,9 +97,37 @@
     },
     "metrics": {
       "type": "object",
+      "description": "val_* come from the validation split, which is carved out of the training data and is therefore optimistic. heldout_* come from the held-out test set and are the only numbers safe to quote as accuracy. Written by ai/scripts/08_eval_heldout.py --write-card; do not fill them in by hand.",
       "properties": {
         "val_map50": { "type": ["number", "null"] },
-        "val_map50_95": { "type": ["number", "null"] }
+        "val_map50_95": { "type": ["number", "null"] },
+        "heldout_head": {
+          "type": ["string", "null"],
+          "description": "The inference head these metrics were measured on. Must match output.head, otherwise the numbers describe a model nobody ships."
+        },
+        "heldout_map50": { "type": ["number", "null"] },
+        "heldout_map50_95": { "type": ["number", "null"] },
+        "heldout_classes_scored": {
+          "type": ["integer", "null"],
+          "description": "How many classes the overall average actually covers. When this is below heldout_classes_total, the headline mAP is not an average over the full class list."
+        },
+        "heldout_classes_total": { "type": ["integer", "null"] },
+        "heldout_unevaluated": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Classes with no instances in the held-out set. They are ABSENT from the overall average, not scored zero in it -- the model may detect them well or not at all, and this measurement cannot tell you which."
+        },
+        "heldout_per_class": {
+          "type": "object",
+          "description": "Class name -> {map50, map50_95}, or null when the class has no held-out instances. Present so a weak class cannot hide inside the average.",
+          "additionalProperties": {
+            "type": ["object", "null"],
+            "properties": {
+              "map50": { "type": "number" },
+              "map50_95": { "type": "number" }
+            }
+          }
+        }
       }
     }
   }
