@@ -195,15 +195,16 @@ either means re-exporting.
 
 ## Open items
 
-- [ ] **The 12 labels do not resolve on the Android side.**
-      `WasteCategory` still enumerates the old five material names, so
-      `fromLabel("plastic_bottle")` returns `UNKNOWN` — as it does for all
-      twelve, which means every box would render as unknown. Every check in
-      this repo still passes: `labels.txt` matches `classes.yaml`, the model
-      card matches both, and nothing verifies that the app can resolve the
-      strings it is handed. Needs a fine-class → material-family mapping, and
-      a decision about where it lives — `classes.yaml` already groups the
-      twelve into five families, but only in comments, which no code can read.
+- [x] **The 13 labels resolve on the Android side.** `WasteCategory` carries
+      the fine-class → material-family mapping, and `WasteCategoryTest` checks
+      it against the very `labels.txt` the build ships, so a class added to
+      `classes.yaml` now fails the Android unit tests instead of rendering as
+      `UNKNOWN`. The five coarse names stay resolvable alongside the thirteen:
+      every `scan_records` row written before the LiteRT swap holds one.
+      One call is worth arguing with — `beverage_carton` maps to `PAPER`,
+      which is the right material bucket and the wrong disposal advice, since
+      Malaysian mills reject aseptic cartons. The mapping says so in place;
+      anything that renders advice must key off the label, not the family.
 - [ ] **`fruit` and `food_waste` are trained but unevaluated.** The held-out
       set was carved before the organic classes existed and contains zero
       instances of either, so 1870 training boxes have no measured accuracy.

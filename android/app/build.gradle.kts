@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.room)
 }
 
+// The model release this build ships. `models/<version>/` is the handoff
+// contract between the AI and Android sides.
+val ecosortModelVersion = "0.1.0"
+val ecosortModelDir = rootProject.file("../models/$ecosortModelVersion")
+
 android {
     namespace = "com.ecosort.app"
     // androidx.core 1.19.0 requires compiling against SDK 37+.
@@ -39,6 +44,14 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    testOptions {
+        unitTests.all {
+            // WasteCategoryTest checks the label mapping against the very
+            // labels.txt this build ships, so the list cannot grow a class
+            // without the mapping noticing.
+            it.systemProperty("ecosort.labels", File(ecosortModelDir, "labels.txt").absolutePath)
+        }
     }
 }
 
