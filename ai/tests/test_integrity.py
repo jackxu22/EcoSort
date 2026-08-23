@@ -137,7 +137,7 @@ def test_labels_txt_uses_lf(tmp_path):
 
 def test_class_ids_are_dense_and_ordered():
     names = load_classes()
-    assert len(names) == 12
+    assert len(names) == 13
     assert class_to_id() == {n: i for i, n in enumerate(names)}
     assert names[0] == "plastic_bottle", (
         "changing the class order is a breaking change: bump the version and "

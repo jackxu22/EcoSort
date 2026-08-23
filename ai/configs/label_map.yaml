@@ -1,4 +1,4 @@
-# Source-dataset classes -> EcoSort's 5 classes, plus annotation filters.
+# Source-dataset classes -> EcoSort's classes, plus annotation filters.
 #
 # The datasets themselves never enter git. What enters git is this recipe:
 # the scripts plus this config ARE the dataset version. Anyone who clones the
@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.2.0"
+version: "0.4.0"
 
 filters:
   # One box covering 5+ objects. Poison for us: the model never learns where a
@@ -25,6 +25,19 @@ sources:
     enabled: true
     map:
       Box: cardboard_box
+      # Material is in the source class name for these two, so the shape-vs-
+      # material conflict that got the rest of Open Images disabled (0002)
+      # does not apply: a `Plastic bag` cannot be another material, and a
+      # `Tin can` cannot either. Open Images keeps `Mug` separate from
+      # `Coffee cup`, so its cups are the one still-ambiguous case and stay
+      # unmapped until someone looks at a sample.
+      #
+      # `Tin can` was passed over once already, on the grounds that it had 72
+      # annotations against Drink can's 229. That count was the validation
+      # split. The train split has 2988 -- 40x more, and 8.8x what food_can
+      # currently trains on.
+      Tin can: food_can
+      Plastic bag: plastic_bag
       Apple: fruit
       Banana: fruit
       Orange: fruit
@@ -63,8 +76,11 @@ sources:
       Food Can: food_can
       # --- Glass ---
       Glass bottle: glass_bottle
-      Glass jar: glass_jar
-      Glass cup: glass_jar
+      # Jars and glass cups fold into glass_bottle as of classes.yaml 0.3.0 --
+      # 12 annotations between them could never support their own class, and
+      # glass is one disposal stream regardless of shape.
+      Glass jar: glass_bottle
+      Glass cup: glass_bottle
       # --- Paper ---
       Corrugated carton: cardboard_box
       Other carton: cardboard_box
@@ -77,6 +93,13 @@ sources:
       Paper bag: paper_sheet
       # --- Organic ---
       Food waste: food_waste
+      # --- Appended in 0.4.0 -------------------------------------------
+      # Both classes are new and TACO is the only source that carries them
+      # at all. 45 and 15 annotations is not enough to learn from -- these
+      # mappings exist so that the classes are wired end to end and new data
+      # only has to be added, not plumbed.
+      Drink carton: beverage_carton
+      Foam food container: foam_food_container
 
   hf_garbage:
     enabled: true
@@ -100,27 +123,48 @@ sources:
 #
 #   Cigarette              667  biggest category in TACO, and irrelevant to us
 #   Unlabeled litter       517  no material information at all
-#   Plastic film           451  }
-#   Other plastic wrapper  260  } the largest plastic categories, but film and
-#   Single-use carrier bag  61  } wrappers look nothing like bottles and are
-#   Crisp packet            39  } worth ~nothing in Malaysia. Including them
-#   Garbage bag             31  } would let `plastic` be dominated by a shape
-#                               } the app does not care about.
+#   Other plastic          273  no shape or material to go on
 #   Broken glass           138  not something a user picks up and sorts
 #   Plastic bottle cap     209  }
 #   Metal bottle cap        80  } caps and pop tabs are tiny -- most fall below
 #   Pop tab                 99  } min_box_area anyway. Revisit if the product
 #   Metal lid               10  } direction makes small metal parts matter.
+#   Plastic lid             77  }
 #   Plastic straw          157  low value, easily confused with pens/sticks
-#   Styrofoam piece        112  not one of our 5 classes
+#   Styrofoam piece        112  loose broken fragments of foam, not containers.
+#                               Tempting to point at foam_food_container for the
+#                               volume, and that is exactly the mistake made with
+#                               plastic_bag: merging things that only share a
+#                               material, not an appearance, produced a class
+#                               that scores 0.101. Leave it out.
+#   Foam cup                13  a drinking vessel, not a food container. Belongs
+#                               with the cup classes if they are ever merged.
 #   Tissues                 42  contaminated paper, not recyclable
-#   Food waste               8  the only organic source in TACO -- far too few
-#                               to train the organic class from
+#   Crisp packet            39  see the warning about film and wrappers below
+#   Disposable food ctnr.   38  }
+#   Spread tub               9  } rigid plastic tubs and boxes. Distinct from
+#   Other plastic ctnr.      6  } the FOAM containers now mapped above; they
+#   Tupperware               4  } look nothing alike and should not share a
+#                               } class. 57 between them, so still no source.
 #
-# Note what that last line means: TACO cannot supply `organic` at all. If the
-# team keeps that class, it has to come from elsewhere (Open Images has ~940
-# annotations across Bread/Orange/Apple/Broccoli/Banana/Carrot). If the class
-# is dropped, TACO alone covers the remaining four.
+# --------------------------------------------------------------------------
+# WARNING, and a mistake to learn from.
+#
+# This block used to also list Plastic film (451), Other plastic wrapper (260),
+# Single-use carrier bag (61) and Garbage bag (31) as deliberately unmapped,
+# on the grounds that "film and wrappers look nothing like bottles" and that
+# including them "would let plastic be dominated by a shape the app does not
+# care about".
+#
+# They were mapped into `plastic_bag` anyway, and the comment was never
+# updated. The warning turned out to be exactly right: 711 of plastic_bag's
+# 973 annotations are film and wrappers rather than bags, the class is a
+# visual grab-bag, and it scores mAP50 0.101 -- the worst of any class with
+# real data behind it.
+#
+# The mapping is left as-is for now so the number keeps its meaning across
+# runs, but `plastic_bag` should either be narrowed back to actual bags or
+# renamed to something honest about what it contains.
 # --------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
@@ -139,7 +183,7 @@ sources:
 #
 # STILL OPEN: `Box` is the one shape-labelled mapping left in the dataset. It
 # was spot-checked by eye and kept, but cardboard_box now holds 41% of all
-# training annotations and still scores only 0.590 -- more data than any other
+# training annotations and still scores only 0.575 -- more data than any other
 # class and a middling score, which points at label noise rather than scarcity.
 # Before adding data to that class, re-check the mapping:
 #
