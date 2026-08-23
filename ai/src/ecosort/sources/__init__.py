@@ -64,6 +64,7 @@ class LabelMap:
     version: str
     filters: Filters
     sources: dict = field(default_factory=dict)
+    class_caps: dict = field(default_factory=dict)
 
     def mapping(self, source: str) -> dict[str, str]:
         """Native class name -> EcoSort class name. Empty when the source is
@@ -97,6 +98,7 @@ def load_label_map(path: Path = CONFIG_PATH) -> LabelMap:
         version=str(doc.get("version", "unknown")),
         filters=_build_filters(doc.get("filters") or {}),
         sources=doc.get("sources") or {},
+        class_caps={str(k): int(v) for k, v in (doc.get("class_caps") or {}).items()},
     )
 
     # Validate every per-source override now, so a typo fails at load time
@@ -107,6 +109,12 @@ def load_label_map(path: Path = CONFIG_PATH) -> LabelMap:
     # Every mapping target must exist in classes.yaml, otherwise the export
     # silently drops those annotations.
     known = set(load_classes())
+    for capped in label_map.class_caps:
+        if capped not in known:
+            raise ValueError(
+                f"label_map.yaml: class_caps names {capped!r}, which is not in "
+                f"classes.yaml (valid: {sorted(known)})"
+            )
     for source_name, spec in label_map.sources.items():
         for native, ours in (spec.get("map") or {}).items():
             if ours not in known:

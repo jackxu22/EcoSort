@@ -23,6 +23,7 @@ from ecosort.integrity import (
     IMAGE_SUFFIXES,
     MANIFEST_PATH,
     assert_no_leakage,
+    read_manifest,
     assert_test_set_current,
     read_excluded,
     sha256_of,
@@ -205,6 +206,82 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def apply_class_caps(
+    unique: list[tuple[str, Pair]],
+    caps: dict[str, int],
+    seed: int = 0,
+) -> tuple[list[tuple[str, Pair]], dict[str, tuple[int, int]]]:
+    """Drop whole images to bring over-represented classes down to a cap.
+
+    Why a cap is needed at all: the fetchers run independently and none of them
+    knows what the others contributed, so a class fed by a generous source can
+    quietly come to dominate. Enabling two Open Images categories took `fruit`
+    and `food_waste` from 1870 boxes to 14845 -- 58% of the entire training set,
+    for two classes that have no held-out instances and, in the target market,
+    no separate household collection to sort into.
+
+    Why whole images, and never label-stripping: an object left unlabelled in a
+    kept image is not neutral, it teaches the detector that this object is
+    background. Removing `fruit` boxes from an image that still shows fruit
+    would do more damage than the imbalance being fixed.
+
+    So an image is only ever droppable when EVERY class in it is still above
+    its cap. An image holding one capped class and one scarce class survives,
+    which is the behaviour that matters -- the scarce classes are the ones this
+    is trying to protect.
+
+    Returns the surviving pairs and {class: (before, after)} for the ones capped.
+    """
+    import random
+
+    if not caps:
+        return unique, {}
+
+    names = load_classes()
+    counts_per_image: list[dict[int, int]] = []
+    for _, pair in unique:
+        per: dict[int, int] = {}
+        if pair.label is not None and pair.label.exists():
+            for line in pair.label.read_text(encoding="utf-8-sig").splitlines():
+                line = line.strip()
+                if line:
+                    cid = int(line.split()[0])
+                    per[cid] = per.get(cid, 0) + 1
+        counts_per_image.append(per)
+
+    cap_by_id = {names.index(c): n for c, n in caps.items() if c in names}
+    total: dict[int, int] = {}
+    for per in counts_per_image:
+        for cid, n in per.items():
+            total[cid] = total.get(cid, 0) + n
+    before = dict(total)
+
+    order = list(range(len(unique)))
+    random.Random(seed).shuffle(order)
+
+    dropped: set[int] = set()
+    for idx in order:
+        per = counts_per_image[idx]
+        if not per:
+            continue
+        # Droppable only if every class present is still over its own cap.
+        if all(
+            cid in cap_by_id and total.get(cid, 0) - n >= cap_by_id[cid]
+            for cid, n in per.items()
+        ):
+            for cid, n in per.items():
+                total[cid] -= n
+            dropped.add(idx)
+
+    kept = [u for i, u in enumerate(unique) if i not in dropped]
+    report = {
+        names[cid]: (before.get(cid, 0), total.get(cid, 0))
+        for cid in cap_by_id
+        if before.get(cid, 0) != total.get(cid, 0)
+    }
+    return kept, report
+
+
 def write_dataset_yaml(dataset_dir: Path, test_images: Path | None = None) -> Path:
     """Write the dataset.yaml ultralytics consumes. Names come from classes.yaml."""
     dataset_dir = Path(dataset_dir)
@@ -233,6 +310,7 @@ def build(
     test_images: Path | None = None,
     manifest: Path = MANIFEST_PATH,
     val_frac: float = 0.1,
+    class_caps: dict[str, int] | None = None,
 ) -> dict[str, int]:
     """Full chain: collect -> dedupe -> validate -> leakage check -> write."""
     pairs: list[Pair] = []
@@ -258,8 +336,24 @@ def build(
             "certainly a mistake in the exclusion list rather than the data"
         )
 
+    # Held-out removal is its own step, by the manifest, and it reports what it
+    # did. It used to happen by accident: whoever carved the set added its
+    # hashes to excluded.txt as well, so the images were gone before
+    # assert_no_leakage() ran and the check could never fire -- 1190 of 1194
+    # held-out hashes sat in that file. A guard that cannot fail is not a guard,
+    # and this one was silently in that state through every run so far.
+    held_out = read_manifest(manifest) if manifest.exists() else set()
+    before_held = len(unique)
+    if held_out:
+        unique = [(h, p) for h, p in unique if h not in held_out]
+    held_out_removed = before_held - len(unique)
+
     names = load_classes()
     validate_labels([p for _, p in unique], num_classes=len(names))
+
+    capped_report: dict[str, tuple[int, int]] = {}
+    if class_caps:
+        unique, capped_report = apply_class_caps(unique, class_caps)
 
     # Before anything is written to disk, not after.
     assert_no_leakage([p.image for _, p in unique], manifest)
@@ -277,6 +371,8 @@ def build(
         "collected": len(pairs),
         "duplicates_dropped": dropped,
         "manually_excluded": manually_excluded,
+        "held_out_removed": held_out_removed,
         "train": len(splits["train"]),
         "val": len(splits["val"]),
+        "capped": capped_report,
     }

@@ -6,7 +6,29 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.4.0"
+version: "0.5.0"
+
+# Global ceilings on training boxes per class, applied at merge time rather
+# than at fetch time -- the four fetchers run independently and none of them
+# knows what the others contributed, so only the merge can see a total.
+#
+# Why these two: enabling `Tin can` and `Plastic bag` made FiftyOne re-pull Open
+# Images, which also brought in the organic categories in full. `fruit` went
+# 1257 -> 10289 boxes and `food_waste` 613 -> 4556, together 58% of the whole
+# training set -- for two classes with zero held-out instances and, per the
+# Malaysian collection schemes, no separate household bin to sort into. Spending
+# most of the model's capacity there starves the classes that matter.
+#
+# 1500 puts them level with plastic_bottle (1135), glass_bottle (1082) and
+# plastic_bag (1088) rather than an order of magnitude above.
+#
+# The cap drops whole images and never strips labels: an unlabelled object in a
+# kept image teaches the detector that the object is background, which is worse
+# than the imbalance. An image is only dropped when every class in it is still
+# over its own cap, so anything holding a scarce class survives.
+class_caps:
+  fruit: 1500
+  food_waste: 1500
 
 filters:
   # One box covering 5+ objects. Poison for us: the model never learns where a

@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ecosort import merge  # noqa: E402
+from ecosort.sources import load_label_map  # noqa: E402
 from ecosort.integrity import IMAGE_SUFFIXES, MANIFEST_PATH, write_manifest  # noqa: E402
 from ecosort.paths import load_paths  # noqa: E402
 
@@ -69,14 +70,18 @@ def main() -> int:
         test_images=test_images if test_images.is_dir() else None,
         manifest=args.manifest,
         val_frac=args.val_frac,
+        class_caps=load_label_map().class_caps,
     )
 
     print(
         f"[03] collected {stats['collected']}, dropped "
         f"{stats['duplicates_dropped']} duplicate(s), "
         f"{stats['manually_excluded']} manually excluded, "
+        f"{stats['held_out_removed']} held out, "
         f"train={stats['train']} val={stats['val']}"
     )
+    for name, (was, now) in sorted(stats.get("capped", {}).items()):
+        print(f"[03] capped {name}: {was} -> {now} boxes")
     print(f"[03] dataset.yaml -> {dataset_dir / 'dataset.yaml'}")
     return 0
 
