@@ -1,9 +1,10 @@
 # EcoSort
 
 On-device AI waste-sorting app for Android. Monash FIT3161 capstone, 4 people,
-8 months.
+one 12-week semester — the proposal says 8 months, and the semester is the
+constraint the work actually has to fit.
 
-- **AI side**: YOLO26-n object detection, **11 classes** in 5 material families
+- **AI side**: YOLO26-n object detection, **13 classes** in 5 material families
   (see `ai/configs/classes.yaml`), trained on WSL2 + RTX 5060, exported to
   LiteRT `.tflite`
 - **Android side**: Kotlin + Jetpack Compose + CameraX + LiteRT, live detection
@@ -82,8 +83,8 @@ Full setup instructions: [ai/ENVIRONMENT.md](ai/ENVIRONMENT.md).
 cp ai/configs/paths.example.yaml ai/configs/paths.yaml   # edit to your paths
 make setup-train
 make verify-gpu       # must print True and NVIDIA GeForce RTX 5060
-make data             # 01 -> 02b -> 02c -> 02d -> 03
-make train            # 04
+make data             # 01 -> 02 -> 03 -> 04, then the merge in 06
+make train            # 07
 make eval WEIGHTS=~/ecosort-runs/<run>/weights/best.pt    # 08, held-out score
 make check            # pytest + contract checks
 ```
@@ -100,7 +101,7 @@ Export (in the export venv):
 
 ```bash
 make setup-export
-make export WEIGHTS=~/ecosort-runs/yolo26n_320_c12/weights/best.pt VERSION=0.1.0
+make export WEIGHTS=~/ecosort-runs/yolo26n_320_c13_clean/weights/best.pt VERSION=0.1.0
 ```
 
 ---
@@ -212,41 +213,68 @@ either means re-exporting.
       which is the right material bucket and the wrong disposal advice, since
       Malaysian mills reject aseptic cartons. The mapping says so in place;
       anything that renders advice must key off the label, not the family.
-- [ ] **`fruit` and `food_waste` are trained but unevaluated.** The held-out
-      set was carved before the organic classes existed and contains zero
-      instances of either, so 1870 training boxes have no measured accuracy.
-      Either extend the held-out set (and re-run
-      `06_merge_split.py --rebuild-test-manifest`) or state the gap in the
-      report — but they cannot be quoted as working.
+- [x] **`fruit` and `food_waste` are measured now.** The re-carved held-out
+      set holds 263 and 250 instances of them, against zero in the old one, so
+      the 2778 training boxes behind them finally have a number: 0.560 and
+      0.519. Middling rather than good, but no longer unquotable.
 - [ ] **Two classes are still too small to have been learned**: `plastic_cup`
-      (28 training boxes, 10 held-out instances) and `paper_cup` (37 / 8).
+      (32 training boxes, 12 held-out instances) and `paper_cup` (40 / 8).
       `glass_jar` was the third and was merged into `glass_bottle` in
       classes.yaml 0.3.0 — glass is one disposal stream whatever its shape, so
-      the split cost a class slot and bought nothing. The two cup classes
-      cannot be merged the same way: paper and plastic go to different streams.
-      They need a source, and neither Open Images nor TACO has one — see
-      `label_map.yaml`.
-- [ ] **These classes cannot be measured, let alone fixed.** With 8–10 held-out
-      instances, `paper_cup` moved 0.036 → 0.220 between two runs that differed
-      only in batch size. Extending the held-out set has to come before adding
-      training data for them, or there is no way to tell whether a fix worked.
-- [ ] **`plastic_bag` is a different problem** and should not be lumped in with
-      those three. It has 409 training boxes — more than `aluminum_can`, which
-      scores 0.938 — and still reaches only 0.101. A crumpled bag has no stable
-      shape, so more data of the same kind is unlikely to be the fix.
+      the split cost a class slot and bought nothing.
+      **Whether the cups can merge the same way is an open question, not the
+      settled no this entry used to record.** The old reasoning was that paper
+      and plastic go to different streams, which is true generally; the
+      Malaysian research says both disposable cups go to Sisa Baki locally,
+      which would make `disposable_cup` the `glass_jar` case exactly. Confirm
+      that against the local scheme before acting on it either way.
+      Failing a merge they need a source, and neither Open Images nor TACO has
+      one — see `label_map.yaml`.
+- [ ] **These classes cannot be measured, let alone fixed.** With 8 and 12
+      held-out instances, `paper_cup` moved 0.036 → 0.220 between two runs that
+      differed only in batch size. `08_eval_heldout.py` now keeps anything under
+      30 instances out of the headline mAP, which makes the gap visible rather
+      than closing it. Extending the held-out set still has to come before
+      adding training data for them, or there is no way to tell whether a fix
+      worked.
+- [ ] **`plastic_bag` is the weakest measurable class**, at 0.413, and it is a
+      different problem from the sparse ones above: 940 training boxes and 187
+      held-out instances mean it is measured properly and simply hard. A
+      crumpled bag has no stable shape.
+      This entry used to read 409 boxes and 0.101. Neither number is comparable
+      to the current ones: the Open Images `Plastic bag` ingest more than
+      doubled the training data and the held-out set was re-carved in the same
+      stretch, so more data and a clean ruler arrived together and the gain
+      cannot be attributed to either on its own.
 - [ ] **`cardboard_box` is the largest class and one of the weaker ones.** See
       the consequence section of
       [0002-label-mapping](docs/decisions/0002-label-mapping.md): suspect the
       `Box` mapping before the sample count.
-- [x] **The held-out set exists**: 1194 images, hashes in
+- [ ] **On-device latency has never been measured.** Desktop CPU is 7.32 → 8.38
+      ms, one2many+nms costing 14% over the NMS-free head, and that is not a
+      budget for a phone. `connectedDebugAndroidTest` on the target device is
+      the cheapest way to get a real number, since it already loads the shipped
+      model and runs it over a frame.
+- [ ] **Two held-out images no longer match the manifest.** ultralytics repairs
+      corrupt JPEGs in place — it prints `corrupt JPEG restored and saved` — and
+      did so to `batch_12__000022.jpg` and `batch_12__000031.jpg` during a
+      training run, changing their content hashes. Nothing is unguarded: the
+      copies under `raw/` still match, so held-out removal and
+      `assert_no_leakage()` both still work. But `ai/data/test_manifest.txt` no
+      longer describes the split on disk, and any rescan can do it again.
+      Re-stamp with `06_merge_split.py --rebuild-test-manifest`, and expect to
+      do it again after future runs.
+- [x] **The held-out set exists**: 1062 images, 2023 instances, hashes in
       `ai/data/test_manifest.txt`, stamped with the `classes.yaml` version they
       were labelled under. `06_merge_split.py` refuses a set built for a
       different class list — added after a stale one silently scored the model
       at mAP50 0.008.
-- [x] `android/` holds the app skeleton: MVVM (Compose + ViewModel + StateFlow),
-      Room, bottom-tab navigation, and the `WasteDetector` seam the LiteRT
-      integration plugs into. See [android/ARCHITECTURE.md](android/ARCHITECTURE.md).
-      CameraX and the real detector are still to come (M1).
+- [x] `android/` runs the shipped model over live camera frames: MVVM
+      (Compose + ViewModel + StateFlow), Room, bottom-tab navigation, a CameraX
+      preview with an analysis stream, and `LiteRtWasteDetector` behind the
+      `WasteDetector` seam. Inference runs on every second frame and the overlay
+      holds the last sighting briefly, so sampling does not show up as blinking.
+      See [android/ARCHITECTURE.md](android/ARCHITECTURE.md).
 
 ---
 
