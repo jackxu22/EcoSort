@@ -1,8 +1,8 @@
 {
   "version": "0.1.0",
-  "classes_version": "0.2.0",
-  "trained_at": "2026-08-21T18:46:41+00:00",
-  "source_weights": "/home/goeyqihang/ecosort-runs/yolo26n_320_b128/weights/best.pt",
+  "classes_version": "0.4.0",
+  "trained_at": "2026-08-23T12:27:55+00:00",
+  "source_weights": "/home/goeyqihang/ecosort-runs/yolo26n_320_c13_clean/weights/best.pt",
   "input": {
     "shape": [
       1,
@@ -28,11 +28,9 @@
     "nms_iou": 0.6,
     "probe": {
       "coords": "pixels",
-      "probe_coord_extent": 320.15,
-      "nms_required": false,
-      "probe_worst_iou": 0.186,
-      "probe_detections": 3,
-      "probe_source": "000f8c92d87bc4cf.jpg",
+      "probe_coord_extent": 321.78,
+      "probe_detections": 1,
+      "probe_source": "000610ca2148a5ec.jpg",
       "probe_classes_integral": true,
       "probe_score_ranked": true
     }
@@ -44,69 +42,77 @@
     "aluminum_can",
     "food_can",
     "glass_bottle",
-    "glass_jar",
     "cardboard_box",
     "paper_cup",
     "paper_sheet",
     "fruit",
-    "food_waste"
+    "food_waste",
+    "beverage_carton",
+    "foam_food_container"
   ],
   "quantize": "w8a32",
   "metrics": {
     "val_map50": null,
     "val_map50_95": null,
     "heldout_head": "one2many+nms",
-    "heldout_map50": 0.5236,
-    "heldout_map50_95": 0.4179,
-    "heldout_classes_scored": 10,
-    "heldout_classes_total": 12,
-    "heldout_unevaluated": [
-      "fruit",
-      "food_waste"
-    ],
+    "heldout_map50": 0.5199,
+    "heldout_map50_95": 0.3985,
+    "heldout_classes_scored": 13,
+    "heldout_classes_total": 13,
+    "heldout_unevaluated": [],
     "heldout_per_class": {
       "plastic_bottle": {
-        "map50": 0.9532,
-        "map50_95": 0.8137
+        "map50": 0.6455,
+        "map50_95": 0.573
       },
       "plastic_cup": {
-        "map50": 0.0407,
-        "map50_95": 0.0252
+        "map50": 0.2198,
+        "map50_95": 0.1671
       },
       "plastic_bag": {
-        "map50": 0.101,
-        "map50_95": 0.0745
+        "map50": 0.4131,
+        "map50_95": 0.2887
       },
       "aluminum_can": {
-        "map50": 0.9378,
-        "map50_95": 0.6874
+        "map50": 0.8709,
+        "map50_95": 0.5992
       },
       "food_can": {
-        "map50": 0.7041,
-        "map50_95": 0.5739
+        "map50": 0.6464,
+        "map50_95": 0.5217
       },
       "glass_bottle": {
-        "map50": 0.8868,
-        "map50_95": 0.7594
-      },
-      "glass_jar": {
-        "map50": 0.0,
-        "map50_95": 0.0
+        "map50": 0.7161,
+        "map50_95": 0.5841
       },
       "cardboard_box": {
-        "map50": 0.5745,
-        "map50_95": 0.3885
+        "map50": 0.5696,
+        "map50_95": 0.3557
       },
       "paper_cup": {
-        "map50": 0.2204,
-        "map50_95": 0.1644
+        "map50": 0.2582,
+        "map50_95": 0.1659
       },
       "paper_sheet": {
-        "map50": 0.818,
-        "map50_95": 0.6919
+        "map50": 0.7178,
+        "map50_95": 0.6304
       },
-      "fruit": null,
-      "food_waste": null
+      "fruit": {
+        "map50": 0.5603,
+        "map50_95": 0.3778
+      },
+      "food_waste": {
+        "map50": 0.5188,
+        "map50_95": 0.367
+      },
+      "beverage_carton": {
+        "map50": 0.0272,
+        "map50_95": 0.0245
+      },
+      "foam_food_container": {
+        "map50": 0.595,
+        "map50_95": 0.5255
+      }
     }
   }
 }

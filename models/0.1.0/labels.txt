@@ -4,9 +4,10 @@ plastic_bag
 aluminum_can
 food_can
 glass_bottle
-glass_jar
 cardboard_box
 paper_cup
 paper_sheet
 fruit
 food_waste
+beverage_carton
+foam_food_container

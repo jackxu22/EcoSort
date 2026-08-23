@@ -107,54 +107,63 @@ make export WEIGHTS=~/ecosort-runs/yolo26n_320_c12/weights/best.pt VERSION=0.1.0
 
 ## Where the model stands
 
-> **`models/0.1.0/` is stale as of classes.yaml 0.3.0.** It was exported for the
-> 12-class list, before `glass_jar` was merged into `glass_bottle`, so
-> `make check` fails on it by design. The figures below describe that model and
-> stand as the last measured state; they are not a claim about the 11-class
-> model, which has not been trained yet. Rebuild with `make data`, `make train`,
-> `make eval`, `make export`.
-
-Run `yolo26n_320_b128`, exported as `models/0.1.0/` with the one-to-many head
-and fused NMS ([0004](docs/decisions/0004-inference-head.md)). Held-out set:
-1194 images, 1626 instances. Reproduce with:
+Run `yolo26n_320_c13_clean`, exported as `models/0.1.0/` with the one-to-many
+head and fused NMS ([0004](docs/decisions/0004-inference-head.md)). Held-out set
+carved by `05_carve_heldout.py`: 1062 images, 2023 instances, one image per
+near-duplicate cluster. Reproduce with:
 
 ```bash
-make eval WEIGHTS=~/ecosort-runs/yolo26n_320_b128/weights/best.pt VERSION=0.1.0
+make eval WEIGHTS=~/ecosort-runs/yolo26n_320_c13_clean/weights/best.pt VERSION=0.1.0
 ```
 
 | class | mAP50 | mAP50-95 | train boxes | held-out instances |
 |---|---|---|---|---|
-| `plastic_bottle` | 0.953 | 0.814 | 1135 | 485 |
-| `aluminum_can` | 0.938 | 0.687 | 326 | 179 |
-| `glass_bottle` | 0.887 | 0.759 | 1073 | 361 |
-| `paper_sheet` | 0.818 | 0.692 | 393 | 84 |
-| `food_can` | 0.704 | 0.574 | 341 | 99 |
-| `cardboard_box` | 0.575 | 0.389 | 3952 | 381 |
-| `paper_cup` | 0.220 | 0.164 | 37 | 8 |
-| `plastic_bag` | 0.101 | 0.074 | 409 | 17 |
-| `plastic_cup` | 0.041 | 0.025 | 28 | 10 |
-| `glass_jar` *(merged away in 0.3.0)* | 0.000 | 0.000 | 9 | 2 |
-| `fruit` | *not evaluated* | — | 1257 | **0** |
-| `food_waste` | *not evaluated* | — | 613 | **0** |
+| `aluminum_can` | 0.871 | 0.599 | 339 | 193 |
+| `paper_sheet` | 0.718 | 0.630 | 394 | 95 |
+| `glass_bottle` | 0.716 | 0.584 | 1212 | 251 |
+| `food_can` | 0.646 | 0.522 | 2309 | 255 |
+| `plastic_bottle` | 0.645 | 0.573 | 1340 | 250 |
+| `cardboard_box` | 0.570 | 0.356 | 4060 | 253 |
+| `fruit` | 0.560 | 0.378 | 1402 | 263 |
+| `food_waste` | 0.519 | 0.367 | 1376 | 250 |
+| `plastic_bag` | 0.413 | 0.289 | 940 | 187 |
+| *`paper_cup`* | *0.258* | *0.166* | 40 | **8** |
+| *`plastic_cup`* | *0.220* | *0.167* | 32 | **12** |
+| *`foam_food_container`* | *0.595* | *0.525* | 10 | **2** |
+| *`beverage_carton`* | *0.027* | *0.025* | 18 | **4** |
 
-**Overall mAP50 is 0.524, and that number must never be quoted on its own.** Two
-things hide inside it:
+**Quote 0.629, the mean of the nine measurable classes.** The tool prints an
+overall of 0.520 "averaged over 13 of 13 classes", and that figure includes the
+four italicised rows, which have 2 to 12 held-out instances each. A class scored
+on 2 images is not a measurement — `foam_food_container` reads 0.595 purely by
+chance. `05_carve_heldout.py` marks those four UNMEASURABLE;
+`08_eval_heldout.py` does not yet know that and averages them in anyway. Until
+the two agree, read the per-class table rather than the total.
 
-- It is the mean of **10 classes, not 12**. `fruit` and `food_waste` have no
-  held-out instances, so they are absent from the average entirely — not scored
-  zero in it. Nothing here says whether the model detects them.
-- Of the 10 it does average, six have real data on both sides and mean
-  **0.812**; the other four have almost none and drag the figure down.
+### These numbers are not comparable to anything measured before 2026-08-22
 
-So 0.524 understates the model on the classes it was actually taught and says
-nothing at all about two others. Whichever number you quote, say which one it
-is and what it covers.
+The model did not get worse. The ruler changed.
 
-The four sparse classes have 2–17 held-out instances each and swing hard between
-runs — between the `c12` and `b128` runs `paper_cup` went 0.036 → 0.220 while
-`plastic_cup` went 0.170 → 0.041, which very nearly cancelled in the total.
-**Treat any move in the overall figure under about 2 points as noise** unless
-the six well-supported classes moved with it.
+The previous held-out set had **59.8% of its images sharing a near-duplicate
+with the training set** — a burst frame, a re-encode, the same object a few
+degrees round. SHA256 cannot see that, so `assert_no_leakage()` passed every
+time while the model was being scored partly on its own memory. The drop tracks
+the contamination almost exactly:
+
+| class | contaminated | old | new | change |
+|---|---|---|---|---|
+| `plastic_bottle` | 78% | 0.953 | 0.645 | **−0.308** |
+| `glass_bottle` | 59% | 0.887 | 0.716 | −0.171 |
+| `paper_sheet` | 32% | 0.818 | 0.718 | −0.100 |
+| `food_can` | 37% | 0.704 | 0.646 | −0.058 |
+| `cardboard_box` | **11%** | 0.575 | 0.570 | **−0.005** |
+
+`cardboard_box` was the least contaminated class and the one everyone treated as
+the problem. It barely moved, because it was the only honest number all along.
+
+`aluminum_can` is the exception worth keeping in mind: 81% contaminated but only
+−0.067. Cans appear to be genuinely easy — distinctive shape, metallic
+highlights — so contamination does not explain every high score by itself.
 
 ### What `models/0.1.0/` hands over
 
