@@ -132,13 +132,15 @@ make eval WEIGHTS=~/ecosort-runs/yolo26n_320_c13_clean/weights/best.pt VERSION=0
 | *`foam_food_container`* | *0.595* | *0.525* | 10 | **2** |
 | *`beverage_carton`* | *0.027* | *0.025* | 18 | **4** |
 
-**Quote 0.629, the mean of the nine measurable classes.** The tool prints an
-overall of 0.520 "averaged over 13 of 13 classes", and that figure includes the
-four italicised rows, which have 2 to 12 held-out instances each. A class scored
-on 2 images is not a measurement — `foam_food_container` reads 0.595 purely by
-chance. `05_carve_heldout.py` marks those four UNMEASURABLE;
-`08_eval_heldout.py` does not yet know that and averages them in anyway. Until
-the two agree, read the per-class table rather than the total.
+**Quote 0.629, the mean of the nine measurable classes.** That is what
+`08_eval_heldout.py` prints and what `models/0.1.0/model_card.json` records as
+`heldout_map50`. The four italicised rows are excluded: they hold 2 to 12
+held-out instances each, and a class scored on 2 images is not a measurement —
+`foam_food_container` reads 0.595 purely by chance. Averaging them back in gives
+0.520, which the tool still reports and the card still records as
+`heldout_map50_all_classes`, labelled and second. Both scripts take the
+threshold from `ecosort.measurement`, so the carve and the evaluation can no
+longer disagree about which classes count.
 
 ### These numbers are not comparable to anything measured before 2026-08-22
 

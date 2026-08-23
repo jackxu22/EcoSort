@@ -97,7 +97,7 @@
     },
     "metrics": {
       "type": "object",
-      "description": "val_* come from the validation split, which is carved out of the training data and is therefore optimistic. heldout_* come from the held-out test set and are the only numbers safe to quote as accuracy. Written by ai/scripts/08_eval_heldout.py --write-card; do not fill them in by hand.",
+      "description": "val_* come from the validation split, which is carved out of the training data and is therefore optimistic. heldout_* come from the held-out test set and are the only numbers safe to quote as accuracy -- and only the ones over measurable classes: a class with a handful of held-out instances has a score, not a measurement. Written by ai/scripts/08_eval_heldout.py --write-card; do not fill them in by hand.",
       "properties": {
         "val_map50": { "type": ["number", "null"] },
         "val_map50_95": { "type": ["number", "null"] },
@@ -105,17 +105,42 @@
           "type": ["string", "null"],
           "description": "The inference head these metrics were measured on. Must match output.head, otherwise the numbers describe a model nobody ships."
         },
-        "heldout_map50": { "type": ["number", "null"] },
-        "heldout_map50_95": { "type": ["number", "null"] },
+        "heldout_map50": {
+          "type": ["number", "null"],
+          "description": "THE number to quote. Mean mAP50 over the classes holding at least heldout_min_instances held-out instances -- deliberately NOT over the full class list, and not ultralytics' own overall. 08_eval_heldout.py and 05_carve_heldout.py both take the threshold from ecosort.measurement, so the evaluation can no longer average in classes the carve has already marked UNMEASURABLE."
+        },
+        "heldout_map50_95": {
+          "type": ["number", "null"],
+          "description": "As heldout_map50, over the same measurable classes."
+        },
+        "heldout_min_instances": {
+          "type": ["integer", "null"],
+          "description": "How many held-out instances a class needs before its mAP is treated as a measurement rather than a sample. Below it a single image swings the class: paper_cup moved 0.036 -> 0.220 on 8 instances, between two runs that differed only in batch size."
+        },
+        "heldout_map50_all_classes": {
+          "type": ["number", "null"],
+          "description": "ultralytics' own overall: every class present in the split, however few instances it holds. Recorded so the comparison the tool prints can be re-derived from the card, and for continuity with cards written before the split existed. Do NOT quote it. For models/0.1.0 it reads 0.520 against a real 0.629, the gap being four classes holding 2, 4, 8 and 12 instances between them."
+        },
+        "heldout_map50_95_all_classes": { "type": ["number", "null"] },
         "heldout_classes_scored": {
           "type": ["integer", "null"],
-          "description": "How many classes the overall average actually covers. When this is below heldout_classes_total, the headline mAP is not an average over the full class list."
+          "description": "How many classes heldout_map50 actually covers. When this is below heldout_classes_total, the headline mAP is not an average over the full class list -- which is the normal case, not a defect."
         },
         "heldout_classes_total": { "type": ["integer", "null"] },
+        "heldout_unmeasurable": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Classes below heldout_min_instances, excluded from heldout_map50. Each still has an entry in heldout_per_class, and that entry must not be read as an accuracy. heldout_unevaluated is the subset of these with no instances at all."
+        },
         "heldout_unevaluated": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Classes with no instances in the held-out set. They are ABSENT from the overall average, not scored zero in it -- the model may detect them well or not at all, and this measurement cannot tell you which."
+          "description": "Classes with no instances in the held-out set. They are ABSENT from every average, not scored zero in one -- the model may detect them well or not at all, and this measurement cannot tell you which."
+        },
+        "heldout_instances": {
+          "type": "object",
+          "description": "Class name -> held-out instance count, counted from the ground-truth label files rather than read off the validator. The denominator behind every figure above, recorded so the measurability call can be checked rather than taken on trust.",
+          "additionalProperties": { "type": "integer" }
         },
         "heldout_per_class": {
           "type": "object",

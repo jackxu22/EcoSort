@@ -55,9 +55,9 @@
     "val_map50": null,
     "val_map50_95": null,
     "heldout_head": "one2many+nms",
-    "heldout_map50": 0.5199,
-    "heldout_map50_95": 0.3985,
-    "heldout_classes_scored": 13,
+    "heldout_map50": 0.6287,
+    "heldout_map50_95": 0.4775,
+    "heldout_classes_scored": 9,
     "heldout_classes_total": 13,
     "heldout_unevaluated": [],
     "heldout_per_class": {
@@ -113,6 +113,30 @@
         "map50": 0.595,
         "map50_95": 0.5255
       }
+    },
+    "heldout_min_instances": 30,
+    "heldout_map50_all_classes": 0.5199,
+    "heldout_map50_95_all_classes": 0.3985,
+    "heldout_unmeasurable": [
+      "plastic_cup",
+      "paper_cup",
+      "beverage_carton",
+      "foam_food_container"
+    ],
+    "heldout_instances": {
+      "plastic_bottle": 250,
+      "plastic_cup": 12,
+      "plastic_bag": 187,
+      "aluminum_can": 193,
+      "food_can": 255,
+      "glass_bottle": 251,
+      "cardboard_box": 253,
+      "paper_cup": 8,
+      "paper_sheet": 95,
+      "fruit": 263,
+      "food_waste": 250,
+      "beverage_carton": 4,
+      "foam_food_container": 2
     }
   }
 }

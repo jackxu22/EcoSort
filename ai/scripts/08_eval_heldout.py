@@ -12,13 +12,21 @@ Runs in the training venv (~/ecosort-venv), not the export venv -- it needs
 ultralytics with a working torch, and the export venv deliberately has neither
 a GPU nor the training dependency set.
 
-Two things this reports that ultralytics does not:
+Three things this reports that ultralytics does not:
 
 1. **Classes with no held-out instances at all**, called out by name. Averaging
    silently skips them, so a class can be trained on thousands of boxes, never
    evaluated, and still leave a healthy-looking overall figure behind.
 2. **The overall mAP50 alongside the count of classes it actually averages**,
    because that is the number most likely to be quoted without its caveat.
+3. **An overall that excludes classes with too few held-out instances to
+   score.** `05_carve_heldout.py` already marks those UNMEASURABLE; this script
+   used to average them in regardless, which for models/0.1.0 meant reporting
+   0.520 over 13 classes when the nine measurable ones averaged 0.629. Both
+   scripts now take the threshold from `ecosort.measurement`, which is the
+   whole point -- there is deliberately no flag to override it here, because a
+   threshold two scripts can disagree about is how this went wrong the first
+   time.
 """
 
 from __future__ import annotations
@@ -28,14 +36,44 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ecosort.classes import load_classes  # noqa: E402
 from ecosort.integrity import MANIFEST_PATH, assert_test_set_current  # noqa: E402
+from ecosort.measurement import (  # noqa: E402
+    MIN_HELDOUT_INSTANCES,
+    count_instances,
+    label_dir_for,
+    partition,
+    subset_mean,
+)
 from ecosort.paths import load_paths  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = REPO_ROOT / "models"
+
+
+def heldout_root(dataset_yaml: Path) -> Path:
+    """Where dataset.yaml points `test:`, which is what `model.val` just read.
+
+    Deliberately not `paths.yaml`'s `test_images`: the two are written from the
+    same value today, but the instances counted here have to be the instances
+    that were scored, and only dataset.yaml can say what those were.
+    """
+    doc = yaml.safe_load(dataset_yaml.read_text(encoding="utf-8-sig")) or {}
+    entry = doc.get("test")
+    if not entry:
+        raise ValueError(
+            f"{dataset_yaml} has no `test:` split. Re-run `make data` with a "
+            f"held-out set carved by 05_carve_heldout.py."
+        )
+    test_path = Path(str(entry).strip()).expanduser()
+    if not test_path.is_absolute():
+        root = Path(str(doc.get("path", dataset_yaml.parent))).expanduser()
+        test_path = root / test_path
+    return test_path
 
 
 def main() -> int:
@@ -139,39 +177,80 @@ def main() -> int:
             "map50_95": round(float(res.box.ap[slot]), 4),
         }
 
+    # Counted from the ground truth rather than read off the validator, so the
+    # denominator behind every figure below can be re-derived by anyone holding
+    # the split.
+    instances = count_instances(label_dir_for(heldout_root(dataset_yaml)), names)
+    measurable, unmeasurable = partition(instances)
+    scored_measurable = [n for n in measurable if n in scored]
+
     # ap_class_index only lists classes the held-out set actually contains.
     # Anything missing from it was never evaluated, which is different from
     # scoring zero and must not be reported as if it were.
     unevaluated = [n for n in names if n not in scored]
 
-    print(f"\n[08] {'class':<16}{'mAP50':>9}{'mAP50-95':>11}")
+    print(f"\n[08] {'class':<22}{'instances':>10}{'mAP50':>9}{'mAP50-95':>11}   status")
+    print("[08] " + "-" * 71)
     for name in names:
         row = scored.get(name)
         if row is None:
-            print(f"[08] {name:<16}{'--':>9}{'not evaluated':>15}")
+            status = "not evaluated"
+        elif name not in measurable:
+            status = f"UNMEASURABLE -- under {MIN_HELDOUT_INSTANCES}"
         else:
-            print(f"[08] {name:<16}{row['map50']:>9.3f}{row['map50_95']:>11.3f}")
+            status = ""
+        cells = (
+            (f"{row['map50']:>9.3f}{row['map50_95']:>11.3f}")
+            if row is not None
+            else f"{'--':>9}{'--':>11}"
+        )
+        print(f"[08] {name:<22}{instances[name]:>10}{cells}   {status}")
 
-    overall = {
+    headline = {
+        "map50": subset_mean(scored, measurable, "map50"),
+        "map50_95": subset_mean(scored, measurable, "map50_95"),
+    }
+    # ultralytics' own overall: every class present in the split, however few
+    # instances it has. Reported second, and never on its own.
+    all_classes = {
         "map50": round(float(res.box.map50), 4),
         "map50_95": round(float(res.box.map), 4),
     }
-    print(
-        f"\n[08] overall mAP50 {overall['map50']:.3f} "
-        f"(mAP50-95 {overall['map50_95']:.3f}), averaged over "
-        f"{len(scored)} of {len(names)} classes"
-    )
+
+    if headline["map50"] is None:
+        print(
+            f"\n[08] NOTHING IS MEASURABLE: no class reached "
+            f"{MIN_HELDOUT_INSTANCES} held-out instances, so there is no "
+            f"figure here worth quoting. Re-carve, or get more source data."
+        )
+    else:
+        print(
+            f"\n[08] mAP50 {headline['map50']:.3f} "
+            f"(mAP50-95 {headline['map50_95']:.3f}) over the "
+            f"{len(scored_measurable)} class(es) with at least "
+            f"{MIN_HELDOUT_INSTANCES} held-out instances."
+        )
+        print("[08] That is the number to quote.")
+
+    if unmeasurable:
+        listed = ", ".join(f"{n} ({instances[n]})" for n in unmeasurable)
+        print(
+            f"\n[08] {len(unmeasurable)} class(es) are excluded from it, with "
+            f"fewer than {MIN_HELDOUT_INSTANCES} held-out instances: {listed}"
+        )
+        print(
+            f"[08] Averaging them in as well gives {all_classes['map50']:.3f}, "
+            f"which is ultralytics' own overall. That figure does not measure "
+            f"those classes -- it measures which handful of images happened to "
+            f"land in the split. They need more source data, not a different "
+            f"carve."
+        )
 
     if unevaluated:
         print(
-            f"[08] WARNING: {len(unevaluated)} class(es) have no held-out "
-            f"instances and are absent from that average, NOT scored zero in "
-            f"it: {', '.join(unevaluated)}"
-        )
-        print(
-            "[08] They are trained but unmeasured. Either re-carve the "
-            "held-out set (05_carve_heldout.py) or state the gap wherever "
-            "these numbers are quoted."
+            f"[08] {len(unevaluated)} class(es) have no held-out instances at "
+            f"all, so they are absent from every average above rather than "
+            f"scored zero in one: {', '.join(unevaluated)}"
         )
 
     payload = {
@@ -179,11 +258,18 @@ def main() -> int:
         "split": "test (held-out)",
         "imgsz": args.imgsz,
         "heldout_head": head,
-        "heldout_map50": overall["map50"],
-        "heldout_map50_95": overall["map50_95"],
-        "heldout_classes_scored": len(scored),
+        # The headline pair. Deliberately the measurable-only mean, because
+        # this is the key anything downstream reaches for first.
+        "heldout_map50": headline["map50"],
+        "heldout_map50_95": headline["map50_95"],
+        "heldout_classes_scored": len(scored_measurable),
         "heldout_classes_total": len(names),
+        "heldout_min_instances": MIN_HELDOUT_INSTANCES,
+        "heldout_map50_all_classes": all_classes["map50"],
+        "heldout_map50_95_all_classes": all_classes["map50_95"],
+        "heldout_unmeasurable": unmeasurable,
         "heldout_unevaluated": unevaluated,
+        "heldout_instances": instances,
         "heldout_per_class": {n: scored.get(n) for n in names},
     }
 

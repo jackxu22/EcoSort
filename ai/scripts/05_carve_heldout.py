@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ecosort.classes import load_classes  # noqa: E402
 from ecosort.integrity import write_manifest  # noqa: E402
+from ecosort.measurement import is_measurable  # noqa: E402
 from ecosort.merge import collect_pairs, find_export_dirs  # noqa: E402
 from ecosort.paths import ensure_fiftyone_env, load_paths  # noqa: E402
 
@@ -239,7 +240,7 @@ def main() -> int:
     for cid, name in enumerate(names):
         t, g, p = target.get(cid, 0), have.get(cid, 0), totals.get(cid, 0)
         status = ""
-        if g < 30:
+        if not is_measurable(g):
             status = "UNMEASURABLE -- too few to score"
             unmeasurable.append(name)
         elif g < t:
