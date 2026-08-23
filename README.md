@@ -3,7 +3,7 @@
 On-device AI waste-sorting app for Android. Monash FIT3161 capstone, 4 people,
 8 months.
 
-- **AI side**: YOLO26-n object detection, **12 classes** in 5 material families
+- **AI side**: YOLO26-n object detection, **11 classes** in 5 material families
   (see `ai/configs/classes.yaml`), trained on WSL2 + RTX 5060, exported to
   LiteRT `.tflite`
 - **Android side**: Kotlin + Jetpack Compose + CameraX + LiteRT, live detection
@@ -107,6 +107,13 @@ make export WEIGHTS=~/ecosort-runs/yolo26n_320_c12/weights/best.pt VERSION=0.1.0
 
 ## Where the model stands
 
+> **`models/0.1.0/` is stale as of classes.yaml 0.3.0.** It was exported for the
+> 12-class list, before `glass_jar` was merged into `glass_bottle`, so
+> `make check` fails on it by design. The figures below describe that model and
+> stand as the last measured state; they are not a claim about the 11-class
+> model, which has not been trained yet. Rebuild with `make data`, `make train`,
+> `make eval`, `make export`.
+
 Run `yolo26n_320_b128`, exported as `models/0.1.0/` with the one-to-many head
 and fused NMS ([0004](docs/decisions/0004-inference-head.md)). Held-out set:
 1194 images, 1626 instances. Reproduce with:
@@ -126,7 +133,7 @@ make eval WEIGHTS=~/ecosort-runs/yolo26n_320_b128/weights/best.pt VERSION=0.1.0
 | `paper_cup` | 0.220 | 0.164 | 37 | 8 |
 | `plastic_bag` | 0.101 | 0.074 | 409 | 17 |
 | `plastic_cup` | 0.041 | 0.025 | 28 | 10 |
-| `glass_jar` | 0.000 | 0.000 | 9 | 2 |
+| `glass_jar` *(merged away in 0.3.0)* | 0.000 | 0.000 | 9 | 2 |
 | `fruit` | *not evaluated* | — | 1257 | **0** |
 | `food_waste` | *not evaluated* | — | 613 | **0** |
 
@@ -194,10 +201,18 @@ either means re-exporting.
       Either extend the held-out set (and re-run
       `03_merge_split.py --rebuild-test-manifest`) or state the gap in the
       report — but they cannot be quoted as working.
-- [ ] **Four classes are too small to have been learned**: `glass_jar` (9
-      training boxes), `plastic_cup` (28), `paper_cup` (37). Merge them into
-      their parent material, feed them from another source, or list them as
-      known gaps. This is a product decision.
+- [ ] **Two classes are still too small to have been learned**: `plastic_cup`
+      (28 training boxes, 10 held-out instances) and `paper_cup` (37 / 8).
+      `glass_jar` was the third and was merged into `glass_bottle` in
+      classes.yaml 0.3.0 — glass is one disposal stream whatever its shape, so
+      the split cost a class slot and bought nothing. The two cup classes
+      cannot be merged the same way: paper and plastic go to different streams.
+      They need a source, and neither Open Images nor TACO has one — see
+      `label_map.yaml`.
+- [ ] **These classes cannot be measured, let alone fixed.** With 8–10 held-out
+      instances, `paper_cup` moved 0.036 → 0.220 between two runs that differed
+      only in batch size. Extending the held-out set has to come before adding
+      training data for them, or there is no way to tell whether a fix worked.
 - [ ] **`plastic_bag` is a different problem** and should not be lumped in with
       those three. It has 409 training boxes — more than `aluminum_can`, which
       scores 0.938 — and still reaches only 0.101. A crumpled bag has no stable
