@@ -2,6 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Required at runtime too — declaring it alone does not grant it; see ui/common/CameraPermission.kt. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- required=true: the app is camera-first, so devices without one shouldn't install it from Play. -->
+    <uses-feature android:name="android.hardware.camera" android:required="true" />
+
     <application
         android:name=".EcoSortApplication"
         android:allowBackup="true"

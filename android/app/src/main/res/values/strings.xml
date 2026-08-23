@@ -29,4 +29,12 @@
     <string name="stats_total">Total scans</string>
     <string name="stats_by_category">By category</string>
     <string name="stats_empty">Per-category counts appear after the first saved scan.</string>
+
+    <!-- Camera permission gate (ui/common/CameraPermission.kt) -->
+    <string name="camera_permission_title">Camera access needed</string>
+    <string name="camera_permission_body">EcoSort needs your camera to detect and sort waste items.</string>
+    <string name="camera_permission_denied_body">Camera access was denied. Enable it in Settings to use scanning.</string>
+    <string name="camera_permission_grant">Grant camera access</string>
+    <string name="camera_permission_open_settings">Open Settings</string>
+
 </resources>

@@ -46,12 +46,38 @@ import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
 import kotlin.math.roundToInt
 
+import androidx.compose.runtime.LaunchedEffect
+import com.ecosort.app.ui.common.CameraPermissionFallback
+import com.ecosort.app.ui.common.CameraPermissionStatus
+import com.ecosort.app.ui.common.rememberCameraPermissionState
+
 @Composable
 fun ScanScreen(
     modifier: Modifier = Modifier,
     viewModel: ScanViewModel = viewModel(factory = ScanViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val permissionState = rememberCameraPermissionState()
+
+    // Ask once per cold launch, not on every recomposition — LaunchedEffect(Unit) runs a single
+    // time and re-runs only if ScanScreen itself leaves and re-enters composition.
+    LaunchedEffect(Unit) {
+        if (permissionState.status == CameraPermissionStatus.UNKNOWN) {
+            permissionState.request()
+        }
+    }
+
+    // Bail out before building any camera-dependent UI — the placeholder Viewfinder below is
+    // harmless without permission today, but the real CameraX preview (WBS 2.2.1) is not.
+    if (permissionState.status != CameraPermissionStatus.GRANTED) {
+        CameraPermissionFallback(
+            status = permissionState.status,
+            onRequestPermission = permissionState.request,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
+    }
 
     Column(
         modifier = modifier
