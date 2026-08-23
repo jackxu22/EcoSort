@@ -170,4 +170,91 @@ class ScanViewModelTest {
         viewModel.onDetections(listOf(detection("paper", confidence = 0.9f)))
         assertEquals(2, repository.records.first().size)
     }
+
+    /**
+     * The model runs over every second frame and misses the odd one between,
+     * so an empty frame is usually a gap rather than news. Clearing on the
+     * first one makes a steady object flicker.
+     */
+    @Test
+    fun emptyFrameWithinHold_keepsTheLastBoxes() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
+        clock.now = clock.now.plusMillis(100)
+        viewModel.onDetections(emptyList(), 640, 480)
+
+        assertEquals(listOf("glass"), viewModel.uiState.value.detections.map { it.label })
+    }
+
+    /** Held, not pinned: point the camera away and the boxes have to go. */
+    @Test
+    fun emptyFrameAfterHold_clearsTheBoxes() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
+        clock.now = clock.now.plusMillis(
+            ScanViewModel.DEFAULT_DETECTION_HOLD.inWholeMilliseconds + 1
+        )
+        viewModel.onDetections(emptyList(), 640, 480)
+
+        assertEquals(emptyList<String>(), viewModel.uiState.value.detections.map { it.label })
+    }
+
+    @Test
+    fun aNewSightingReplacesTheHeldBoxesImmediately() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
+        clock.now = clock.now.plusMillis(100)
+        viewModel.onDetections(emptyList(), 640, 480)
+        viewModel.onDetections(listOf(detection("metal", confidence = 0.5f)), 640, 480)
+
+        assertEquals(listOf("metal"), viewModel.uiState.value.detections.map { it.label })
+    }
+
+    /**
+     * The hold is a drawing decision. Persisting a record for a frame that
+     * detected nothing would be inventing data.
+     */
+    @Test
+    fun heldBoxesAreNotPersistedAgain() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)), 640, 480)
+        assertEquals(1, repository.records.first().size)
+
+        // Well past the auto-save cooldown, so a second insert would be allowed
+        // if the held box were being treated as a fresh sighting.
+        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+        viewModel.onDetections(emptyList(), 640, 480)
+
+        assertEquals(1, repository.records.first().size)
+    }
+
+    /** The analysed frame size has to survive a frame that found nothing. */
+    @Test
+    fun emptyFrameStillReportsItsSize() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(emptyList(), 640, 480)
+
+        assertEquals(640, viewModel.uiState.value.frameWidth)
+        assertEquals(480, viewModel.uiState.value.frameHeight)
+    }
 }

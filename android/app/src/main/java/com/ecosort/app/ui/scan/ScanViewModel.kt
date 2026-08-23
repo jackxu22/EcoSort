@@ -16,6 +16,7 @@ import com.ecosort.app.model.WasteCategory
 import java.time.Clock
 import java.time.Instant
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,13 @@ data class ScanUiState(
     val lastSaved: ScanRecord? = null,
     /** Total number of scan records persisted to the local database. */
     val savedCount: Int = 0,
+    /**
+     * Size of the analysed camera frame the current [detections] were measured
+     * in. Zero until the first frame arrives, which is also how the Scan screen
+     * knows the camera has not produced anything yet.
+     */
+    val frameWidth: Int = 0,
+    val frameHeight: Int = 0,
 )
 
 class ScanViewModel(
@@ -40,6 +48,7 @@ class ScanViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemUTC(),
     private val cooldown: Duration = DEFAULT_COOLDOWN,
+    private val detectionHold: Duration = DEFAULT_DETECTION_HOLD,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ScanUiState())
@@ -47,6 +56,9 @@ class ScanViewModel(
 
     /** Label -> epoch millis of the last auto-persisted record; drives de-duplication. */
     private val lastAutoSavedAt = mutableMapOf<String, Long>()
+
+    /** Epoch millis of the last frame that found anything; 0 before the first. */
+    private var lastSightingAt = 0L
 
     init {
         // Live persisted row count, derived from the repository's record stream.
@@ -59,12 +71,43 @@ class ScanViewModel(
     }
 
     /**
-     * Entry point for the CameraX analyzer once it exists: push each analyzed
-     * frame's detections here and the UI follows. High-confidence detections
-     * are auto-persisted, subject to the per-label cooldown window.
+     * Entry point for the CameraX analyzer: push each analysed frame's
+     * detections here and the UI follows. High-confidence detections are
+     * auto-persisted, subject to the per-label cooldown window.
+     *
+     * [frameWidth] and [frameHeight] are the analysed frame's size, which the
+     * overlay needs to place boxes. Zero means "unknown" and leaves the last
+     * known size alone rather than overwriting it -- [simulateDetection] has no
+     * frame, and must not make the screen forget it has a camera.
+     *
+     * A frame that finds **nothing** does not immediately clear the boxes. The
+     * model is run over every second frame ([FrameSampler]) and misses the odd
+     * one in between, so clearing on the first empty result makes a perfectly
+     * steady object flicker. Instead the last sighting is held for
+     * [detectionHold], which is short enough that boxes still disappear when
+     * the camera is pointed away, and long enough to bridge a miss or two.
+     *
+     * Auto-save deliberately does not get the same treatment: held boxes are a
+     * drawing decision, and persisting a record for a frame that detected
+     * nothing would be inventing data.
      */
-    fun onDetections(detections: List<Detection>) {
-        _uiState.update { it.copy(detections = detections) }
+    fun onDetections(
+        detections: List<Detection>,
+        frameWidth: Int = 0,
+        frameHeight: Int = 0,
+    ) {
+        val now = clock.millis()
+        if (detections.isNotEmpty()) lastSightingAt = now
+        val holdingLastSighting = detections.isEmpty() &&
+            now - lastSightingAt < detectionHold.inWholeMilliseconds
+
+        _uiState.update {
+            it.copy(
+                detections = if (holdingLastSighting) it.detections else detections,
+                frameWidth = if (frameWidth > 0) frameWidth else it.frameWidth,
+                frameHeight = if (frameHeight > 0) frameHeight else it.frameHeight,
+            )
+        }
         detections
             .filter { it.confidence >= CONFIDENCE_THRESHOLD }
             .forEach { autoSave(it) }
@@ -141,6 +184,13 @@ class ScanViewModel(
 
         /** Per-label window during which repeat detections are not re-persisted. */
         val DEFAULT_COOLDOWN: Duration = 4.seconds
+
+        /**
+         * How long the overlay keeps drawing the last sighting after a frame
+         * that found nothing. Bridges the gaps that frame sampling opens up,
+         * without letting a box sit on empty space long enough to be a lie.
+         */
+        val DEFAULT_DETECTION_HOLD: Duration = 600.milliseconds
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

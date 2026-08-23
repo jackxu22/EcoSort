@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,11 +35,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
 import com.ecosort.app.model.Detection
 import com.ecosort.app.ui.common.CategoryDisc
@@ -58,6 +61,13 @@ fun ScanScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    // Same route the ViewModel's Factory takes to the container; the detector
+    // is application-scoped, so the analyzer and the ViewModel share one.
+    val context = LocalContext.current
+    val detector = remember(context) {
+        (context.applicationContext as EcoSortApplication).container.wasteDetector
+    }
+
     val permissionState = rememberCameraPermissionState()
 
     // Ask once per cold launch, not on every recomposition — LaunchedEffect(Unit) runs a single
@@ -68,8 +78,9 @@ fun ScanScreen(
         }
     }
 
-    // Bail out before building any camera-dependent UI — the placeholder Viewfinder below is
-    // harmless without permission today, but the real CameraX preview (WBS 2.2.1) is not.
+    // Bail out before building any camera-dependent UI. CameraPreview binds the
+    // camera the moment it enters composition, and binding without permission
+    // fails at the far end of CameraX rather than anywhere useful.
     if (permissionState.status != CameraPermissionStatus.GRANTED) {
         CameraPermissionFallback(
             status = permissionState.status,
@@ -91,7 +102,26 @@ fun ScanScreen(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            Viewfinder(modifier = Modifier.fillMaxSize())
+            CameraPreview(
+                detector = detector,
+                onDetections = viewModel::onDetections,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(MaterialTheme.shapes.extraLarge),
+            )
+            DetectionOverlay(
+                detections = uiState.detections,
+                frameWidth = uiState.frameWidth,
+                frameHeight = uiState.frameHeight,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Covers the preview until the first frame has actually been
+            // analysed. It doubles as the failure state: if the camera never
+            // binds, no frame ever arrives and this simply stays put, which
+            // beats a black rectangle with no explanation.
+            if (uiState.frameWidth == 0) {
+                Viewfinder(modifier = Modifier.fillMaxSize())
+            }
             AssistChip(
                 onClick = {},
                 label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
@@ -149,7 +179,7 @@ fun ScanScreen(
     }
 }
 
-/** Placeholder for the CameraX preview + overlay; the dashed frame marks the spot. */
+/** Shown until the first analysed frame arrives, and for as long as none does. */
 @Composable
 private fun Viewfinder(modifier: Modifier = Modifier) {
     val frameColor = MaterialTheme.colorScheme.outlineVariant

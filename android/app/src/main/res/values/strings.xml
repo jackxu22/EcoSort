@@ -13,7 +13,9 @@
     <string name="category_unknown">Unknown</string>
 
     <string name="scan_placeholder_title">Point the camera at an item</string>
-    <string name="scan_camera_placeholder">Live preview and detection boxes arrive with M1</string>
+    <string name="scan_camera_placeholder">Starting the camera…</string>
+    <!-- Overlay chip on a detection box: category, then confidence. -->
+    <string name="scan_box_label">%1$s %2$d%%</string>
     <string name="scan_simulate">Simulate detection</string>
     <string name="scan_save">Save</string>
     <string name="scan_auto_saved">Auto-saved</string>
