@@ -9,7 +9,7 @@ Download it first -- this needs a Kaggle login, so it is a separate step:
 
 Then:
 
-    python ai/scripts/02d_fetch_drinking_waste.py
+    python ai/scripts/04_fetch_drinking_waste.py
 """
 
 from __future__ import annotations

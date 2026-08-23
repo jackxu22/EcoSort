@@ -120,7 +120,7 @@ def probe_output(
             f"  Export either the end-to-end head, or `end2end=False` together "
             f"with `nms=True`. Both yield [1, 300, 6].\n"
             f"  No model card was written, so this version directory cannot "
-            f"pass `06_gen_labels_txt.py --verify-all` either. Delete "
+            f"pass `10_gen_labels_txt.py --verify-all` either. Delete "
             f"{tflite_path} before re-exporting."
         )
 

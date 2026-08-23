@@ -169,9 +169,9 @@ def main() -> int:
             f"it: {', '.join(unevaluated)}"
         )
         print(
-            "[08] They are trained but unmeasured. Either extend the held-out "
-            "set (03_merge_split.py --rebuild-test-manifest) or state the gap "
-            "wherever these numbers are quoted."
+            "[08] They are trained but unmeasured. Either re-carve the "
+            "held-out set (05_carve_heldout.py) or state the gap wherever "
+            "these numbers are quoted."
         )
 
     payload = {

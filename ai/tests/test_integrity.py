@@ -461,7 +461,7 @@ def test_write_manifest_stamps_the_class_version(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# The models/ handoff contract (06_gen_labels_txt.py verify())
+# The models/ handoff contract (10_gen_labels_txt.py verify())
 #
 # These guard invariant 5. Every one of them describes a card that is valid
 # JSON, complete-looking, and wrong -- the export succeeds, nothing raises, and
@@ -470,10 +470,10 @@ def test_write_manifest_stamps_the_class_version(tmp_path):
 
 
 def _load_verify():
-    """06_gen_labels_txt.py is a script, not an importable module."""
+    """10_gen_labels_txt.py is a script, not an importable module."""
     import importlib.util
 
-    path = Path(__file__).resolve().parents[1] / "scripts" / "06_gen_labels_txt.py"
+    path = Path(__file__).resolve().parents[1] / "scripts" / "10_gen_labels_txt.py"
     spec = importlib.util.spec_from_file_location("gen_labels", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

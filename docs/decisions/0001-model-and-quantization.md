@@ -2,7 +2,7 @@
 
 - **Status**: accepted
 - **Date**: 2026-08-03
-- **Affects**: `ai/configs/train_yolo26n.yaml`, `05_export_litert.py`, the
+- **Affects**: `ai/configs/train_yolo26n.yaml`, `09_export_litert.py`, the
   `models/` contract, the experiments chapter of the report
 
 ## Context
@@ -31,7 +31,7 @@ inputs". **That is wrong.**
 uses `322`. The difference is 0.6%; note it and justify it as negligible in the
 experiments chapter.
 
-**Guardrail in code**: `04_train.py` and `05_export_litert.py` exit with an
+**Guardrail in code**: `07_train.py` and `09_export_litert.py` exit with an
 error when `imgsz % 32 != 0`, so the silent rounding cannot happen again.
 
 ## Decision 2: quantize to w8a32, not full int8
@@ -56,7 +56,7 @@ Someone writing the model card by hand copies NCHW from the training code, the
 Android side feeds NCHW, the model does not complain, and the app simply draws
 garbage boxes.
 
-**Decision**: `05_export_litert.py` reads the real input/output details from the
+**Decision**: `09_export_litert.py` reads the real input/output details from the
 interpreter and writes those into `model_card.json`. The exported artifact is
 the authority. (It turned out to be NHWC, exactly as feared.)
 

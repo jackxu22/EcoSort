@@ -9,8 +9,8 @@ ambiguity that makes 98% of our `plastic` class come from an Open Images
 Licence: MIT (annotations). Images are hosted on Flickr and fetched from the
 URLs in the annotations; see configs/label_map.yaml for the category mapping.
 
-    python ai/scripts/02b_fetch_taco.py --max-samples 100   # try it out
-    python ai/scripts/02b_fetch_taco.py                     # everything
+    python ai/scripts/02_fetch_taco.py --max-samples 100   # try it out
+    python ai/scripts/02_fetch_taco.py                     # everything
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def main() -> int:
         "--split",
         default="train",
         help="directory label only -- TACO ships no official split, and the "
-        "train/val cut is made later by 03_merge_split.py",
+        "train/val cut is made later by 06_merge_split.py",
     )
     ap.add_argument(
         "--max-samples",

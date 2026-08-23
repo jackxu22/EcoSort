@@ -86,6 +86,6 @@ below `paper_sheet` at 0.817 on a tenth of the data, and far below
 More data than any other class and a middling score is the signature of label
 noise rather than scarcity. **If `cardboard_box` is worked on, test the `Box`
 mapping before the sample count.** A cheap check: review a `Box` sample in the
-FiftyOne app (`07_review.py --build --launch`) and count how many are wooden
+FiftyOne app (`review.py --build --launch`) and count how many are wooden
 crates or plastic bins rather than cardboard.
 

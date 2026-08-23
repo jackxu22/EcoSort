@@ -79,7 +79,7 @@
         },
         "probe": {
           "type": "object",
-          "description": "Evidence for `coords` and `nms_required`, measured by 05_export_litert.py running one forward pass over a real frame. Neither field can be read from the interpreter's metadata, both were previously typed in by hand, and both were wrong. probe_coord_extent is the largest absolute box value seen (>1.5 means pixels); probe_worst_iou is the highest same-class overlap among detections (>0.6 means duplicates survive, so NMS is still needed). If nms_required is absent from this object, the probe found too few detections to judge and the value in the parent came from a flag instead.",
+          "description": "Evidence for `coords` and `nms_required`, measured by 09_export_litert.py running one forward pass over a real frame. Neither field can be read from the interpreter's metadata, both were previously typed in by hand, and both were wrong. probe_coord_extent is the largest absolute box value seen (>1.5 means pixels); probe_worst_iou is the highest same-class overlap among detections (>0.6 means duplicates survive, so NMS is still needed). If nms_required is absent from this object, the probe found too few detections to judge and the value in the parent came from a flag instead.",
           "additionalProperties": true
         }
       }

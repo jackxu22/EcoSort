@@ -4,8 +4,8 @@
 labels.txt is never written by hand (invariant 2). Editing it does not raise --
 it just makes the app label every plastic bottle "paper".
 
-    python ai/scripts/06_gen_labels_txt.py --version 0.1.0     # generate
-    python ai/scripts/06_gen_labels_txt.py --verify-all        # verify the triple
+    python ai/scripts/10_gen_labels_txt.py --version 0.1.0     # generate
+    python ai/scripts/10_gen_labels_txt.py --verify-all        # verify the triple
 """
 
 from __future__ import annotations

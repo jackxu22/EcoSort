@@ -20,18 +20,19 @@ VERSION ?= 0.1.0
 WEIGHTS ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help setup-train setup-export verify-gpu data data-coco train eval export check clean-runs
+.PHONY: help setup-train setup-export verify-gpu data data-coco carve train eval export check clean-runs
 
 help:
 	@echo "EcoSort:"
 	@echo "  make setup-train    create $(VENV_TRAIN) (cu128 torch + ultralytics + fiftyone)"
 	@echo "  make setup-export   create $(VENV_EXPORT) (separate; deps conflict with training)"
 	@echo "  make verify-gpu     must print True and NVIDIA GeForce RTX 5060"
-	@echo "  make data           01 -> 02b -> 02c -> 02d -> 03, rebuild the dataset end to end"
-	@echo "  make data-coco      02 on its own; COCO is disabled in label_map.yaml"
-	@echo "  make train          04, train YOLO26-n"
+	@echo "  make data           01 -> 02 -> 03 -> 04 -> 06, rebuild the dataset end to end"
+	@echo "  make data-coco      fetch_coco.py alone; COCO is disabled in label_map.yaml"
+	@echo "  make carve          05, re-carve the held-out set (rarely -- see the target)"
+	@echo "  make train          07, train YOLO26-n"
 	@echo "  make eval           08, score WEIGHTS= against the held-out set"
-	@echo "  make export         05 -> 06, export the LiteRT triple (needs WEIGHTS= and VERSION=)"
+	@echo "  make export         09 -> 10, export the LiteRT triple (needs WEIGHTS= and VERSION=)"
 	@echo "  make check          pytest + class consistency + models/ contract"
 
 # ---------------------------------------------------------------- environment
@@ -69,32 +70,46 @@ verify-gpu:
 
 # ---------------------------------------------------------------- data
 
-# Every enabled source in label_map.yaml, in order, then the merge. If a source
+# Every enabled source in label_map.yaml, in order, then the merge. The
+# numbers on the scripts are the order they run in; 05 (carve) is separate
+# because it must not run on every rebuild. If a source
 # is not in this list it is not in the dataset, however faithfully its fetch
 # script is committed -- that is how TACO came to be left out once already.
 #
-# 02d needs the Drinking Waste archive downloaded first (Kaggle login required):
+# 04 needs the Drinking Waste archive downloaded first (Kaggle login required):
 #
 #     kaggle auth login
 #     kaggle datasets download arkadiyhacks/drinking-waste-classification \
 #         --unzip -p <data_root>/zoo/drinking_waste
 data:
 	$(PY_TRAIN) ai/scripts/01_fetch_openimages.py
-	$(PY_TRAIN) ai/scripts/02b_fetch_taco.py
-	$(PY_TRAIN) ai/scripts/02c_fetch_hf_garbage.py
-	$(PY_TRAIN) ai/scripts/02d_fetch_drinking_waste.py
-	$(PY_TRAIN) ai/scripts/03_merge_split.py
+	$(PY_TRAIN) ai/scripts/02_fetch_taco.py
+	$(PY_TRAIN) ai/scripts/03_fetch_hf_garbage.py
+	$(PY_TRAIN) ai/scripts/04_fetch_drinking_waste.py
+	$(PY_TRAIN) ai/scripts/06_merge_split.py
 
 # COCO is `enabled: false` in label_map.yaml -- its `bottle` and `cup` classes
 # describe shape, not material (see docs/decisions/0002-label-mapping.md), so it
 # is kept out of `make data`. Run this only if you are re-opening that decision.
 data-coco:
-	$(PY_TRAIN) ai/scripts/02_fetch_coco.py
+	$(PY_TRAIN) ai/scripts/fetch_coco.py
+
+# ---------------------------------------------------------------- held-out
+
+# Deliberately NOT part of `make data`. Re-carving replaces the one artifact
+# here that nothing else can regenerate, and it makes every previously measured
+# number incomparable -- a different ruler, not a better reading of the old one.
+# Run it when the class list changes or the split is known to be compromised,
+# and commit the manifest on its own.
+#
+# --dry-run reports the plan and writes nothing; start there.
+carve:
+	$(PY_TRAIN) ai/scripts/05_carve_heldout.py $(ARGS)
 
 # ---------------------------------------------------------------- training
 
 train:
-	$(PY_TRAIN) ai/scripts/04_train.py
+	$(PY_TRAIN) ai/scripts/07_train.py
 
 # ---------------------------------------------------------------- evaluation
 
@@ -128,15 +143,15 @@ export:
 		echo "usage: make export WEIGHTS=~/ecosort-runs/<run>/weights/best.pt VERSION=0.1.0" >&2; \
 		exit 1; \
 	fi
-	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/05_export_litert.py "$(WEIGHTS)" --version "$(VERSION)"
-	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/06_gen_labels_txt.py --version "$(VERSION)"
-	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/06_gen_labels_txt.py --verify-all
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/09_export_litert.py "$(WEIGHTS)" --version "$(VERSION)"
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/10_gen_labels_txt.py --version "$(VERSION)"
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/10_gen_labels_txt.py --verify-all
 
 # ---------------------------------------------------------------- checks
 
 check:
 	cd ai && $(PY_TRAIN) -m pytest
-	$(PY_TRAIN) ai/scripts/06_gen_labels_txt.py --verify-all
+	$(PY_TRAIN) ai/scripts/10_gen_labels_txt.py --verify-all
 
 clean-runs:
 	@echo "This deletes every training output under $(HOME)/ecosort-runs."

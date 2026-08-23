@@ -5,14 +5,14 @@ The automated filters in label_map.yaml work on whole categories. This is for
 the judgements only a person can make: a mislabelled object, a box around the
 wrong thing, a photo that looks nothing like how the app will be used.
 
-    python ai/scripts/07_review.py --build            # one dataset, all sources
-    python ai/scripts/07_review.py --near-duplicates  # flag near-copies
-    python ai/scripts/07_review.py --launch           # open it in the browser
-    python ai/scripts/07_review.py --apply            # record what you tagged
+    python ai/scripts/review.py --build            # one dataset, all sources
+    python ai/scripts/review.py --near-duplicates  # flag near-copies
+    python ai/scripts/review.py --launch           # open it in the browser
+    python ai/scripts/review.py --apply            # record what you tagged
 
 In the app, select samples and press Ctrl+T to tag them `reject`. --apply then
 writes their content hashes to ai/data/excluded.txt, which is committed to git
-and honoured by 03_merge_split.py. Hashes rather than filenames, so a rejection
+and honoured by 06_merge_split.py. Hashes rather than filenames, so a rejection
 survives re-downloading a source and reaches everyone else's clone.
 """
 
@@ -193,7 +193,7 @@ def apply() -> int:
     added = append_excluded(hashes, note=note)
     print(f"[07] {len(hashes)} tagged, {added} newly added to {EXCLUDED_PATH}")
     print(f"[07] {note}")
-    print("[07] commit ai/data/excluded.txt, then re-run 03_merge_split.py")
+    print("[07] commit ai/data/excluded.txt, then re-run 06_merge_split.py")
     return 0
 
 

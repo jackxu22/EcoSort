@@ -2,7 +2,7 @@
 
 - **Status**: accepted
 - **Date**: 2026-08-21
-- **Affects**: `05_export_litert.py`, `08_eval_heldout.py`, `models/0.1.0/`, the
+- **Affects**: `09_export_litert.py`, `08_eval_heldout.py`, `models/0.1.0/`, the
   Android detector, the experiments chapter
 
 ## Context
@@ -12,7 +12,7 @@ each object produces exactly one high-scoring box, which is what lets it claim
 NMS-free inference — there is no NMS operator in the graph, and the published
 latency figures assume none.
 
-The first export took that at face value. `05_export_litert.py` defaulted
+The first export took that at face value. `09_export_litert.py` defaulted
 `nms_required` to `false`, and nobody checked.
 
 It is not true for this checkpoint. **NMS-free is a property the model is
@@ -55,7 +55,7 @@ whose setter propagates to the head, so both can be set in one export call.
 ## Decision
 
 **Export `end2end=False, nms=True`.** This is now the default in
-`05_export_litert.py`; `--end2end` opts back into the old head.
+`09_export_litert.py`; `--end2end` opts back into the old head.
 
 It is not "the same model with NMS bolted on" — it swaps the one-to-one
 inference head for the one-to-many one, so accuracy had to be re-measured
@@ -102,7 +102,7 @@ above `0.7` (0.5182 against 0.5162), so 0.6 is the baked-in default.
 that would raise: the export succeeds, the model card generates, and the app
 draws thousands of boxes from meaningless numbers.
 
-`probe_output()` in `05_export_litert.py` now **fails hard** on any output that
+`probe_output()` in `09_export_litert.py` now **fails hard** on any output that
 is not `[1, N, 6]`, with no flag to skip it. Verified against all three
 exports: the raw one raises, the other two pass.
 

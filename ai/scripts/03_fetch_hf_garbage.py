@@ -9,8 +9,8 @@ photographed close up -- is nearer to how EcoSort will actually be used.
 Public Hugging Face parquet files download anonymously, so unlike Kaggle and
 Roboflow this needs no API key.
 
-    python ai/scripts/02c_fetch_hf_garbage.py --max-samples 200
-    python ai/scripts/02c_fetch_hf_garbage.py
+    python ai/scripts/03_fetch_hf_garbage.py --max-samples 200
+    python ai/scripts/03_fetch_hf_garbage.py
 """
 
 from __future__ import annotations

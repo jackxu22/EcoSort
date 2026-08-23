@@ -7,7 +7,7 @@
 
 ## Context
 
-`07_review.py --near-duplicates` embeds every image and flags near-copies by
+`review.py --near-duplicates` embeds every image and flags near-copies by
 distance. FiftyOne's documented useful range is 0.1–0.25. Two runs over the same
 7193 images:
 
@@ -22,7 +22,7 @@ distance. FiftyOne's documented useful range is 0.1–0.25. Two runs over the sa
 ## Decision
 
 **Use 0.20.** That pass contributed 3330 hashes to `ai/data/excluded.txt`, which
-is append-only and also collects hand-rejected images from `07_review.py
+is append-only and also collects hand-rejected images from `review.py
 --apply` — so the file is larger than this number and will keep growing.
 
 The images 0.20 adds over 0.05 are not accidental copies, but they are still not

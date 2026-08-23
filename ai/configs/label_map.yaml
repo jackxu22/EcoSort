@@ -210,7 +210,7 @@ sources:
 # Before adding data to that class, re-check the mapping:
 #
 #   python ai/scripts/01_fetch_openimages.py --split validation --max-samples 200
-#   python ai/scripts/07_review.py --build --launch    # then page through Box
+#   python ai/scripts/review.py --build --launch    # then page through Box
 #
 # Count how many are wooden crates or plastic bins rather than cardboard. If
 # the answer is "many", narrow or drop this mapping and bump the version.
