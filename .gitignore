@@ -10,6 +10,12 @@ venv/
 # git cannot re-include a file whose parent directory is excluded.
 ai/data/*
 !ai/data/test_manifest.txt
+# excluded.txt is part of the dataset recipe, not an artifact. integrity.py and
+# review.py both say it is "in git" so that "one person's judgement reaches
+# everyone else's clone" -- it was not, for the whole life of the project. Every
+# clone but this one would have trained on the 2701 Drinking Waste burst frames
+# that docs/decisions/0003 exists to exclude.
+!ai/data/excluded.txt
 ai/runs/
 ai/configs/paths.yaml
 *.pt
