@@ -1,9 +1,11 @@
 package com.ecosort.app.di
 
 import android.content.Context
+import android.util.Log
 import com.ecosort.app.data.RoomScanHistoryRepository
 import com.ecosort.app.data.ScanHistoryRepository
 import com.ecosort.app.data.local.EcoSortDatabase
+import com.ecosort.app.ml.LiteRtWasteDetector
 import com.ecosort.app.ml.StubWasteDetector
 import com.ecosort.app.ml.WasteDetector
 
@@ -26,6 +28,29 @@ class DefaultAppContainer(context: Context) : AppContainer {
         RoomScanHistoryRepository(database.scanRecordDao())
     }
 
-    // Swap for the LiteRT-backed implementation once a model version ships.
-    override val wasteDetector: WasteDetector by lazy { StubWasteDetector() }
+    /**
+     * The real detector when `assets/ecosort/` holds a model that honours the
+     * card, the stub otherwise.
+     *
+     * The fallback is not silent, and deliberately not only a log line: the
+     * stub reports `modelVersion = "stub"`, and every scan it produces is
+     * persisted with that string. So a build that quietly lost its model shows
+     * up in History and in `scan_records`, not just in a logcat nobody was
+     * watching during the demo.
+     *
+     * `Throwable` rather than `Exception` because a missing LiteRT native
+     * library arrives as `UnsatisfiedLinkError`, which is neither.
+     */
+    override val wasteDetector: WasteDetector by lazy {
+        try {
+            LiteRtWasteDetector.fromAssets(appContext)
+        } catch (error: Throwable) {
+            Log.e(TAG, "LiteRT detector unavailable; falling back to the stub", error)
+            StubWasteDetector()
+        }
+    }
+
+    private companion object {
+        const val TAG = "EcoSort"
+    }
 }

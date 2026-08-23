@@ -6,7 +6,10 @@ plugins {
 }
 
 // The model release this build ships. `models/<version>/` is the handoff
-// contract between the AI and Android sides.
+// contract between the AI and Android sides; the three files below are copied
+// into assets at build time rather than duplicated into the source tree, so
+// there is exactly one copy of the weights in git (via LFS) and no way for the
+// asset to drift from the card that describes it.
 val ecosortModelVersion = "0.1.0"
 val ecosortModelDir = rootProject.file("../models/$ecosortModelVersion")
 
@@ -45,6 +48,12 @@ android {
     buildFeatures {
         compose = true
     }
+    androidResources {
+        // LiteRT memory-maps the model straight out of the APK. A compressed
+        // asset cannot be mapped, and the failure surfaces as an opaque native
+        // error rather than "your model is compressed".
+        noCompress += "tflite"
+    }
     testOptions {
         unitTests.all {
             // WasteCategoryTest checks the label mapping against the very
@@ -52,6 +61,75 @@ android {
             // without the mapping noticing.
             it.systemProperty("ecosort.labels", File(ecosortModelDir, "labels.txt").absolutePath)
         }
+    }
+}
+
+/**
+ * Stages `models/<version>/` into the APK under `assets/ecosort/`, so the
+ * weights exist once in git (through LFS) instead of being duplicated into
+ * app/src/main/assets and drifting from the card that describes them.
+ *
+ * AGP owns [outputDirectory] -- it is wired by `addGeneratedSourceDirectory`
+ * below and must not be set here. That wiring is also what carries the task
+ * dependency: the older `sourceSets.assets.srcDir(provider)` route is rejected
+ * outright by AGP, because a plain source set cannot say whether a directory
+ * is generated or hand-written.
+ */
+abstract class StageModelAssets : DefaultTask() {
+
+    @get:InputDirectory
+    abstract val modelDirectory: DirectoryProperty
+
+    /** Directory within assets/, so the app reads `ecosort/model_card.json`. */
+    @get:Input
+    abstract val assetSubdirectory: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        val source = modelDirectory.get().asFile
+        val weights = File(source, WEIGHTS)
+        check(weights.isFile) {
+            "$weights is missing. models/ ships the weights through Git LFS; run `git lfs pull`."
+        }
+        // An un-smudged LFS pointer is ~130 bytes of text and copies happily.
+        // Without this check the APK builds, installs, and only fails when the
+        // interpreter tries to parse the pointer as a flatbuffer.
+        check(weights.length() > 1_000_000) {
+            "$weights is ${weights.length()} bytes -- that is a Git LFS pointer, not a model. " +
+                "Run `git lfs pull`."
+        }
+
+        val target = File(outputDirectory.get().asFile, assetSubdirectory.get())
+        target.deleteRecursively()
+        target.mkdirs()
+        for (name in listOf(WEIGHTS, "labels.txt", "model_card.json")) {
+            val file = File(source, name)
+            check(file.isFile) { "$file is missing; models/${source.name}/ is incomplete." }
+            file.copyTo(File(target, name), overwrite = true)
+        }
+    }
+
+    private companion object {
+        const val WEIGHTS = "ecosort.tflite"
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val stage = tasks.register<StageModelAssets>(
+            "stage${variant.name.replaceFirstChar { it.uppercase() }}ModelAssets"
+        ) {
+            description = "Stages models/$ecosortModelVersion into the ${variant.name} assets."
+            modelDirectory.set(ecosortModelDir)
+            assetSubdirectory.set("ecosort")
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            stage,
+            StageModelAssets::outputDirectory,
+        )
     }
 }
 
