@@ -73,4 +73,13 @@ dependencies {
     androidTestImplementation(libs.kotlinx.coroutines.test)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // CameraX: preview + frame analysis for the scan pipeline (WBS 2.1/2.2.1).
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)   // Camera2-backed CameraProvider implementation.
+    implementation(libs.androidx.camera.lifecycle) // ProcessCameraProvider, binds camera to a LifecycleOwner.
+    implementation(libs.androidx.camera.view)      // PreviewView composable/View wrapper.
+
+    // LiteRT: on-device inference for WasteDetector once the model swap lands (see ml/WasteDetector.kt).
+    implementation(libs.litert)
 }

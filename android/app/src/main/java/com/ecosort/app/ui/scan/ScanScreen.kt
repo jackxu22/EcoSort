@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
@@ -45,12 +46,38 @@ import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
 import kotlin.math.roundToInt
 
+import androidx.compose.runtime.LaunchedEffect
+import com.ecosort.app.ui.common.CameraPermissionFallback
+import com.ecosort.app.ui.common.CameraPermissionStatus
+import com.ecosort.app.ui.common.rememberCameraPermissionState
+
 @Composable
 fun ScanScreen(
     modifier: Modifier = Modifier,
     viewModel: ScanViewModel = viewModel(factory = ScanViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val permissionState = rememberCameraPermissionState()
+
+    // Ask once per cold launch, not on every recomposition — LaunchedEffect(Unit) runs a single
+    // time and re-runs only if ScanScreen itself leaves and re-enters composition.
+    LaunchedEffect(Unit) {
+        if (permissionState.status == CameraPermissionStatus.UNKNOWN) {
+            permissionState.request()
+        }
+    }
+
+    // Bail out before building any camera-dependent UI — the placeholder Viewfinder below is
+    // harmless without permission today, but the real CameraX preview (WBS 2.2.1) is not.
+    if (permissionState.status != CameraPermissionStatus.GRANTED) {
+        CameraPermissionFallback(
+            status = permissionState.status,
+            onRequestPermission = permissionState.request,
+            modifier = modifier.fillMaxSize(),
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -59,15 +86,33 @@ fun ScanScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Viewfinder(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-        )
+        ) {
+            Viewfinder(modifier = Modifier.fillMaxSize())
+            AssistChip(
+                onClick = {},
+                label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+            )
+        }
 
         uiState.detections.forEach { detection ->
             DetectionCard(
                 detection = detection,
+                autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
                 onSave = { viewModel.saveDetection(detection) },
             )
         }
@@ -166,6 +211,7 @@ private fun Viewfinder(modifier: Modifier = Modifier) {
 @Composable
 private fun DetectionCard(
     detection: Detection,
+    autoSaved: Boolean,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -199,8 +245,27 @@ private fun DetectionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            FilledTonalButton(onClick = onSave) {
-                Text(stringResource(R.string.scan_save))
+            if (autoSaved) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.scan_auto_saved),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                FilledTonalButton(onClick = onSave) {
+                    Text(stringResource(R.string.scan_save))
+                }
             }
         }
     }

@@ -28,6 +28,7 @@ private fun ScanRecordEntity.toModel() = ScanRecord(
     confidence = confidence,
     capturedAt = Instant.ofEpochMilli(capturedAtEpochMs),
     modelVersion = modelVersion,
+    correctness = correctness,
 )
 
 private fun ScanRecord.toEntity() = ScanRecordEntity(
@@ -36,4 +37,5 @@ private fun ScanRecord.toEntity() = ScanRecordEntity(
     confidence = confidence,
     capturedAtEpochMs = capturedAt.toEpochMilli(),
     modelVersion = modelVersion,
+    correctness = correctness,
 )

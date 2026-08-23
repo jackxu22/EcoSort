@@ -20,7 +20,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     private val appContext = context.applicationContext
 
-    private val database: EcoSortDatabase by lazy { EcoSortDatabase.build(appContext) }
+    private val database: EcoSortDatabase by lazy { EcoSortDatabase.getInstance(appContext) }
 
     override val scanHistoryRepository: ScanHistoryRepository by lazy {
         RoomScanHistoryRepository(database.scanRecordDao())
