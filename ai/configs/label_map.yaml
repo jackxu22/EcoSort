@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.5.0"
+version: "0.6.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
 # than at fetch time -- the four fetchers run independently and none of them
@@ -139,6 +139,115 @@ sources:
       Glass: glass_bottle
       PET: plastic_bottle
       HDPEM: plastic_bottle
+
+  roboflow:
+    enabled: true
+    # goeys-workspace/ai-smart-recycling-assitant, CC BY 4.0, the user's own
+    # workspace. 14,466 images, of which only 1,992 (13.8%) carry anything
+    # new: 4,718 are byte-identical to Drinking Waste and 7,552 are Roboflow's
+    # own augmented copies of images already in the set. The near-duplicate
+    # pass catches the first group. It does NOT catch the second -- an
+    # augmented copy is a genuinely different image -- which is why the counts
+    # below are a fraction of the source's own class totals.
+    #
+    # `can` AND `plastic_box` ARE DELIBERATELY ABSENT FROM THIS TABLE. `can`
+    # holds both drink cans and food tins; `plastic_box` holds takeaway
+    # containers, cups, cutlery boxes and storage crates. Both are 0002's
+    # shape-vs-material conflict in miniature, and no name-level mapping can
+    # separate them. They were reviewed image by image instead, and the
+    # fetcher reads ai/data/roboflow_verdicts.txt BEFORE this table:
+    #
+    #   can         -> food_can                  75 images /  84 boxes
+    #   can         -> aluminum_can              210 images / 286 boxes
+    #   plastic_box -> plastic_food_container    201 images / 260 boxes
+    #   plastic_box -> plastic_cup                28 images /  46 boxes
+    #   plastic_box -> plastic_cutlery            10 images /  10 boxes
+    #   plastic_box -> no verdict, dropped         81 images / 131 boxes
+    #
+    # Those hashes are of the SOURCE image under zoo/, computed before the
+    # fetcher resizes. Hash the resized copy instead and every lookup misses
+    # in silence: the review buys nothing and 285 cans come in under whatever
+    # this table happens to say.
+    map:
+      # --- The source name settles the material ---
+      aluminum_can: aluminum_can
+      plastic_bottle: plastic_bottle
+      plastic_bag: plastic_bag
+      plastic_cup: plastic_cup
+      snack_bag: snack_bag
+      straw: straw
+      plastic_bottle_cap: plastic_bottle_cap
+      reuseable_paper: paper_sheet
+      # Quoted because YAML would otherwise have to guess at a key opening
+      # with a digit. The source really does name the class "1 Glass".
+      "1 Glass": glass_bottle
+      # `plastic_cultery` is the source's spelling. classes.yaml spells it
+      # correctly, and this line is where the two meet.
+      plastic_cultery: plastic_cutlery
+      #
+      # cardboard_box: unlike Open Images' `Box`, this source names the
+      # material, so it does not drag in the wooden crates and plastic bins
+      # that 0002 blames for cardboard_box scoring 0.414 on 3,924 boxes --
+      # the most data and the worst score in the project. This data is
+      # cleaner than what the class already holds rather than more of the
+      # same. It is still an addition to the class 0002 says to fix before
+      # feeding, so watch which way the score moves after the retrain; if it
+      # does not improve, this mapping is the first thing to pull.
+      cardboard_box: cardboard_box
+      #
+      # chemical_plastic_bottle: cleaner and detergent bottles, opaque HDPE
+      # rather than clear PET. This widens a spread plastic_bottle already
+      # has -- drinking_waste maps `HDPEM`, opaque HDPE milk bottles, here
+      # too -- rather than opening a new one. The cost lands on advice, not
+      # detection: a cleaner bottle needs rinsing and some councils reject it
+      # outright, and the app cannot say so while one class covers both.
+      # Revisit when the app grows disposal copy.
+      chemical_plastic_bottle: plastic_bottle
+      #
+      # plastic_cup_lid -> plastic_cup: decided, with the cost measured.
+      #
+      # classes.yaml gave plastic_bottle_cap its own id so a cap would not be
+      # folded into its parent -- "folding them into their parent class would
+      # teach the model that a cap alone is a bottle". This line makes the
+      # opposite call one class across, so here is what it costs.
+      #
+      # Measured over the 1,992 new candidates: 67 lid boxes in 60 images,
+      # and they are mostly NOT sitting on a cup. Only 30% of lid boxes fall
+      # inside a cup or box annotation; 54% overlap one by less than a tenth
+      # (median coverage 0.09); and 23 of the 60 images hold a lid with no
+      # cup in frame at all. plastic_cup therefore ends up at 289 boxes of
+      # which 67, just under a quarter, are lids -- and roughly 26 of those
+      # do teach the model that a lid alone is a cup.
+      #
+      # Accepted, because the scale is not plastic_bag's. That class went
+      # wrong at 73% contamination and scores 0.101; this is 23%. The two
+      # alternatives cost more than they save: a nineteenth class slot right
+      # after the list was frozen at eighteen, or per-image logic in the
+      # fetcher for 26 boxes.
+      #
+      # plastic_cup goes 27 -> 289 boxes this round, its first real data. If
+      # it still does not learn after the retrain, the lids are the first
+      # thing to pull, not the last.
+      plastic_cup_lid: plastic_cup
+
+    # --- Discarded outright: 10 of the source's 25 classes -----------------
+    # Absent from `map`, so the fetcher drops these boxes. An image left with
+    # no boxes at all is dropped whole; an image still holding a kept class
+    # keeps the image and loses only these boxes. That second case is 30
+    # images and 61 boxes, small enough that the usual objection -- an
+    # unlabelled object teaches the detector it is background -- stays within
+    # tolerance. The 81 unreviewed `plastic_box` images go the same way.
+    #
+    #   scrap_paper              shredded and torn; not a recoverable form
+    #   scrap_plastic            fragments, no shape or material to learn
+    #   chemical_spray_can       aerosols; pressurised, not a kerbside item
+    #   chemical_plastic_gallon  jerricans; nothing like a drink bottle
+    #   paint_bucket             hazardous residue
+    #   battery                  hazardous, separate take-back stream
+    #   light_bulb               hazardous, separate take-back stream
+    #   stick                    not packaging at all
+    #   cardboard_bowl           moulded pulp; neither box nor cup
+    #   "2 HDPE"                 a resin code, not an object
 
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.
