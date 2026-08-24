@@ -11,9 +11,16 @@ wrong thing, a photo that looks nothing like how the app will be used.
     python ai/scripts/review.py --apply            # record what you tagged
 
 In the app, select samples and press Ctrl+T to tag them `reject`. --apply then
-writes their content hashes to ai/data/excluded.txt, which is committed to git
-and honoured by 06_merge_split.py. Hashes rather than filenames, so a rejection
-survives re-downloading a source and reaches everyone else's clone.
+writes their content hashes to ai/data/excluded_manual.txt, which is committed
+to git and honoured by 06_merge_split.py. Hashes rather than filenames, so a
+rejection survives re-downloading a source and reaches everyone else's clone.
+
+The two exclusion lists are separate on purpose. --near-duplicates OVERWRITES
+ai/data/excluded_duplicates.txt, because that list describes one clustering of
+one library and has to be recomputed whenever the library grows. --apply only
+ever appends to ai/data/excluded_manual.txt, because nothing can recompute a
+person's judgement. Keeping both in one file meant refreshing the first
+destroyed the second, which is exactly what happened on 2026-08-24.
 """
 
 from __future__ import annotations
@@ -24,12 +31,23 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from ecosort.integrity import EXCLUDED_PATH, append_excluded, read_excluded, sha256_of  # noqa: E402
+from ecosort.integrity import (  # noqa: E402
+    EXCLUDED_DUPLICATES_PATH,
+    EXCLUDED_MANUAL_PATH,
+    append_excluded_manual,
+    read_excluded_manual,
+    sha256_of,
+    write_excluded_duplicates,
+)
 from ecosort.merge import find_export_dirs  # noqa: E402
 from ecosort.paths import ensure_fiftyone_env, load_paths  # noqa: E402
 
 REVIEW_DATASET = "ecosort-review"
 REJECT_TAG = "reject"
+# Added by --near-duplicates. Named because they also have to be excluded
+# when working out which source a sample came from.
+KEEPER_TAG = "keeper"
+DUPLICATE_TAG = "near_duplicate"
 
 
 def build() -> int:
@@ -68,16 +86,18 @@ def build() -> int:
         total += n
         print(f"[07]   {source:<16} {n:5d} images")
 
-    # Carry existing rejections over so a second review session does not have
-    # to re-find what the first one already threw out.
-    already = read_excluded()
+    # Carry hand-made rejections over so a second review session does not have
+    # to re-find what the first one already threw out. Deliberately NOT the
+    # duplicate list: --near-duplicates recomputes that from scratch, and
+    # pre-tagging its previous answer would blur the two together again.
+    already = read_excluded_manual()
     if already:
         marked = 0
         for sample in dataset.iter_samples(progress=True, autosave=True):
             if sha256_of(Path(sample.filepath)) in already:
                 sample.tags = sorted(set(sample.tags) | {REJECT_TAG})
                 marked += 1
-        print(f"[07] pre-tagged {marked} images already in {EXCLUDED_PATH.name}")
+        print(f"[07] pre-tagged {marked} images already in {EXCLUDED_MANUAL_PATH.name}")
 
     print(f"[07] built {REVIEW_DATASET}: {len(dataset)} images from {len(exports)} sources")
     return 0
@@ -115,15 +135,29 @@ def near_duplicates(threshold: float) -> int:
 
     # Report which source pairs are involved -- that is the question being
     # asked: is one of these datasets a re-export of another?
-    pairs: dict[tuple[str, str], int] = {}
+    # A second run finds this run's `keeper`/`near_duplicate` tags already on the
+    # samples, and would read one of them as the source name.
+    non_source = {REJECT_TAG, KEEPER_TAG, DUPLICATE_TAG}
     id_to_source = {}
     for sample in dataset.select(list(index.neighbors_map) + dup_ids).iter_samples():
-        srcs = [t for t in sample.tags if t != REJECT_TAG]
+        srcs = [t for t in sample.tags if t not in non_source]
         id_to_source[sample.id] = srcs[0] if srcs else "?"
 
+    # Which sources the duplicate pairs span -- the question this function exists
+    # to ask. It went unanswered for as long as `pairs` was declared and never
+    # filled: the report below printed an empty list every run, which reads as
+    # "no cross-source duplicates" rather than "nobody counted".
+    pairs: dict[tuple[str, str], int] = {}
+    for keeper_id, neighbours in index.neighbors_map.items():
+        a = id_to_source.get(keeper_id, "?")
+        for dup_id, _ in neighbours:
+            b = id_to_source.get(dup_id, "?")
+            key = (a, b) if a <= b else (b, a)
+            pairs[key] = pairs.get(key, 0) + 1
+
     keeper_ids = list(index.neighbors_map.keys())
-    dataset.select(keeper_ids).tag_samples("keeper")
-    dataset.select(dup_ids).tag_samples("near_duplicate")
+    dataset.select(keeper_ids).tag_samples(KEEPER_TAG)
+    dataset.select(dup_ids).tag_samples(DUPLICATE_TAG)
 
     # Assign group IDs so pairs/clusters can be viewed together in the FiftyOne UI
     for group_idx, (keeper_id, neighbours) in enumerate(index.neighbors_map.items(), 1):
@@ -139,7 +173,29 @@ def near_duplicates(threshold: float) -> int:
             dup_sample["dup_distance"] = round(float(dist), 4)
             dup_sample.save()
 
+    # The derived list, rewritten rather than appended: see
+    # integrity.write_excluded_duplicates for why that is the safe direction.
+    # Every image, not just the rejected ones: the coverage stamp has to say
+    # what was looked at, because the exclusions cannot. An image missing from
+    # them was either kept on purpose or never examined, and 05_carve_heldout.py
+    # has to be able to tell those apart before it trusts this list.
+    print(f"[07] hashing {len(dataset)} images to stamp coverage ...", flush=True)
+    hash_of = {
+        sample.id: sha256_of(Path(sample.filepath))
+        for sample in dataset.iter_samples(progress=True)
+    }
+    written = write_excluded_duplicates(
+        [hash_of[i] for i in dup_ids if i in hash_of],
+        covered=hash_of.values(),
+        note=(
+            f"{len(dup_ids)} near-duplicates in {len(keeper_ids)} clusters, "
+            f"from {len(dataset)} images at threshold {threshold}.\n"
+            f"One keeper survives per cluster, so this list cannot empty a "
+            f"cluster out."
+        ),
+    )
     print(f"[07] tagged {len(keeper_ids)} keepers and {len(dup_ids)} near-duplicates across {len(keeper_ids)} groups")
+    print(f"[07] wrote {written} hashes to {EXCLUDED_DUPLICATES_PATH}")
     print("[07] source pairs involved:")
     for (a, b), n in sorted(pairs.items(), key=lambda kv: -kv[1]):
         marker = "  <- across sources" if a != b else ""
@@ -190,10 +246,10 @@ def apply() -> int:
     note = "rejected in review: " + ", ".join(
         f"{src} {n}" for src, n in sorted(by_source.items())
     )
-    added = append_excluded(hashes, note=note)
-    print(f"[07] {len(hashes)} tagged, {added} newly added to {EXCLUDED_PATH}")
+    added = append_excluded_manual(hashes, note=note)
+    print(f"[07] {len(hashes)} tagged, {added} newly added to {EXCLUDED_MANUAL_PATH}")
     print(f"[07] {note}")
-    print("[07] commit ai/data/excluded.txt, then re-run 06_merge_split.py")
+    print(f"[07] commit {EXCLUDED_MANUAL_PATH.name}, then re-run 06_merge_split.py")
     return 0
 
 
@@ -203,11 +259,15 @@ def main() -> int:
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--build", action="store_true", help="rebuild the review dataset")
     g.add_argument("--launch", action="store_true", help="open the FiftyOne app")
-    g.add_argument("--apply", action="store_true", help="write tagged rejects to excluded.txt")
+    g.add_argument(
+        "--apply",
+        action="store_true",
+        help="append tagged rejects to excluded_manual.txt",
+    )
     g.add_argument(
         "--near-duplicates",
         action="store_true",
-        help="tag images that are near-copies of each other, across sources too",
+        help="cluster the library and rewrite excluded_duplicates.txt",
     )
     ap.add_argument("--port", type=int, default=5151)
     ap.add_argument(

@@ -1,0 +1,10 @@
+# EcoSort manual exclusions -- one image content SHA256 per line.
+#
+# A JUDGEMENT, NOT DERIVED. A person looked at the image and said no -- a
+# mislabelled object, a box around the wrong thing, a photo nothing like
+# how the app will be used. Nothing can recompute these, so this file is
+# append-only and no tool may overwrite it.
+#
+# Written by `review.py --apply`. Near-duplicate results belong in
+# excluded_duplicates.txt, which is regenerated and would take these with
+# it.

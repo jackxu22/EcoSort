@@ -76,7 +76,8 @@ def main() -> int:
     print(
         f"[03] collected {stats['collected']}, dropped "
         f"{stats['duplicates_dropped']} duplicate(s), "
-        f"{stats['manually_excluded']} manually excluded, "
+        f"{stats['excluded_duplicates']} near-duplicate, "
+        f"{stats['excluded_manual']} manually excluded, "
         f"{stats['held_out_removed']} held out, "
         f"train={stats['train']} val={stats['val']}"
     )

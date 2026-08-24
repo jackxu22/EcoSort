@@ -14,10 +14,14 @@ import pytest
 
 from ecosort.classes import class_to_id, load_classes, write_labels_txt
 from ecosort.integrity import (
-    append_excluded,
+    append_excluded_manual,
     assert_test_set_current,
     assert_no_leakage,
-    read_excluded,
+    library_fingerprint,
+    read_coverage,
+    read_excluded_manual,
+    read_hashes,
+    write_excluded_duplicates,
     read_manifest,
     sha256_of,
     write_manifest,
@@ -359,35 +363,136 @@ def test_paths_rejects_unfilled_template(tmp_path):
 
 
 # --------------------------------------------------------------------------
-# Manual exclusion list
+# The two exclusion lists
+#
+# They exist separately because they have opposite lifecycles, and the tests
+# that matter are the two that pin those opposites: the manual list must never
+# lose a rejection, and the duplicate list must never keep a stale one.
 
 
 def test_excluded_missing_file_is_empty(tmp_path):
     """No rejections yet is a normal state, unlike an empty test manifest."""
-    assert read_excluded(tmp_path / "excluded.txt") == set()
+    assert read_excluded_manual(tmp_path / "excluded_manual.txt") == set()
 
 
-def test_append_excluded_is_additive(tmp_path):
+def test_manual_list_is_additive(tmp_path):
     """A later review session must not erase an earlier one's rejections."""
-    f = tmp_path / "excluded.txt"
+    f = tmp_path / "excluded_manual.txt"
     a = "a" * 64
     b = "b" * 64
-    assert append_excluded([a], f, note="first pass") == 1
-    assert append_excluded([b], f, note="second pass") == 1
-    assert read_excluded(f) == {a, b}
+    assert append_excluded_manual([a], f, note="first pass") == 1
+    assert append_excluded_manual([b], f, note="second pass") == 1
+    assert read_excluded_manual(f) == {a, b}
 
 
-def test_append_excluded_ignores_repeats(tmp_path):
-    f = tmp_path / "excluded.txt"
+def test_manual_list_ignores_repeats(tmp_path):
+    f = tmp_path / "excluded_manual.txt"
     a = "a" * 64
-    append_excluded([a], f)
-    assert append_excluded([a.upper()], f) == 0
-    assert read_excluded(f) == {a}
+    append_excluded_manual([a], f)
+    assert append_excluded_manual([a.upper()], f) == 0
+    assert read_excluded_manual(f) == {a}
+
+
+def test_duplicate_list_is_replaced_not_appended(tmp_path):
+    """The point of the split. A duplicate list describes one clustering of one
+    library; when the library grows, the previous answer is not a partial answer
+    to add to. Appending would accumulate the verdicts of every library the
+    project ever had."""
+    f = tmp_path / "excluded_duplicates.txt"
+    old = "a" * 64
+    new = "b" * 64
+
+    assert write_excluded_duplicates([old], f, note="first clustering") == 1
+    assert write_excluded_duplicates([new], f, note="second clustering") == 1
+
+    assert read_hashes(f) == {new}
+
+
+def test_duplicate_list_is_safe_to_delete(tmp_path):
+    """It is derived, so losing it must cost nothing but a re-run."""
+    f = tmp_path / "excluded_duplicates.txt"
+    write_excluded_duplicates(["a" * 64], f)
+    f.unlink()
+    assert read_hashes(f) == set()
+
+
+def test_regenerating_duplicates_cannot_touch_manual_judgements(tmp_path):
+    """The regression this split exists for. On 2026-08-24 refreshing the
+    derived half meant wiping 432 hand-made rejections, because both lived in
+    one file."""
+    duplicates = tmp_path / "excluded_duplicates.txt"
+    manual = tmp_path / "excluded_manual.txt"
+    judgement = "c" * 64
+
+    append_excluded_manual([judgement], manual, note="a person looked at it")
+    write_excluded_duplicates(["a" * 64], duplicates)
+    write_excluded_duplicates(["b" * 64], duplicates)  # library grew, re-run
+
+    assert read_excluded_manual(manual) == {judgement}
+    assert read_hashes(duplicates) == {"b" * 64}
+
+
+# --------------------------------------------------------------------------
+# Coverage: has the near-duplicate pass seen this library?
+#
+# The exclusion list cannot answer that. An image absent from it was either kept
+# on purpose or never examined, and those are indistinguishable -- Open Images
+# read as an unusually clean source at 7 exclusions in 9091 when it was simply
+# an unchecked one. Hence a separate record of what was looked at.
+
+
+def test_fingerprint_ignores_order():
+    a, b = "a" * 64, "b" * 64
+    assert library_fingerprint([a, b]) == library_fingerprint([b, a])
+
+
+def test_fingerprint_ignores_case_and_repeats():
+    a = "a" * 64
+    assert library_fingerprint([a]) == library_fingerprint([a.upper(), a])
+
+
+def test_fingerprint_changes_when_the_library_does():
+    """The whole point: one more image has to make this a different answer."""
+    before = library_fingerprint(["a" * 64, "b" * 64])
+    after = library_fingerprint(["a" * 64, "b" * 64, "c" * 64])
+    assert before != after
+
+
+def test_coverage_round_trips(tmp_path):
+    f = tmp_path / "excluded_duplicates.txt"
+    library = ["a" * 64, "b" * 64, "c" * 64]
+
+    write_excluded_duplicates(["a" * 64], f, covered=library)
+
+    assert read_coverage(f) == (3, library_fingerprint(library))
+
+
+def test_unstamped_list_reports_no_coverage(tmp_path):
+    """An older file, or one written without the stamp, must read as unknown
+    rather than as covered -- carving on it is the failure this prevents."""
+    f = tmp_path / "excluded_duplicates.txt"
+    write_excluded_duplicates(["a" * 64], f)
+
+    assert read_coverage(f) is None
+
+
+def test_missing_list_reports_no_coverage(tmp_path):
+    assert read_coverage(tmp_path / "nope.txt") is None
+
+
+def test_coverage_survives_a_note(tmp_path):
+    """Notes are written as comments too, so the stamp has to stay findable."""
+    f = tmp_path / "excluded_duplicates.txt"
+    write_excluded_duplicates(
+        ["a" * 64], f, covered=["a" * 64, "b" * 64], note="two lines\nof note"
+    )
+
+    assert read_coverage(f) == (2, library_fingerprint(["a" * 64, "b" * 64]))
 
 
 def test_merge_skips_excluded_images(tmp_path, monkeypatch):
-    """The whole point: a hash in excluded.txt keeps that image out of the
-    dataset, however it was named or which source it came from."""
+    """The whole point: an excluded hash keeps that image out of the dataset,
+    however it was named or which source it came from."""
     import ecosort.merge as merge
     from ecosort.integrity import sha256_of
 
@@ -401,7 +506,8 @@ def test_merge_skips_excluded_images(tmp_path, monkeypatch):
         )
 
     doomed = sha256_of(raw / "images" / "val" / "2.jpg")
-    monkeypatch.setattr(merge, "read_excluded", lambda: {doomed})
+    monkeypatch.setattr(merge, "read_excluded_duplicates", lambda: {doomed})
+    monkeypatch.setattr(merge, "read_excluded_manual", set)
 
     pairs = merge.collect_pairs(raw)
     unique, _ = merge.dedupe(pairs)

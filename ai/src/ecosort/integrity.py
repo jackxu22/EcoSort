@@ -21,10 +21,22 @@ MANIFEST_PATH = Path(__file__).resolve().parents[2] / "data" / "test_manifest.tx
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
-# Images rejected by hand during review. Same idea as the manifest: content
-# hashes, in git, so one person's judgement survives a re-download and reaches
-# everyone else's clone.
-EXCLUDED_PATH = Path(__file__).resolve().parents[2] / "data" / "excluded.txt"
+# Two exclusion lists, deliberately separate. Both are content hashes in git,
+# so a judgement survives a re-download and reaches everyone else's clone.
+#
+# They are split because they have opposite lifecycles, and holding them in one
+# file made a routine operation destructive. excluded_duplicates.txt is DERIVED:
+# a near-duplicate pass regenerates it wholesale, and re-running that pass over
+# a grown library should happen every time new data lands. excluded_manual.txt
+# is a JUDGEMENT: a person looked at an image and said no, and nothing can
+# recompute that.
+#
+# While they shared a file, refreshing the derived half meant destroying the
+# other. On 2026-08-24 that cost 432 hand-made rejections, because the only way
+# to get a clean duplicate pass over the whole library was to wipe everything.
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+EXCLUDED_DUPLICATES_PATH = DATA_DIR / "excluded_duplicates.txt"
+EXCLUDED_MANUAL_PATH = DATA_DIR / "excluded_manual.txt"
 
 # Stamped into the manifest when it is written, and checked before the held-out
 # set is used. The held-out images are moved out of the source exports before
@@ -32,6 +44,14 @@ EXCLUDED_PATH = Path(__file__).resolve().parents[2] / "data" / "excluded.txt"
 # changes -- and stale ids are not out of range, so validate_labels() cannot see
 # the problem either.
 CLASSES_VERSION_KEY = "classes_version:"
+
+# Stamped into excluded_duplicates.txt: how many images the pass that wrote
+# it looked at, and a fingerprint of exactly which. Needed because the
+# exclusion list alone cannot answer "has this image been checked?" -- an
+# image absent from it was either kept deliberately or never examined, and
+# those look identical. Open Images sat at 7 exclusions out of 9091 and read
+# as an unusually clean source; it was an unchecked one.
+COVERAGE_KEY = "covered:"
 
 _CHUNK = 1 << 20  # 1 MiB
 
@@ -150,25 +170,97 @@ def _parse_hashes(path: Path) -> set[str]:
     return hashes
 
 
-def read_excluded(path: Path = EXCLUDED_PATH) -> set[str]:
-    """Hashes of images rejected during manual review.
+_DUPLICATES_HEADER = [
+    "# EcoSort near-duplicate exclusions -- one image content SHA256 per line.",
+    "#",
+    "# DERIVED, NOT A JUDGEMENT. Written wholesale by",
+    "# `review.py --near-duplicates`, and safe to delete: re-running that pass",
+    "# rebuilds it exactly. Re-run it whenever new data lands, because nothing",
+    "# else covers the training set -- merge.dedupe() is exact-SHA256 only and",
+    "# cannot see a re-encode, and 05_carve_heldout.py clusters only to decide",
+    "# the held-out split.",
+    "#",
+    "# Hand-made rejections live in excluded_manual.txt and must never be put",
+    "# here: this file gets overwritten.",
+]
 
-    Unlike the test manifest, an absent or empty file is fine and simply means
-    nothing has been rejected yet -- refusing to run would be wrong here.
+_MANUAL_HEADER = [
+    "# EcoSort manual exclusions -- one image content SHA256 per line.",
+    "#",
+    "# A JUDGEMENT, NOT DERIVED. A person looked at the image and said no -- a",
+    "# mislabelled object, a box around the wrong thing, a photo nothing like",
+    "# how the app will be used. Nothing can recompute these, so this file is",
+    "# append-only and no tool may overwrite it.",
+    "#",
+    "# Written by `review.py --apply`. Near-duplicate results belong in",
+    "# excluded_duplicates.txt, which is regenerated and would take these with",
+    "# it.",
+]
+
+
+def library_fingerprint(hashes: Iterable[str]) -> str:
+    """A stable id for one set of image hashes, order-independent."""
+    digest = hashlib.sha256()
+    for value in sorted({h.lower() for h in hashes}):
+        digest.update(value.encode("ascii"))
+    return digest.hexdigest()
+
+
+def read_coverage(path: Path = EXCLUDED_DUPLICATES_PATH) -> tuple[int, str] | None:
+    """(image count, fingerprint) of the library the duplicate pass covered.
+
+    None when the file predates the stamp or does not exist, which callers must
+    treat as "coverage unknown" rather than "coverage complete".
+    """
+    if not path.exists():
+        return None
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line.startswith("#"):
+            continue
+        body = line.lstrip("#").strip()
+        if not body.startswith(COVERAGE_KEY):
+            continue
+        parts = body[len(COVERAGE_KEY):].split()
+        if len(parts) == 2 and parts[0].isdigit():
+            return int(parts[0]), parts[1].lower()
+    return None
+
+
+def read_hashes(path: Path) -> set[str]:
+    """Hashes from one list file. An absent or empty file is simply empty.
+
+    Nothing here is a guard that must fire, unlike the test manifest, so a
+    missing file means "nothing excluded yet" rather than an error.
     """
     return _parse_hashes(path) if path.exists() else set()
 
 
-def append_excluded(
-    hashes: Iterable[str], path: Path = EXCLUDED_PATH, note: str = ""
+def read_excluded_duplicates(path: Path = EXCLUDED_DUPLICATES_PATH) -> set[str]:
+    """The derived half: images a near-duplicate pass judged redundant."""
+    return read_hashes(path)
+
+
+def read_excluded_manual(path: Path = EXCLUDED_MANUAL_PATH) -> set[str]:
+    """The human half: images a person rejected on their own merits."""
+    return read_hashes(path)
+
+
+def read_excluded() -> set[str]:
+    """Every excluded hash, both lists. What the merge actually filters on."""
+    return read_excluded_duplicates() | read_excluded_manual()
+
+
+def append_excluded_manual(
+    hashes: Iterable[str], path: Path = EXCLUDED_MANUAL_PATH, note: str = ""
 ) -> int:
-    """Add hashes to the exclusion list. Returns how many were new.
+    """Add hand-made rejections. Returns how many were new.
 
     Appends rather than rewrites: each review session builds on the last, and a
     rejection must not quietly disappear because someone later reviewed a
-    different subset.
+    different subset. Nothing regenerates this file, so nothing may overwrite it.
     """
-    existing = read_excluded(path)
+    existing = read_hashes(path)
     new = sorted({h.lower() for h in hashes} - existing)
     if not new:
         return 0
@@ -176,13 +268,7 @@ def append_excluded(
     path.parent.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     if not path.exists():
-        lines += [
-            "# EcoSort manual exclusions -- one image content SHA256 per line.",
-            "# Images rejected during review in the FiftyOne App. merge.build()",
-            "# skips them, so the judgement survives a re-download and reaches",
-            "# every clone. Written by review.py --apply; append-only.",
-            "",
-        ]
+        lines += _MANUAL_HEADER + [""]
     if note:
         lines += [f"# {line}" for line in note.splitlines()]
     lines += new
@@ -190,6 +276,40 @@ def append_excluded(
     with open(path, "a", encoding="utf-8", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
     return len(new)
+
+
+def write_excluded_duplicates(
+    hashes: Iterable[str],
+    path: Path = EXCLUDED_DUPLICATES_PATH,
+    note: str = "",
+    covered: Iterable[str] | None = None,
+) -> int:
+    """Replace the duplicate list outright. Returns how many hashes it holds.
+
+    Overwrites on purpose, which is the reason this is a separate file at all.
+    The list describes one clustering of one library; when the library grows the
+    old answer is not a partial answer to add to, it is the answer to a
+    different question. Appending would accumulate the verdicts of every library
+    the project ever had.
+
+    Safe to delete: re-running the near-duplicate pass rebuilds it exactly.
+
+    [covered] is every hash the pass examined, not just the ones it rejected.
+    It is stamped into the header so a later step can ask whether the pass
+    covered the library it is looking at, which the exclusions alone cannot
+    say.
+    """
+    ordered = sorted({h.lower() for h in hashes})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = list(_DUPLICATES_HEADER)
+    if covered is not None:
+        seen = {h.lower() for h in covered}
+        lines.append(f"# {COVERAGE_KEY} {len(seen)} {library_fingerprint(seen)}")
+    if note:
+        lines += [f"# {line}" for line in note.splitlines()]
+    lines += [""] + ordered
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return len(ordered)
 
 
 def manifest_classes_version(manifest: Path = MANIFEST_PATH) -> str | None:

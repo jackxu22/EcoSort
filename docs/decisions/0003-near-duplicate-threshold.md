@@ -3,7 +3,7 @@
 - **Status**: accepted, and closed — the risk this ADR flagged was tested and did
   not materialise
 - **Date**: 2026-08-21
-- **Affects**: `ai/data/excluded.txt`, every training run after it
+- **Affects**: `ai/data/excluded_duplicates.txt`, every training run after it
 
 ## Context
 
@@ -21,9 +21,21 @@ distance. FiftyOne's documented useful range is 0.1–0.25. Two runs over the sa
 
 ## Decision
 
-**Use 0.20.** That pass contributed 3330 hashes to `ai/data/excluded.txt`, which
-is append-only and also collects hand-rejected images from `review.py
---apply` — so the file is larger than this number and will keep growing.
+**Use 0.20.** That pass contributed 3330 hashes to the exclusion list.
+
+> **2026-08-24.** This originally said the list was append-only and also
+> collected hand-rejected images, "so the file is larger than this number and
+> will keep growing". Both halves of that turned out to be the problem. Mixing
+> the two meant the derived half could not be refreshed without destroying the
+> hand-made half, and growing-only meant it described no particular library:
+> when Open Images grew from 2735 to 9091 images, 6356 of them had never been
+> clustered at all and the file could not say so.
+>
+> The list is now two files. `excluded_duplicates.txt` is derived and rewritten
+> wholesale by each pass; `excluded_manual.txt` is append-only and holds only
+> judgements. A pass over the full 16872-image library at the same 0.20 finds
+> 5362 near-duplicates in 1631 clusters, so the threshold itself stands — it was
+> the bookkeeping around it that did not.
 
 The images 0.20 adds over 0.05 are not accidental copies, but they are still not
 worth training on. 2701 of the 3330 come from Drinking Waste, which is

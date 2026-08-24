@@ -19,11 +19,16 @@ measuring it afterwards showed what that cost:
 - **Three more had 8 to 17**, enough for paper_cup to move 0.036 -> 0.220
   between two runs that differed only in batch size.
 
-So this carves by cluster rather than by image. Every near-duplicate cluster
-lands wholly on one side of the boundary, and a cluster chosen for the held-out
-set contributes exactly one representative image -- the rest are dropped rather
-than counted, because ten frames of one object measure one thing while
-inflating the denominator by ten.
+Near-duplicates are not this script's job, and clustering here never worked as
+well as it read. It grouped the pool, copied one representative per chosen
+cluster into the test set, and stamped only that one into the manifest -- so the
+siblings were neither held out nor excluded, and they trained. The set carved on
+2026-08-23 came out 14.3% contaminated with the clustering running every time.
+
+Redundancy is removed upstream instead, by `review.py --near-duplicates`, which
+leaves exactly one image per cluster in the library. This script refuses to run
+unless that pass covered the library it is looking at, and then does the part it
+is good at: a class- and source-balanced sample of what survives.
 """
 
 from __future__ import annotations
@@ -39,20 +44,100 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from ecosort.classes import load_classes  # noqa: E402
-from ecosort.integrity import write_manifest  # noqa: E402
+from ecosort.integrity import (  # noqa: E402
+    IMAGE_SUFFIXES,
+    library_fingerprint,
+    read_coverage,
+    read_excluded,
+    sha256_of,
+    write_manifest,
+)
 from ecosort.measurement import is_measurable  # noqa: E402
 from ecosort.merge import collect_pairs, find_export_dirs  # noqa: E402
-from ecosort.paths import ensure_fiftyone_env, load_paths  # noqa: E402
+from ecosort.paths import load_paths  # noqa: E402
 
-THRESHOLD = 0.20  # the same figure docs/decisions/0003 settled on
 TARGET_FRAC = 0.15
 TARGET_MAX = 250
 
 
+_hashes: dict[Path, str] = {}
+
+
+def _hash(path: Path) -> str:
+    """sha256_of, memoised. The coverage check and the pool build both want the
+    hash of every image, and hashing 17k files twice is a minute wasted."""
+    value = _hashes.get(path)
+    if value is None:
+        value = _hashes[path] = sha256_of(path)
+    return value
+
+
+def library_images(raw_root: Path) -> list[Path]:
+    """Every image in the exports -- the same set review.py builds from."""
+    return [
+        p
+        for export in find_export_dirs(raw_root)
+        for p in export.rglob("*")
+        if p.suffix.lower() in IMAGE_SUFFIXES
+    ]
+
+
+def assert_duplicates_cover(raw_root: Path) -> bool:
+    """Refuse to carve unless the near-duplicate pass saw this exact library.
+
+    Carving on an unchecked library is not a loud failure. The split comes out
+    looking normal, and only a later clustering shows that a held-out image had
+    a twin in the training set. That is how 6356 Open Images arrived and went
+    straight into training, and how 14.3% of the 2026-08-23 set ended up with a
+    near-duplicate on the other side of the boundary.
+    """
+    images = library_images(raw_root)
+    fingerprint = library_fingerprint(_hash(p) for p in images)
+    coverage = read_coverage()
+
+    if coverage is None:
+        print(
+            "[09] REFUSING TO CARVE: ai/data/excluded_duplicates.txt has no "
+            "coverage stamp,\n[09] so nothing says which library the "
+            "near-duplicate pass looked at.",
+            file=sys.stderr,
+        )
+    elif coverage != (len(images), fingerprint):
+        covered_count, _ = coverage
+        print(
+            f"[09] REFUSING TO CARVE: the near-duplicate pass covered "
+            f"{covered_count} images,\n[09] but the library now holds "
+            f"{len(images)}. Some of them have never been clustered, so a\n"
+            f"[09] held-out image carved now can share a cluster with a "
+            f"training image and\n[09] nothing downstream would notice.",
+            file=sys.stderr,
+        )
+    else:
+        print(f"[09] near-duplicate coverage: {len(images)} images, fingerprint matches")
+        return True
+
+    print("[09]", file=sys.stderr)
+    print("[09] Run:  python ai/scripts/review.py --near-duplicates", file=sys.stderr)
+    return False
+
+
 def build_pool(raw_root: Path):
-    """Every exported image, with its source and per-class box counts."""
+    """Every usable exported image, with its source and per-class box counts.
+
+    Excluded images are left out. They were not before, and the consequence was
+    quiet: an image rejected in review is kept out of training by the merge, but
+    nothing kept it out of the held-out set, so it went on scoring the model.
+    52 of the 1062 images in the set carved on 2026-08-23 were in the exclusion
+    list -- mostly Drinking Waste burst frames, judged unusable for training and
+    used for evaluation anyway.
+
+    Both lists are honoured. Near-duplicate or hand-rejected, the meaning is the
+    same: this image is not to be used, and a measurement is a use.
+    """
     names = load_classes()
+    excluded = read_excluded()
     pool = []
+    skipped = 0
     for export in find_export_dirs(raw_root):
         source = export.relative_to(raw_root).parts[0]
         for pair in collect_pairs(export):
@@ -63,57 +148,13 @@ def build_pool(raw_root: Path):
                     if line:
                         cid = int(line.split()[0])
                         counts[cid] = counts.get(cid, 0) + 1
-            if counts:
-                pool.append({"pair": pair, "source": source, "counts": counts})
-    return pool, names
-
-
-def cluster(pool, threshold: float):
-    """Group images into near-duplicate clusters. Singletons are their own."""
-    ensure_fiftyone_env()
-    import fiftyone as fo
-    import fiftyone.brain as fob
-
-    name = "ecosort-carve-tmp"
-    if name in fo.list_datasets():
-        fo.delete_dataset(name)
-    ds = fo.Dataset(name)
-    ds.add_samples([fo.Sample(filepath=str(e["pair"].image)) for e in pool])
-
-    print(f"[09] embedding {len(ds)} images at threshold {threshold} ...", flush=True)
-    index = fob.compute_near_duplicates(ds, threshold=threshold)
-
-    by_path = {str(e["pair"].image): i for i, e in enumerate(pool)}
-    id_to_idx = {s.id: by_path[s.filepath] for s in ds.select_fields("filepath")}
-
-    parent = list(range(len(pool)))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a, b):
-        ra, rb = find(a), find(b)
-        if ra != rb:
-            parent[rb] = ra
-
-    for keeper, neighbours in index.neighbors_map.items():
-        ki = id_to_idx.get(keeper)
-        if ki is None:
-            continue
-        for dup_id, _dist in neighbours:
-            di = id_to_idx.get(dup_id)
-            if di is not None:
-                union(ki, di)
-
-    fo.delete_dataset(name)
-
-    groups: dict[int, list[int]] = collections.defaultdict(list)
-    for i in range(len(pool)):
-        groups[find(i)].append(i)
-    return list(groups.values())
+            if not counts:
+                continue
+            if excluded and _hash(pair.image) in excluded:
+                skipped += 1
+                continue
+            pool.append({"pair": pair, "source": source, "counts": counts})
+    return pool, names, skipped
 
 
 def carve(pool, clusters, names, seed=0):
@@ -188,7 +229,6 @@ def carve(pool, clusters, names, seed=0):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true", help="report without writing")
-    ap.add_argument("--threshold", type=float, default=THRESHOLD)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--json", type=Path, help="dump the plan for inspection")
     args = ap.parse_args()
@@ -218,12 +258,19 @@ def main() -> int:
         return 1
 
     raw_root = paths.path("data_root") / "raw"
-    pool, names = build_pool(raw_root)
-    print(f"[09] pool: {len(pool)} labelled images from {raw_root}")
 
-    clusters = cluster(pool, args.threshold)
-    multi = sum(1 for c in clusters if len(c) > 1)
-    print(f"[09] {len(clusters)} clusters, {multi} of them with more than one image")
+    if not assert_duplicates_cover(raw_root):
+        return 1
+
+    pool, names, skipped = build_pool(raw_root)
+    print(f"[09] pool: {len(pool)} labelled images from {raw_root}")
+    if skipped:
+        print(f"[09] {skipped} excluded image(s) left out of the pool entirely")
+
+    # One image per near-duplicate cluster survives upstream, so every cluster
+    # here is a singleton. carve() still takes clusters because that is the unit
+    # it selects in, and because a future pass could legitimately leave more.
+    clusters = [[i] for i in range(len(pool))]
 
     chosen, reps, have, target, totals = carve(pool, clusters, names, seed=args.seed)
 
@@ -280,7 +327,10 @@ def main() -> int:
 
     count = write_manifest(
         sorted((test_dir / "images").glob("*")),
-        note=f"carved by 05_carve_heldout.py, threshold={args.threshold}, seed={args.seed}",
+        note=(
+            f"carved by 05_carve_heldout.py, seed={args.seed}, from a library of "
+            f"{len(library_images(raw_root))} images covered by excluded_duplicates.txt"
+        ),
     )
     print(f"[09] wrote {count} images and re-stamped the manifest")
     print("[09] re-run `make data` so the merge sees the new split.")

@@ -25,7 +25,8 @@ from ecosort.integrity import (
     assert_no_leakage,
     read_manifest,
     assert_test_set_current,
-    read_excluded,
+    read_excluded_duplicates,
+    read_excluded_manual,
     sha256_of,
 )
 
@@ -322,23 +323,34 @@ def build(
 
     unique, dropped = dedupe(pairs)
 
-    # Manual review comes after the automated filters, not instead of them:
-    # label_map.yaml catches whole categories, this catches the individual
-    # images a human looked at and rejected.
-    excluded = read_excluded()
-    before = len(unique)
+    # Exclusions come after the automated filters, not instead of them:
+    # label_map.yaml catches whole categories, these catch individual images.
+    #
+    # The two lists are counted separately because they answer different
+    # questions. A jump in the duplicate count means a source arrived with more
+    # redundancy than expected; a jump in the manual count means someone spent
+    # an afternoon in the review app. Reported as one number, neither is
+    # legible -- and for a long time this printed only "manually excluded",
+    # while what it counted was overwhelmingly near-duplicates.
+    duplicate_hashes = read_excluded_duplicates()
+    manual_hashes = read_excluded_manual()
+    present = {h for h, _ in unique}
+    excluded_duplicates = len(present & duplicate_hashes)
+    excluded_manual = len(present & manual_hashes - duplicate_hashes)
+
+    excluded = duplicate_hashes | manual_hashes
     if excluded:
         unique = [(h, p) for h, p in unique if h not in excluded]
-    manually_excluded = before - len(unique)
     if not unique:
         raise RuntimeError(
-            "every image was excluded by ai/data/excluded.txt -- that is almost "
-            "certainly a mistake in the exclusion list rather than the data"
+            "every image was excluded by ai/data/excluded_duplicates.txt and "
+            "ai/data/excluded_manual.txt -- that is almost certainly a mistake "
+            "in the exclusion lists rather than the data"
         )
 
     # Held-out removal is its own step, by the manifest, and it reports what it
     # did. It used to happen by accident: whoever carved the set added its
-    # hashes to excluded.txt as well, so the images were gone before
+    # hashes to the exclusion list as well, so the images were gone before
     # assert_no_leakage() ran and the check could never fire -- 1190 of 1194
     # held-out hashes sat in that file. A guard that cannot fail is not a guard,
     # and this one was silently in that state through every run so far.
@@ -370,7 +382,8 @@ def build(
     return {
         "collected": len(pairs),
         "duplicates_dropped": dropped,
-        "manually_excluded": manually_excluded,
+        "excluded_duplicates": excluded_duplicates,
+        "excluded_manual": excluded_manual,
         "held_out_removed": held_out_removed,
         "train": len(splits["train"]),
         "val": len(splits["val"]),
