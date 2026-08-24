@@ -83,9 +83,9 @@ Full setup instructions: [ai/ENVIRONMENT.md](ai/ENVIRONMENT.md).
 cp ai/configs/paths.example.yaml ai/configs/paths.yaml   # edit to your paths
 make setup-train
 make verify-gpu       # must print True and NVIDIA GeForce RTX 5060
-make data             # 01 -> 02 -> 03 -> 04, then the merge in 06
-make train            # 07
-make eval WEIGHTS=~/ecosort-runs/<run>/weights/best.pt    # 08, held-out score
+make data             # 01 -> 05, then the merge in 07
+make train            # 08
+make eval WEIGHTS=~/ecosort-runs/<run>/weights/best.pt    # 09, held-out score
 make check            # pytest + contract checks
 ```
 

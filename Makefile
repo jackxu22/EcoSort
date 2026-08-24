@@ -27,12 +27,12 @@ help:
 	@echo "  make setup-train    create $(VENV_TRAIN) (cu128 torch + ultralytics + fiftyone)"
 	@echo "  make setup-export   create $(VENV_EXPORT) (separate; deps conflict with training)"
 	@echo "  make verify-gpu     must print True and NVIDIA GeForce RTX 5060"
-	@echo "  make data           01 -> 02 -> 03 -> 04 -> 06, rebuild the dataset end to end"
+	@echo "  make data           01 -> 05, then the merge in 07; rebuild the dataset"
 	@echo "  make data-coco      fetch_coco.py alone; COCO is disabled in label_map.yaml"
-	@echo "  make carve          05, re-carve the held-out set (rarely -- see the target)"
-	@echo "  make train          07, train YOLO26-n"
-	@echo "  make eval           08, score WEIGHTS= against the held-out set"
-	@echo "  make export         09 -> 10, export the LiteRT triple (needs WEIGHTS= and VERSION=)"
+	@echo "  make carve          06, re-carve the held-out set (rarely -- see the target)"
+	@echo "  make train          08, train YOLO26-n"
+	@echo "  make eval           09, score WEIGHTS= against the held-out set"
+	@echo "  make export         10 -> 11, export the LiteRT triple (needs WEIGHTS= and VERSION=)"
 	@echo "  make check          pytest + class consistency + models/ contract"
 
 # ---------------------------------------------------------------- environment
@@ -71,7 +71,7 @@ verify-gpu:
 # ---------------------------------------------------------------- data
 
 # Every enabled source in label_map.yaml, in order, then the merge. The
-# numbers on the scripts are the order they run in; 05 (carve) is separate
+# numbers on the scripts are the order they run in; 06 (carve) is separate
 # because it must not run on every rebuild. If a source
 # is not in this list it is not in the dataset, however faithfully its fetch
 # script is committed -- that is how TACO came to be left out once already.
@@ -81,11 +81,20 @@ verify-gpu:
 #     kaggle auth login
 #     kaggle datasets download arkadiyhacks/drinking-waste-classification \
 #         --unzip -p <data_root>/zoo/drinking_waste
+#
+# 05 needs the Roboflow export unzipped into <data_root>/zoo/roboflow/. At
+# 16.5 GB unpacked it is downloaded by hand rather than by the script:
+#
+#     https://universe.roboflow.com/goeys-workspace/ai-smart-recycling-assitant
+#
+# Run it with --dry-run first. It reports the whole funnel in under a minute
+# and writes nothing, which is the cheapest way to catch a mapping mistake.
 data:
 	$(PY_TRAIN) ai/scripts/01_fetch_openimages.py
 	$(PY_TRAIN) ai/scripts/02_fetch_taco.py
 	$(PY_TRAIN) ai/scripts/03_fetch_hf_garbage.py
 	$(PY_TRAIN) ai/scripts/04_fetch_drinking_waste.py
+	$(PY_TRAIN) ai/scripts/05_fetch_roboflow.py
 	$(PY_TRAIN) ai/scripts/07_merge_split.py
 
 # COCO is `enabled: false` in label_map.yaml -- its `bottle` and `cup` classes
