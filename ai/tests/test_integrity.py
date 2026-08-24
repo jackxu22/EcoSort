@@ -17,8 +17,12 @@ from ecosort.integrity import (
     append_excluded_manual,
     assert_test_set_current,
     assert_no_leakage,
+    compare_raw_fingerprint,
+    format_raw_fingerprint,
     library_fingerprint,
     read_coverage,
+    read_raw_fingerprint,
+    source_fingerprints,
     read_excluded_manual,
     read_hashes,
     write_excluded_duplicates,
@@ -488,6 +492,96 @@ def test_coverage_survives_a_note(tmp_path):
     )
 
     assert read_coverage(f) == (2, library_fingerprint(["a" * 64, "b" * 64]))
+
+
+# --------------------------------------------------------------------------
+# Has raw/ moved under the hand-made judgements?
+#
+# A rejection is a hash of specific bytes, and re-running a fetcher is not
+# guaranteed to give the same bytes back. When it does not, the rejection stops
+# matching and the image is quietly back in the training set -- so the stamp
+# records what the reviewer was looking at.
+
+
+def _export(root, source, names):
+    d = root / source / "train"
+    (d / "images").mkdir(parents=True)
+    (d / "labels").mkdir(parents=True)
+    for name, content in names.items():
+        (d / "images" / f"{name}.jpg").write_bytes(content)
+    return d
+
+
+def test_fingerprint_is_per_source(tmp_path):
+    a = _export(tmp_path, "alpha", {"1": b"a1", "2": b"a2"})
+    b = _export(tmp_path, "beta", {"1": b"b1"})
+
+    fps = source_fingerprints([a, b])
+
+    assert set(fps) == {"alpha", "beta"}
+    assert fps["alpha"][0] == 2
+    assert fps["beta"][0] == 1
+    assert fps["alpha"][1] != fps["beta"][1]
+
+
+def test_fingerprint_moves_when_bytes_change(tmp_path):
+    """The case that matters: same filename, same count, different content --
+    a re-encode upstream, which is invisible to every other check."""
+    export = _export(tmp_path, "alpha", {"1": b"original"})
+    before = source_fingerprints([export])
+
+    (export / "images" / "1.jpg").write_bytes(b"re-encoded")
+    after = source_fingerprints([export])
+
+    assert before["alpha"][0] == after["alpha"][0] == 1
+    assert before["alpha"][1] != after["alpha"][1]
+    assert compare_raw_fingerprint(before, after) == [
+        "alpha: same 1 images but different bytes"
+    ]
+
+
+def test_fingerprint_round_trips_through_a_note(tmp_path):
+    f = tmp_path / "excluded_manual.txt"
+    export = _export(tmp_path, "alpha", {"1": b"a1"})
+    fps = source_fingerprints([export])
+
+    append_excluded_manual(["a" * 64], f, note=format_raw_fingerprint(fps))
+
+    assert read_raw_fingerprint(f) == fps
+
+
+def test_only_the_newest_stamp_is_read(tmp_path):
+    """The file is append-only and every session stamps its own; the latest
+    describes the tree the newest judgements were made against."""
+    f = tmp_path / "excluded_manual.txt"
+    first = _export(tmp_path, "alpha", {"1": b"a1"})
+    append_excluded_manual(["a" * 64], f, note=format_raw_fingerprint(
+        source_fingerprints([first])))
+
+    (first / "images" / "2.jpg").write_bytes(b"a2")
+    grown = source_fingerprints([first])
+    append_excluded_manual(["b" * 64], f, note=format_raw_fingerprint(grown))
+
+    assert read_raw_fingerprint(f) == grown
+
+
+def test_no_stamp_reports_no_drift(tmp_path):
+    """An unstamped list predates the mechanism. Unknown is not drift, and must
+    not fabricate a warning."""
+    export = _export(tmp_path, "alpha", {"1": b"a1"})
+
+    assert read_raw_fingerprint(tmp_path / "nope.txt") is None
+    assert compare_raw_fingerprint(None, source_fingerprints([export])) == []
+
+
+def test_a_new_source_is_reported(tmp_path):
+    a = _export(tmp_path, "alpha", {"1": b"a1"})
+    recorded = source_fingerprints([a])
+    b = _export(tmp_path, "beta", {"1": b"b1"})
+
+    drift = compare_raw_fingerprint(recorded, source_fingerprints([a, b]))
+
+    assert drift == ["beta: new since the last manual review (1 images)"]
 
 
 def test_merge_skips_excluded_images(tmp_path, monkeypatch):

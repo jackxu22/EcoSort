@@ -53,6 +53,19 @@ CLASSES_VERSION_KEY = "classes_version:"
 # as an unusually clean source; it was an unchecked one.
 COVERAGE_KEY = "covered:"
 
+# Stamped into excluded_manual.txt beside each batch of judgements: the state
+# of raw/ the reviewer was actually looking at, per source.
+#
+# A hand-made rejection is a hash of specific bytes. Re-running a fetcher is
+# not guaranteed to reproduce those bytes -- Open Images can re-encode, a
+# HuggingFace repo can be edited, a TACO image host can change -- and when
+# they differ the rejection simply stops matching. Nothing raises: the image
+# quietly returns to the training set. This is the third form of the same
+# blindness the coverage stamp fixed for duplicates. "Not in the exclusion
+# list" can mean checked-and-kept, never-checked, or checked-but-no-longer-
+# the-same-file, and only a record of what was looked at tells them apart.
+RAW_FINGERPRINT_KEY = "raw:"
+
 _CHUNK = 1 << 20  # 1 MiB
 
 
@@ -225,6 +238,88 @@ def read_coverage(path: Path = EXCLUDED_DUPLICATES_PATH) -> tuple[int, str] | No
         if len(parts) == 2 and parts[0].isdigit():
             return int(parts[0]), parts[1].lower()
     return None
+
+
+def source_fingerprints(exports: Iterable[Path]) -> dict[str, tuple[int, str]]:
+    """Per-source (image count, fingerprint) over a list of export directories.
+
+    Takes the exports rather than the root they sit under, so it fingerprints
+    exactly what the merge was handed rather than re-discovering a possibly
+    different set.
+
+    Per source rather than one figure for the lot, because the useful question
+    after a drift is "which fetcher do I re-check?" and a single hash cannot
+    answer it.
+    """
+    per_source: dict[str, list[str]] = {}
+    for export in exports:
+        export = Path(export)
+        source = export.parent.name
+        digests = per_source.setdefault(source, [])
+        for path in export.rglob("*"):
+            if path.suffix.lower() in IMAGE_SUFFIXES:
+                digests.append(sha256_of(path))
+    return {
+        source: (len(digests), library_fingerprint(digests))
+        for source, digests in sorted(per_source.items())
+    }
+
+
+def format_raw_fingerprint(fingerprints: dict[str, tuple[int, str]]) -> str:
+    """The stamp as note text, one source per line."""
+    return "\n".join(
+        f"{RAW_FINGERPRINT_KEY} {source} {count} {digest}"
+        for source, (count, digest) in sorted(fingerprints.items())
+    )
+
+
+def read_raw_fingerprint(
+    path: Path = EXCLUDED_MANUAL_PATH,
+) -> dict[str, tuple[int, str]] | None:
+    """The most recent raw/ stamp in a list file, or None if never stamped.
+
+    The most recent, because the file is append-only and each review session
+    stamps its own: the last one describes the tree the newest judgements were
+    made against, which is the one worth checking.
+    """
+    if not path.exists():
+        return None
+    latest: dict[str, tuple[int, str]] = {}
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip().lstrip("#").strip()
+        if not line.startswith(RAW_FINGERPRINT_KEY):
+            continue
+        parts = line[len(RAW_FINGERPRINT_KEY):].split()
+        if len(parts) == 3 and parts[1].isdigit():
+            source, count, digest = parts[0], int(parts[1]), parts[2].lower()
+            if source in latest:
+                latest = {}  # a newer block started; keep only it
+            latest[source] = (count, digest)
+    return latest or None
+
+
+def compare_raw_fingerprint(
+    recorded: dict[str, tuple[int, str]] | None,
+    current: dict[str, tuple[int, str]],
+) -> list[str]:
+    """Sources whose bytes have moved since the judgements were made."""
+    if recorded is None:
+        return []
+    drift = []
+    for source, (count, digest) in sorted(current.items()):
+        was = recorded.get(source)
+        if was is None:
+            drift.append(f"{source}: new since the last manual review ({count} images)")
+        elif was != (count, digest):
+            drift.append(
+                f"{source}: {was[0]} images at review time, {count} now"
+                if was[0] != count
+                else f"{source}: same {count} images but different bytes"
+            )
+    for source, (count, _) in sorted(recorded.items()):
+        if source not in current:
+            drift.append(f"{source}: was reviewed ({count} images) and is now gone")
+    return drift
 
 
 def read_hashes(path: Path) -> set[str]:

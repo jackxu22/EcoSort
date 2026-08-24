@@ -35,8 +35,10 @@ from ecosort.integrity import (  # noqa: E402
     EXCLUDED_DUPLICATES_PATH,
     EXCLUDED_MANUAL_PATH,
     append_excluded_manual,
+    format_raw_fingerprint,
     read_excluded_manual,
     sha256_of,
+    source_fingerprints,
     write_excluded_duplicates,
 )
 from ecosort.merge import find_export_dirs  # noqa: E402
@@ -245,6 +247,15 @@ def apply() -> int:
 
     note = "rejected in review: " + ", ".join(
         f"{src} {n}" for src, n in sorted(by_source.items())
+    )
+    # Stamp the tree these judgements were made against. A rejection is a hash
+    # of specific bytes, and re-running a fetcher does not guarantee the same
+    # bytes back -- without this, a judgement that stopped matching would be
+    # indistinguishable from an image nobody ever looked at.
+    raw_root = load_paths().path("data_root") / "raw"
+    print(f"[07] fingerprinting {raw_root} ...", flush=True)
+    note += "\n" + format_raw_fingerprint(
+        source_fingerprints(find_export_dirs(raw_root))
     )
     added = append_excluded_manual(hashes, note=note)
     print(f"[07] {len(hashes)} tagged, {added} newly added to {EXCLUDED_MANUAL_PATH}")

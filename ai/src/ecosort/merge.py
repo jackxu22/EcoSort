@@ -25,8 +25,11 @@ from ecosort.integrity import (
     assert_no_leakage,
     read_manifest,
     assert_test_set_current,
+    compare_raw_fingerprint,
     read_excluded_duplicates,
     read_excluded_manual,
+    read_raw_fingerprint,
+    source_fingerprints,
     sha256_of,
 )
 
@@ -338,6 +341,15 @@ def build(
     excluded_duplicates = len(present & duplicate_hashes)
     excluded_manual = len(present & manual_hashes - duplicate_hashes)
 
+    # Have the bytes moved under the hand-made judgements since they were
+    # made? Reported rather than raised: a drifted source is not necessarily
+    # wrong, but nobody can tell without being told it happened.
+    raw_drift = (
+        compare_raw_fingerprint(read_raw_fingerprint(), source_fingerprints(raw_dirs))
+        if manual_hashes
+        else []
+    )
+
     excluded = duplicate_hashes | manual_hashes
     if excluded:
         unique = [(h, p) for h, p in unique if h not in excluded]
@@ -382,6 +394,7 @@ def build(
     return {
         "collected": len(pairs),
         "duplicates_dropped": dropped,
+        "raw_drift": raw_drift,
         "excluded_duplicates": excluded_duplicates,
         "excluded_manual": excluded_manual,
         "held_out_removed": held_out_removed,

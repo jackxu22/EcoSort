@@ -81,6 +81,15 @@ def main() -> int:
         f"{stats['held_out_removed']} held out, "
         f"train={stats['train']} val={stats['val']}"
     )
+    for line in stats.get("raw_drift", []):
+        print(f"[03] WARNING: raw/ has changed since the last manual review -- {line}")
+    if stats.get("raw_drift"):
+        print(
+            "[03] Hand-made exclusions are hashes of specific bytes. Any that no "
+            "longer match are silently back in the training set; re-review those "
+            "sources, or restore the tree the judgements were made against."
+        )
+
     for name, (was, now) in sorted(stats.get("capped", {}).items()):
         print(f"[03] capped {name}: {was} -> {now} boxes")
     print(f"[03] dataset.yaml -> {dataset_dir / 'dataset.yaml'}")
