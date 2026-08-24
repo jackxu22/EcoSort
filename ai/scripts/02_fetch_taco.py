@@ -31,7 +31,7 @@ def main() -> int:
         "--split",
         default="train",
         help="directory label only -- TACO ships no official split, and the "
-        "train/val cut is made later by 06_merge_split.py",
+        "train/val cut is made later by 07_merge_split.py",
     )
     ap.add_argument(
         "--max-samples",

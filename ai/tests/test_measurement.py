@@ -31,7 +31,7 @@ def _labels(directory: Path, name: str, rows: list[str]) -> Path:
 
 @pytest.fixture
 def labels_dir(tmp_path):
-    """A held-out root laid out the way 05_carve_heldout.py writes one."""
+    """A held-out root laid out the way 06_carve_heldout.py writes one."""
     root = tmp_path / "test"
     (root / "images").mkdir(parents=True)
     directory = root / "labels"

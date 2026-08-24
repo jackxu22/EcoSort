@@ -120,7 +120,7 @@ def probe_output(
             f"  Export either the end-to-end head, or `end2end=False` together "
             f"with `nms=True`. Both yield [1, 300, 6].\n"
             f"  No model card was written, so this version directory cannot "
-            f"pass `10_gen_labels_txt.py --verify-all` either. Delete "
+            f"pass `11_gen_labels_txt.py --verify-all` either. Delete "
             f"{tflite_path} before re-exporting."
         )
 
@@ -309,7 +309,7 @@ def main() -> int:
             "head": head,
             # Baked into the graph, not app-tunable. Recorded so the Android
             # side knows the model can never emit a box below conf_threshold,
-            # and so 08_eval_heldout.py can score the head that actually shipped.
+            # and so 09_eval_heldout.py can score the head that actually shipped.
             "conf_threshold": None if args.end2end else args.nms_conf,
             "nms_iou": None if args.end2end else args.nms_iou,
             "probe": probe,
@@ -350,7 +350,7 @@ def main() -> int:
         "nothing here verifies. Walk it through with the Android side."
     )
     print(
-        "[05] NOTE: metrics are null. Run 08_eval_heldout.py --write-card "
+        "[05] NOTE: metrics are null. Run 09_eval_heldout.py --write-card "
         f"{args.version} to fill them in, then commit."
     )
     return 0

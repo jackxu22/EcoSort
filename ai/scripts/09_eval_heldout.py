@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Evaluate a trained .pt against the held-out test set and record the result.
 
-    python ai/scripts/08_eval_heldout.py ~/ecosort-runs/<run>/weights/best.pt
-    python ai/scripts/08_eval_heldout.py <weights> --write-card 0.1.0
+    python ai/scripts/09_eval_heldout.py ~/ecosort-runs/<run>/weights/best.pt
+    python ai/scripts/09_eval_heldout.py <weights> --write-card 0.1.0
 
 This exists because the numbers that get quoted in the report were, until now,
 produced by an ad-hoc `yolo val` invocation and written down by hand. A number
@@ -20,7 +20,7 @@ Three things this reports that ultralytics does not:
 2. **The overall mAP50 alongside the count of classes it actually averages**,
    because that is the number most likely to be quoted without its caveat.
 3. **An overall that excludes classes with too few held-out instances to
-   score.** `05_carve_heldout.py` already marks those UNMEASURABLE; this script
+   score.** `06_carve_heldout.py` already marks those UNMEASURABLE; this script
    used to average them in regardless, which for models/0.1.0 meant reporting
    0.520 over 13 classes when the nine measurable ones averaged 0.629. Both
    scripts now take the threshold from `ecosort.measurement`, which is the
@@ -67,7 +67,7 @@ def heldout_root(dataset_yaml: Path) -> Path:
     if not entry:
         raise ValueError(
             f"{dataset_yaml} has no `test:` split. Re-run `make data` with a "
-            f"held-out set carved by 05_carve_heldout.py."
+            f"held-out set carved by 06_carve_heldout.py."
         )
     test_path = Path(str(entry).strip()).expanduser()
     if not test_path.is_absolute():

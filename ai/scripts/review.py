@@ -12,7 +12,7 @@ wrong thing, a photo that looks nothing like how the app will be used.
 
 In the app, select samples and press Ctrl+T to tag them `reject`. --apply then
 writes their content hashes to ai/data/excluded_manual.txt, which is committed
-to git and honoured by 06_merge_split.py. Hashes rather than filenames, so a
+to git and honoured by 07_merge_split.py. Hashes rather than filenames, so a
 rejection survives re-downloading a source and reaches everyone else's clone.
 
 The two exclusion lists are separate on purpose. --near-duplicates OVERWRITES
@@ -179,7 +179,7 @@ def near_duplicates(threshold: float) -> int:
     # integrity.write_excluded_duplicates for why that is the safe direction.
     # Every image, not just the rejected ones: the coverage stamp has to say
     # what was looked at, because the exclusions cannot. An image missing from
-    # them was either kept on purpose or never examined, and 05_carve_heldout.py
+    # them was either kept on purpose or never examined, and 06_carve_heldout.py
     # has to be able to tell those apart before it trusts this list.
     print(f"[07] hashing {len(dataset)} images to stamp coverage ...", flush=True)
     hash_of = {
@@ -260,7 +260,7 @@ def apply() -> int:
     added = append_excluded_manual(hashes, note=note)
     print(f"[07] {len(hashes)} tagged, {added} newly added to {EXCLUDED_MANUAL_PATH}")
     print(f"[07] {note}")
-    print(f"[07] commit {EXCLUDED_MANUAL_PATH.name}, then re-run 06_merge_split.py")
+    print(f"[07] commit {EXCLUDED_MANUAL_PATH.name}, then re-run 07_merge_split.py")
     return 0
 
 

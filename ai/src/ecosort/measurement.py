@@ -1,10 +1,10 @@
 """One definition of "measurable", shared by the carve and the evaluation.
 
-`05_carve_heldout.py` prints UNMEASURABLE beside any class with too few
+`06_carve_heldout.py` prints UNMEASURABLE beside any class with too few
 held-out instances to score, and says plainly what to do about it: "They need
 more source data, not a different carve."
 
-`08_eval_heldout.py` did not know that. It averaged those classes into the
+`09_eval_heldout.py` did not know that. It averaged those classes into the
 overall figure like any other, so the number most likely to be quoted was the
 one most distorted by classes nobody could measure.
 
@@ -26,7 +26,7 @@ from pathlib import Path
 
 # Below this many held-out instances a class is being sampled, not measured.
 #
-# The figure is the one 05_carve_heldout.py has always used; the point of
+# The figure is the one 06_carve_heldout.py has always used; the point of
 # moving it here is that there is now exactly one of it. It is not a magic
 # number either -- it is roughly where a single image stops swinging the class.
 # On 8 instances, paper_cup moved 0.036 -> 0.220 between two runs that differed
@@ -108,7 +108,7 @@ def count_instances(labels_dir: Path, names: list[str]) -> dict[str, int]:
                     f"{label_file}:{line_number} has class id {class_id}, but "
                     f"classes.yaml defines {len(names)} classes. The held-out "
                     f"labels were written for a different class list -- re-carve "
-                    f"with 05_carve_heldout.py."
+                    f"with 06_carve_heldout.py."
                 )
             counts[names[class_id]] += 1
     return counts

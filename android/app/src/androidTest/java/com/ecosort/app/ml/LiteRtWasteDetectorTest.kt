@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 /**
  * The end of the models/ handoff contract that no script can reach.
  *
- * `09_export_litert.py` measures almost everything it writes into the model
+ * `10_export_litert.py` measures almost everything it writes into the model
  * card by asking the interpreter, but `output.format` -- the order of the six
  * numbers in a row -- is typed in by a human and its own help text admits as
  * much. The only way to check it is to decode a real frame and see whether the

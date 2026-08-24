@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Carve the held-out test set from the merged pool, by near-duplicate cluster.
 
-    python ai/scripts/05_carve_heldout.py --dry-run     # report, write nothing
-    python ai/scripts/05_carve_heldout.py               # carve and write
+    python ai/scripts/06_carve_heldout.py --dry-run     # report, write nothing
+    python ai/scripts/06_carve_heldout.py               # carve and write
 
 The held-out set this replaces was carved before several things were known, and
 measuring it afterwards showed what that cost:
@@ -328,7 +328,7 @@ def main() -> int:
     count = write_manifest(
         sorted((test_dir / "images").glob("*")),
         note=(
-            f"carved by 05_carve_heldout.py, seed={args.seed}, from a library of "
+            f"carved by 06_carve_heldout.py, seed={args.seed}, from a library of "
             f"{len(library_images(raw_root))} images covered by excluded_duplicates.txt"
         ),
     )

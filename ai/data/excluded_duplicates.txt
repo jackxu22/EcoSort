@@ -4,7 +4,7 @@
 # `review.py --near-duplicates`, and safe to delete: re-running that pass
 # rebuilds it exactly. Re-run it whenever new data lands, because nothing
 # else covers the training set -- merge.dedupe() is exact-SHA256 only and
-# cannot see a re-encode, and 05_carve_heldout.py clusters only to decide
+# cannot see a re-encode, and 06_carve_heldout.py clusters only to decide
 # the held-out split.
 #
 # Hand-made rejections live in excluded_manual.txt and must never be put

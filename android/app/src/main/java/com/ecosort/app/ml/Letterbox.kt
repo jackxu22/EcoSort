@@ -13,7 +13,7 @@ import kotlin.math.min
  * not in its training distribution, and costs accuracy in a way no test here
  * would catch.
  *
- * Note that `ai/scripts/09_export_litert.py` deliberately does *not* letterbox:
+ * Note that `ai/scripts/10_export_litert.py` deliberately does *not* letterbox:
  * its probe calls `Image.resize((imgsz, imgsz))`. That probe only has to decide
  * whether the output rows hold pixels or normalized coordinates, and a squashed
  * frame answers that just as well. It is not a reference preprocessor, and

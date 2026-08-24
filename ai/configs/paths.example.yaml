@@ -20,10 +20,10 @@ raw:
   openimages: /home/<you>/ecosort-data/raw/openimages
   coco: /home/<you>/ecosort-data/raw/coco
 
-# Output of 06_merge_split.py: the dataset actually fed to ultralytics
+# Output of 07_merge_split.py: the dataset actually fed to ultralytics
 dataset: /home/<you>/ecosort-data/dataset
 
-# Held-out test set, carved by 05_carve_heldout.py and guarded by
+# Held-out test set, carved by 06_carve_heldout.py and guarded by
 # ai/data/test_manifest.txt, which records both the content hashes and the
 # classes.yaml version the labels were written against.
 #

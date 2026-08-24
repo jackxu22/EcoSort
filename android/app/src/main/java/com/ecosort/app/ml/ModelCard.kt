@@ -4,7 +4,7 @@ package com.ecosort.app.ml
  * `models/<version>/model_card.json` -- the handoff contract between the AI
  * side and this app.
  *
- * Most of the card is measured rather than declared: `09_export_litert.py`
+ * Most of the card is measured rather than declared: `10_export_litert.py`
  * reads the shapes back out of the exported `.tflite` and probes a real frame
  * to decide whether coordinates are pixels or normalized. One field is not
  * measured and never has been -- `output.format`, the order of the six numbers

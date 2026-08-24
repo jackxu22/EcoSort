@@ -89,7 +89,7 @@ class LiteRtWasteDetector private constructor(
 
         input.rewind()
         for (pixel in pixels) {
-            // RGB, matching the PIL-based probe in 09_export_litert.py. Android
+            // RGB, matching the PIL-based probe in 10_export_litert.py. Android
             // packs pixels as ARGB, so the channels come out of the int in this
             // order; swapping two of them costs accuracy without ever raising.
             input.putFloat(((pixel shr 16) and 0xFF) / 255f)

@@ -8,7 +8,7 @@ import org.junit.Test
  * Each case here is a way the handoff contract can break without anything
  * throwing: the app would keep decoding, keep drawing boxes, and be wrong.
  * `output.format` is the sharpest of them, because nothing on the AI side
- * measures it -- `09_export_litert.py` says so itself.
+ * measures it -- `10_export_litert.py` says so itself.
  */
 class ModelCardTest {
 

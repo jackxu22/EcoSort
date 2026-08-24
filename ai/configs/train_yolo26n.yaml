@@ -1,7 +1,7 @@
 # Primary YOLO26-n training config.
 #
 # These keys are passed straight through to ultralytics' YOLO.train().
-# `data` and `project` are deliberately absent: 07_train.py fills them in from
+# `data` and `project` are deliberately absent: 08_train.py fills them in from
 # paths.yaml, because they are machine-specific absolute paths that must not
 # enter git.
 

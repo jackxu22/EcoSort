@@ -67,7 +67,7 @@
         },
         "head": {
           "enum": ["one2many+nms", "end2end"],
-          "description": "Which inference head was exported. 'one2many+nms' is the default and fuses NMS into the graph. 'end2end' is YOLO26's NMS-free one-to-one head, which scored lower and still emitted duplicates -- see docs/decisions/0004-inference-head.md. This is not cosmetic: it changes what the app must do with the output, and 08_eval_heldout.py reads it so the recorded metrics describe the head that actually shipped."
+          "description": "Which inference head was exported. 'one2many+nms' is the default and fuses NMS into the graph. 'end2end' is YOLO26's NMS-free one-to-one head, which scored lower and still emitted duplicates -- see docs/decisions/0004-inference-head.md. This is not cosmetic: it changes what the app must do with the output, and 09_eval_heldout.py reads it so the recorded metrics describe the head that actually shipped."
         },
         "conf_threshold": {
           "type": ["number", "null"],
@@ -79,7 +79,7 @@
         },
         "probe": {
           "type": "object",
-          "description": "Evidence for `coords` and `nms_required`, measured by 09_export_litert.py running one forward pass over a real frame. Neither field can be read from the interpreter's metadata, both were previously typed in by hand, and both were wrong. probe_coord_extent is the largest absolute box value seen (>1.5 means pixels); probe_worst_iou is the highest same-class overlap among detections (>0.6 means duplicates survive, so NMS is still needed). If nms_required is absent from this object, the probe found too few detections to judge and the value in the parent came from a flag instead.",
+          "description": "Evidence for `coords` and `nms_required`, measured by 10_export_litert.py running one forward pass over a real frame. Neither field can be read from the interpreter's metadata, both were previously typed in by hand, and both were wrong. probe_coord_extent is the largest absolute box value seen (>1.5 means pixels); probe_worst_iou is the highest same-class overlap among detections (>0.6 means duplicates survive, so NMS is still needed). If nms_required is absent from this object, the probe found too few detections to judge and the value in the parent came from a flag instead.",
           "additionalProperties": true
         }
       }
@@ -97,7 +97,7 @@
     },
     "metrics": {
       "type": "object",
-      "description": "val_* come from the validation split, which is carved out of the training data and is therefore optimistic. heldout_* come from the held-out test set and are the only numbers safe to quote as accuracy -- and only the ones over measurable classes: a class with a handful of held-out instances has a score, not a measurement. Written by ai/scripts/08_eval_heldout.py --write-card; do not fill them in by hand.",
+      "description": "val_* come from the validation split, which is carved out of the training data and is therefore optimistic. heldout_* come from the held-out test set and are the only numbers safe to quote as accuracy -- and only the ones over measurable classes: a class with a handful of held-out instances has a score, not a measurement. Written by ai/scripts/09_eval_heldout.py --write-card; do not fill them in by hand.",
       "properties": {
         "val_map50": { "type": ["number", "null"] },
         "val_map50_95": { "type": ["number", "null"] },
@@ -107,7 +107,7 @@
         },
         "heldout_map50": {
           "type": ["number", "null"],
-          "description": "THE number to quote. Mean mAP50 over the classes holding at least heldout_min_instances held-out instances -- deliberately NOT over the full class list, and not ultralytics' own overall. 08_eval_heldout.py and 05_carve_heldout.py both take the threshold from ecosort.measurement, so the evaluation can no longer average in classes the carve has already marked UNMEASURABLE."
+          "description": "THE number to quote. Mean mAP50 over the classes holding at least heldout_min_instances held-out instances -- deliberately NOT over the full class list, and not ultralytics' own overall. 09_eval_heldout.py and 06_carve_heldout.py both take the threshold from ecosort.measurement, so the evaluation can no longer average in classes the carve has already marked UNMEASURABLE."
         },
         "heldout_map50_95": {
           "type": ["number", "null"],

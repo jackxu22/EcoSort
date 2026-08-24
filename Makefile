@@ -86,7 +86,7 @@ data:
 	$(PY_TRAIN) ai/scripts/02_fetch_taco.py
 	$(PY_TRAIN) ai/scripts/03_fetch_hf_garbage.py
 	$(PY_TRAIN) ai/scripts/04_fetch_drinking_waste.py
-	$(PY_TRAIN) ai/scripts/06_merge_split.py
+	$(PY_TRAIN) ai/scripts/07_merge_split.py
 
 # COCO is `enabled: false` in label_map.yaml -- its `bottle` and `cup` classes
 # describe shape, not material (see docs/decisions/0002-label-mapping.md), so it
@@ -104,12 +104,12 @@ data-coco:
 #
 # --dry-run reports the plan and writes nothing; start there.
 carve:
-	$(PY_TRAIN) ai/scripts/05_carve_heldout.py $(ARGS)
+	$(PY_TRAIN) ai/scripts/06_carve_heldout.py $(ARGS)
 
 # ---------------------------------------------------------------- training
 
 train:
-	$(PY_TRAIN) ai/scripts/07_train.py
+	$(PY_TRAIN) ai/scripts/08_train.py
 
 # ---------------------------------------------------------------- evaluation
 
@@ -122,7 +122,7 @@ eval:
 		echo "usage: make eval WEIGHTS=~/ecosort-runs/<run>/weights/best.pt [VERSION=0.1.0]" >&2; \
 		exit 1; \
 	fi
-	$(PY_TRAIN) ai/scripts/08_eval_heldout.py "$(WEIGHTS)" \
+	$(PY_TRAIN) ai/scripts/09_eval_heldout.py "$(WEIGHTS)" \
 		$(if $(wildcard models/$(VERSION)/model_card.json),--write-card "$(VERSION)",)
 
 # ---------------------------------------------------------------- export
@@ -143,15 +143,15 @@ export:
 		echo "usage: make export WEIGHTS=~/ecosort-runs/<run>/weights/best.pt VERSION=0.1.0" >&2; \
 		exit 1; \
 	fi
-	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/09_export_litert.py "$(WEIGHTS)" --version "$(VERSION)"
-	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/10_gen_labels_txt.py --version "$(VERSION)"
-	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/10_gen_labels_txt.py --verify-all
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/10_export_litert.py "$(WEIGHTS)" --version "$(VERSION)"
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/11_gen_labels_txt.py --version "$(VERSION)"
+	CUDA_VISIBLE_DEVICES="" $(PY_EXPORT) ai/scripts/11_gen_labels_txt.py --verify-all
 
 # ---------------------------------------------------------------- checks
 
 check:
 	cd ai && $(PY_TRAIN) -m pytest
-	$(PY_TRAIN) ai/scripts/10_gen_labels_txt.py --verify-all
+	$(PY_TRAIN) ai/scripts/11_gen_labels_txt.py --verify-all
 
 clean-runs:
 	@echo "This deletes every training output under $(HOME)/ecosort-runs."

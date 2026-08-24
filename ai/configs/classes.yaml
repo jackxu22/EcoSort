@@ -93,7 +93,7 @@ classes:
   # class would teach the model that a cap alone is a bottle. A class each is
   # the only option that keeps both the annotation and the parent class intact.
   #
-  # They will read 0.0-something and 08_eval_heldout.py will keep them out of
+  # They will read 0.0-something and 09_eval_heldout.py will keep them out of
   # the headline mAP. That is the intended outcome, not a defect to fix.
   - plastic_bottle_cap      # 15
   - plastic_cutlery         # 16

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Train YOLO26-n. Params come from configs/train_yolo26n.yaml, paths from paths.yaml.
 
-    python ai/scripts/07_train.py
-    python ai/scripts/07_train.py --set epochs=5 batch=32     # one-off override
+    python ai/scripts/08_train.py
+    python ai/scripts/08_train.py --set epochs=5 batch=32     # one-off override
 """
 
 from __future__ import annotations

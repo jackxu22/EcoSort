@@ -4,8 +4,8 @@
 labels.txt is never written by hand (invariant 2). Editing it does not raise --
 it just makes the app label every plastic bottle "paper".
 
-    python ai/scripts/10_gen_labels_txt.py --version 0.1.0     # generate
-    python ai/scripts/10_gen_labels_txt.py --verify-all        # verify the triple
+    python ai/scripts/11_gen_labels_txt.py --version 0.1.0     # generate
+    python ai/scripts/11_gen_labels_txt.py --verify-all        # verify the triple
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def _check_card_consistency(card: dict, model_dir: Path) -> list[str]:
             f"models/{model_dir.name}/ -- one of the two is wrong"
         )
 
-    # 08_eval_heldout.py can be pointed at either inference head. Scoring the
+    # 09_eval_heldout.py can be pointed at either inference head. Scoring the
     # head that was not exported writes numbers that describe a model nobody
     # runs -- off by a couple of mAP points, which reads as normal variation.
     metrics = card.get("metrics") or {}
@@ -136,7 +136,7 @@ def _check_card_consistency(card: dict, model_dir: Path) -> list[str]:
     if scored_head is not None and shipped_head is not None and scored_head != shipped_head:
         problems.append(
             f"metrics were measured on the {scored_head!r} head but the export "
-            f"is {shipped_head!r} -- re-run 08_eval_heldout.py --write-card"
+            f"is {shipped_head!r} -- re-run 09_eval_heldout.py --write-card"
         )
 
     # nms_required and coords are measured by a probe forward pass, which leaves
