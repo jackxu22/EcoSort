@@ -22,6 +22,7 @@ from ecosort.integrity import (
     library_fingerprint,
     read_coverage,
     read_raw_fingerprint,
+    read_verdicts,
     source_fingerprints,
     read_excluded_manual,
     read_hashes,
@@ -144,8 +145,15 @@ def test_labels_txt_uses_lf(tmp_path):
 
 
 def test_class_ids_are_dense_and_ordered():
+    """Ids run 0..n-1 with no gaps, and the order is stable at the front.
+
+    The count is deliberately not asserted. Pinning it turned a real invariant
+    into a reminder to edit the test, and the invariant here is density and
+    order -- a class appended at the end is a normal, intended change, while a
+    class inserted in the middle silently relabels everything after it.
+    """
     names = load_classes()
-    assert len(names) == 13
+    assert names, "classes.yaml defines no classes"
     assert class_to_id() == {n: i for i, n in enumerate(names)}
     assert names[0] == "plastic_bottle", (
         "changing the class order is a breaking change: bump the version and "
@@ -582,6 +590,64 @@ def test_a_new_source_is_reported(tmp_path):
     drift = compare_raw_fingerprint(recorded, source_fingerprints([a, b]))
 
     assert drift == ["beta: new since the last manual review (1 images)"]
+
+
+# --------------------------------------------------------------------------
+# Per-image verdicts
+#
+# For source classes whose name does not settle the question: Roboflow's `can`
+# is a drink can in some images and a food tin in others, and no name-to-name
+# mapping can say which.
+
+
+def test_verdicts_parse(tmp_path):
+    f = tmp_path / "verdicts.txt"
+    a, b = "a" * 64, "b" * 64
+    f.write_text(
+        f"# a comment\n\n{a}  can=food_can\n{b}  can=aluminum_can\n",
+        encoding="utf-8",
+    )
+
+    assert read_verdicts(f) == {a: {"can": "food_can"}, b: {"can": "aluminum_can"}}
+
+
+def test_one_image_can_rule_on_several_source_classes(tmp_path):
+    f = tmp_path / "verdicts.txt"
+    a = "a" * 64
+    f.write_text(f"{a}  can=food_can\n{a}  plastic_box=plastic_cup\n", encoding="utf-8")
+
+    assert read_verdicts(f) == {a: {"can": "food_can", "plastic_box": "plastic_cup"}}
+
+
+def test_a_missing_file_rules_on_nothing(tmp_path):
+    """No verdicts is a normal state; every image then takes label_map.yaml."""
+    assert read_verdicts(tmp_path / "nope.txt") == {}
+
+
+def test_contradictory_verdicts_raise(tmp_path):
+    """Keeping either silently would make the import depend on file order."""
+    f = tmp_path / "verdicts.txt"
+    a = "a" * 64
+    f.write_text(f"{a}  can=food_can\n{a}  can=aluminum_can\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="contradicts"):
+        read_verdicts(f)
+
+
+def test_a_repeated_identical_verdict_is_fine(tmp_path):
+    f = tmp_path / "verdicts.txt"
+    a = "a" * 64
+    f.write_text(f"{a}  can=food_can\n{a}  can=food_can\n", encoding="utf-8")
+
+    assert read_verdicts(f) == {a: {"can": "food_can"}}
+
+
+def test_malformed_lines_raise(tmp_path):
+    for bad in ("notahash  can=food_can", "a" * 64 + "  can", "a" * 64 + "  =food_can"):
+        f = tmp_path / "verdicts.txt"
+        f.write_text(bad + "\n", encoding="utf-8")
+        with pytest.raises(ValueError):
+            read_verdicts(f)
 
 
 def test_merge_skips_excluded_images(tmp_path, monkeypatch):

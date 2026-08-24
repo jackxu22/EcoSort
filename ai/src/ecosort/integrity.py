@@ -38,6 +38,13 @@ DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 EXCLUDED_DUPLICATES_PATH = DATA_DIR / "excluded_duplicates.txt"
 EXCLUDED_MANUAL_PATH = DATA_DIR / "excluded_manual.txt"
 
+# Per-image class verdicts, for source classes label_map.yaml cannot settle
+# by name. A source dataset may use one label for two things -- Roboflow's
+# `can` covers drink cans and food tins, its `plastic_box` covers takeaway
+# containers, cups and storage crates -- and which is which was decided by
+# looking. Keyed by content hash, so the judgement survives a re-download.
+VERDICTS_PATH = DATA_DIR / "roboflow_verdicts.txt"
+
 # Stamped into the manifest when it is written, and checked before the held-out
 # set is used. The held-out images are moved out of the source exports before
 # the merge runs, so nothing regenerates their label files when the class list
@@ -320,6 +327,43 @@ def compare_raw_fingerprint(
         if source not in current:
             drift.append(f"{source}: was reviewed ({count} images) and is now gone")
     return drift
+
+
+def read_verdicts(path: Path = VERDICTS_PATH) -> dict[str, dict[str, str]]:
+    """image hash -> {source class: ecosort class}, from a verdicts file.
+
+    An image absent from the result has no per-image ruling and takes whatever
+    label_map.yaml says. An image present for one source class but not another
+    is ruled on only for that one.
+    """
+    if not path.exists():
+        return {}
+    verdicts: dict[str, dict[str, str]] = {}
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) != 2 or "=" not in parts[1]:
+            raise ValueError(
+                f"{path}:{lineno} is not `<sha256>  <source>=<target>`: {raw!r}"
+            )
+        digest, rule = parts[0].lower(), parts[1]
+        if len(digest) != 64 or not all(c in "0123456789abcdef" for c in digest):
+            raise ValueError(f"{path}:{lineno} does not start with a SHA256: {raw!r}")
+        source, target = rule.split("=", 1)
+        if not source or not target:
+            raise ValueError(f"{path}:{lineno} has an empty side: {raw!r}")
+        existing = verdicts.setdefault(digest, {})
+        if source in existing and existing[source] != target:
+            # Two rulings for one image and one source class. Silently keeping
+            # either would make the import depend on file order.
+            raise ValueError(
+                f"{path}:{lineno} contradicts an earlier line: {source} is "
+                f"already {existing[source]} for {digest[:12]}..., now {target}"
+            )
+        existing[source] = target
+    return verdicts
 
 
 def read_hashes(path: Path) -> set[str]:

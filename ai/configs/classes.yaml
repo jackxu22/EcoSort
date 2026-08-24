@@ -6,7 +6,7 @@
 #
 # Editing this file is a breaking change: bump the version, retrain the model,
 # and regenerate models/<ver>/labels.txt in the same change.
-version: "0.4.0"
+version: "0.5.0"
 classes:
   # --- Plastic ---
   - plastic_bottle      # 0
@@ -53,3 +53,52 @@ classes:
   # shrinking shelf life -- cover it, do not invest heavily in it.
   - beverage_carton     # 11
   - foam_food_container # 12
+
+  # --- Appended in 0.5.0, from the Roboflow review --------------------------
+  # Appended rather than slotted into their material groups, for the reason
+  # 0.4.0 gives above: inserting shifts every id after it.
+  #
+  # Three of the five will not be measurable. That is accepted, and it is not
+  # the same as being useless -- see the note on the small-item classes below.
+  #
+  # plastic_food_container: PP and PET takeaway boxes. Deliberately NOT merged
+  # with foam_food_container, which is the shape-based reading and the wrong
+  # one. They are different materials with different destinations: Zero Waste
+  # Malaysia's Trashpedia lists PET, HDPE and PP as the plastics local
+  # recyclers actually take, and polystyrene is absent from that list. So the
+  # honest advice differs -- rinse and recycle one, bin the other -- and one
+  # class could only give both the same. (Trashpedia's coverage is Klang Valley
+  # practice, not a national standard; check locally before treating the
+  # recycle half as settled.)
+  - plastic_food_container  # 13
+  #
+  # snack_bag: crisp and confectionery packaging. Kept out of plastic_bag on
+  # how it looks and what it is made of -- printed, often metallised, stiffer,
+  # multi-layer rather than the single-layer film of a carrier bag. Whether
+  # local recyclers treat the two differently has NOT been verified, so do not
+  # write a disposal difference into the app on the strength of this comment.
+  - snack_bag               # 14
+  #
+  # The three below exist so that the annotation stays honest, not because the
+  # model needs to be good at them. Each of them sits in the same photograph as
+  # a class that matters -- 97 of 129 reviewed bottles had their cap in frame,
+  # straws were alone in only 6% of their images -- and label_map.yaml already
+  # rules on what to do about that, in the class_caps note: dropping whole
+  # images is fine, stripping labels from a kept image is not, because "an
+  # unlabelled object in a kept image teaches the detector that the object is
+  # background, which is worse than the imbalance".
+  #
+  # Dropping those images instead would have cost 75% of the new plastic_bottle
+  # boxes and a third of the plastic_cup ones. Folding them into their parent
+  # class would teach the model that a cap alone is a bottle. A class each is
+  # the only option that keeps both the annotation and the parent class intact.
+  #
+  # They will read 0.0-something and 08_eval_heldout.py will keep them out of
+  # the headline mAP. That is the intended outcome, not a defect to fix.
+  - plastic_bottle_cap      # 15
+  - plastic_cutlery         # 16
+  - straw                   # 17
+  #
+  # `plastic_cutlery`, not `plastic_cultery`: the Roboflow source misspells it,
+  # and label_map.yaml maps the misspelling across. This file is the contract
+  # the Android side builds against, so it spells the word correctly.

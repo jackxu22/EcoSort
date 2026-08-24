@@ -21,6 +21,10 @@ ai/data/*
 # here, and forgetting it costs everyone except the person who added the file.
 !ai/data/excluded_duplicates.txt
 !ai/data/excluded_manual.txt
+# Per-image review verdicts, for source classes label_map.yaml cannot settle by
+# name. Same reasoning as the lists above: without this line the judgements
+# reach nobody, and every other clone silently imports the raw source classes.
+!ai/data/roboflow_verdicts.txt
 ai/runs/
 ai/configs/paths.yaml
 *.pt
