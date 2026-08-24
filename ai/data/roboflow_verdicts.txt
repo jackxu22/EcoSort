@@ -13,9 +13,9 @@
 # absent from this file keeps whatever label_map.yaml says; an image absent
 # from BOTH is dropped, which is how the unreviewed `plastic_box` images go.
 #
-# THE HASH IS OF THE SOURCE IMAGE, as downloaded, under <data_root>/zoo/. It is
-# NOT the hash of what lands in raw/: the fetcher resizes on the way in, which
-# changes the bytes. Two hash spaces, deliberately separate:
+# THE HASH IS OF THE SOURCE IMAGE, as downloaded, under <data_root>/zoo/. It
+# is NOT the hash of what lands in raw/: the fetcher resizes on the way in,
+# which changes the bytes. Two hash spaces, deliberately separate:
 #
 #   zoo/ hashes -> this file, read before the fetcher touches the image.
 #   raw/ hashes -> excluded_duplicates.txt, excluded_manual.txt,
@@ -25,8 +25,7 @@
 # Confusing the two fails silently: every lookup misses, every image falls
 # through to label_map.yaml, and the review bought nothing.
 #
-# Written by review of the near-duplicate-free candidate set on 2026-08-25.
-# Do not hand-edit: re-derive it from the review dataset instead.
+# Regenerate with `roboflow_review.py --export`; do not hand-edit.
 #
 #   can -> aluminum_can                         210 image(s)
 #   can -> food_can                              75 image(s)
