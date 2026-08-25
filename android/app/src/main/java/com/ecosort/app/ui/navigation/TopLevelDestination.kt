@@ -2,7 +2,7 @@ package com.ecosort.app.ui.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -15,5 +15,5 @@ enum class TopLevelDestination(
 ) {
     SCAN("scan", R.string.destination_scan, Icons.Filled.PhotoCamera),
     HISTORY("history", R.string.destination_history, Icons.Filled.History),
-    STATS("stats", R.string.destination_stats, Icons.Filled.BarChart),
+    IMPACT("impact", R.string.destination_impact, Icons.Filled.EmojiEvents),
 }
