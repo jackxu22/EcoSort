@@ -28,6 +28,25 @@
     <string name="history_empty">Save a detection from the Scan tab and it will show up here.</string>
     <string name="history_delete">Delete</string>
 
+    <!-- History & Stats tab (M1 mock skeleton, ui/history/) -->
+    <string name="history_filter_today">Today</string>
+    <string name="history_filter_this_week">This Week</string>
+    <string name="history_filter_all_time">All-time</string>
+    <string name="history_stat_total_label">Total Scanned</string>
+    <string name="history_stat_total_value">%1$d items</string>
+    <string name="history_stat_accuracy_label">Accuracy</string>
+    <string name="history_stat_accuracy_value">%1$s%%</string>
+    <!-- Shown when no Learn Mode guess has been judged yet. -->
+    <string name="history_stat_accuracy_unknown">\u2014</string>
+    <string name="history_breakdown_title">Category breakdown</string>
+    <string name="history_breakdown_row">%1$d \u00b7 %2$d%%</string>
+    <string name="history_list_title">Recent scans</string>
+    <string name="history_bin_recyclable">Blue Bin (Recyclable)</string>
+    <string name="history_bin_organic">Brown Bin (Organic)</string>
+    <string name="history_bin_general">Grey Bin (General)</string>
+    <string name="history_time_today">Today, %1$s</string>
+    <string name="history_time_yesterday">Yesterday, %1$s</string>
+
     <string name="stats_total">Total scans</string>
     <string name="stats_by_category">By category</string>
     <string name="stats_empty">Per-category counts appear after the first saved scan.</string>
