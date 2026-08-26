@@ -11,17 +11,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,10 +39,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -137,6 +146,13 @@ fun ScanScreen(
                     .align(Alignment.TopEnd)
                     .padding(12.dp),
             )
+            ScanStatusRow(
+                inferenceFps = uiState.inferenceFps,
+                detectionCount = uiState.detectionCount,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp),
+            )
         }
 
         uiState.detections.forEach { detection ->
@@ -170,11 +186,100 @@ fun ScanScreen(
             }
         }
 
+        ScanModeSwitcher(
+            mode = uiState.mode,
+            onModeChange = viewModel::setMode,
+        )
+
         Button(
             onClick = viewModel::simulateDetection,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.scan_simulate))
+        }
+    }
+}
+
+/**
+ * Inference rate and how many boxes are on screen, over the preview.
+ *
+ * These are instruments, not decoration. Between them they separate the two
+ * failures that look identical from the viewfinder: the detector finding
+ * nothing (count 0), and the detector finding things the overlay fails to draw
+ * (count above 0, no boxes). The rate is the >=15 FPS half of NFR2.
+ *
+ * Both readouts are monospaced with a floor on their width, so a value crossing
+ * 9 to 10 does not shift what sits beside it.
+ */
+@Composable
+private fun ScanStatusRow(
+    inferenceFps: Int,
+    detectionCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusPill(text = stringResource(R.string.scan_inference_fps, inferenceFps), minWidth = 62.dp)
+        StatusPill(text = stringResource(R.string.scan_detection_count, detectionCount), minWidth = 62.dp)
+    }
+}
+
+@Composable
+private fun StatusPill(
+    text: String,
+    minWidth: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        color = Color.White,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            // A scrim rather than a theme colour: this sits on live camera
+            // output, which can be any brightness.
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .widthIn(min = minWidth),
+    )
+}
+
+/**
+ * Quick versus Learn.
+ *
+ * SCRUM-34 asks for the control only; nothing downstream reads the mode yet.
+ * The Learn interaction it gates is SCRUM-93, and the outcome it will record
+ * already has a column in [com.ecosort.app.model.ScanRecord.correctness].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScanModeSwitcher(
+    mode: ScanMode,
+    onModeChange: (ScanMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        ScanMode.entries.forEachIndexed { index, entry ->
+            SegmentedButton(
+                selected = mode == entry,
+                onClick = { onModeChange(entry) },
+                shape = SegmentedButtonDefaults.itemShape(index, ScanMode.entries.size),
+            ) {
+                Text(
+                    stringResource(
+                        when (entry) {
+                            ScanMode.QUICK -> R.string.scan_mode_quick
+                            ScanMode.LEARN -> R.string.scan_mode_learn
+                        }
+                    )
+                )
+            }
         }
     }
 }

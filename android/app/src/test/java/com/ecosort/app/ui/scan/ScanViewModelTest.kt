@@ -257,4 +257,68 @@ class ScanViewModelTest {
         assertEquals(640, viewModel.uiState.value.frameWidth)
         assertEquals(480, viewModel.uiState.value.frameHeight)
     }
+
+    /**
+     * The inference rate is the >=15 FPS half of NFR2, so it has to be a real
+     * count over a real window rather than a smoothed guess.
+     */
+    @Test
+    fun inferenceRate_isReportedOnceAWindowHasElapsed() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Fifteen results inside the same millisecond: the window has not
+        // closed, so there is nothing honest to report yet.
+        repeat(15) { viewModel.onDetections(emptyList(), 640, 480) }
+        assertEquals(0, viewModel.uiState.value.inferenceFps)
+
+        clock.now = clock.now.plusMillis(ScanViewModel.FPS_WINDOW_MILLIS)
+        viewModel.onDetections(emptyList(), 640, 480)
+
+        assertEquals(16, viewModel.uiState.value.inferenceFps)
+    }
+
+    /** simulateDetection() is a button press, not a frame; it must not show up as a frame rate. */
+    @Test
+    fun simulatedDetections_doNotCountTowardsTheInferenceRate() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        repeat(5) { viewModel.simulateDetection() }
+        clock.now = clock.now.plusMillis(ScanViewModel.FPS_WINDOW_MILLIS)
+        viewModel.simulateDetection()
+
+        assertEquals(0, viewModel.uiState.value.inferenceFps)
+    }
+
+    @Test
+    fun detectionCount_followsWhatTheOverlayDraws() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(
+            listOf(detection("glass", 0.4f), detection("paper", 0.4f)),
+            640,
+            480,
+        )
+
+        assertEquals(2, viewModel.uiState.value.detectionCount)
+    }
+
+    @Test
+    fun mode_startsQuickAndSwitchesToLearn() = runTest {
+        val viewModel = viewModel()
+
+        assertEquals(ScanMode.QUICK, viewModel.uiState.value.mode)
+
+        viewModel.setMode(ScanMode.LEARN)
+
+        assertEquals(ScanMode.LEARN, viewModel.uiState.value.mode)
+    }
 }

@@ -28,11 +28,29 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/**
+ * How the Scan tab behaves once something is recognised.
+ *
+ * QUICK reports and gets out of the way; LEARN is the guess-then-reveal loop
+ * that [ScanRecord.correctness] already has a column for. Only the mode itself
+ * lives here -- the Learn interaction is SCRUM-93.
+ */
+enum class ScanMode { QUICK, LEARN }
+
 data class ScanUiState(
     val detections: List<Detection> = emptyList(),
     val lastSaved: ScanRecord? = null,
     /** Total number of scan records persisted to the local database. */
     val savedCount: Int = 0,
+    val mode: ScanMode = ScanMode.QUICK,
+    /**
+     * How often the detector actually produced a result, averaged over the last
+     * second. This is the **inference** half of NFR2 (>=15 FPS); the preview
+     * half is measured further up, in the analyzer, and is not this number.
+     *
+     * Zero until a full window has elapsed.
+     */
+    val inferenceFps: Int = 0,
     /**
      * Size of the analysed camera frame the current [detections] were measured
      * in. Zero until the first frame arrives, which is also how the Scan screen
@@ -40,7 +58,10 @@ data class ScanUiState(
      */
     val frameWidth: Int = 0,
     val frameHeight: Int = 0,
-)
+) {
+    /** Boxes currently on screen, which is what the badge reports. */
+    val detectionCount: Int get() = detections.size
+}
 
 class ScanViewModel(
     private val repository: ScanHistoryRepository,
@@ -59,6 +80,12 @@ class ScanViewModel(
 
     /** Epoch millis of the last frame that found anything; 0 before the first. */
     private var lastSightingAt = 0L
+
+    // Inference rate is counted over a whole second rather than from the gap
+    // between two results. The gap swings far too much to read: sampling, the
+    // busy-drop and thermal throttling all move it frame to frame.
+    private var fpsWindowStartAt = 0L
+    private var resultsInWindow = 0
 
     init {
         // Live persisted row count, derived from the repository's record stream.
@@ -97,6 +124,10 @@ class ScanViewModel(
         frameHeight: Int = 0,
     ) {
         val now = clock.millis()
+        // Only real camera frames carry a size, and only they should count
+        // towards the rate -- simulateDetection() would otherwise report a
+        // frame rate for a button press.
+        val measuredFps = if (frameWidth > 0) recordInferenceTick(now) else null
         if (detections.isNotEmpty()) lastSightingAt = now
         val holdingLastSighting = detections.isEmpty() &&
             now - lastSightingAt < detectionHold.inWholeMilliseconds
@@ -106,11 +137,36 @@ class ScanViewModel(
                 detections = if (holdingLastSighting) it.detections else detections,
                 frameWidth = if (frameWidth > 0) frameWidth else it.frameWidth,
                 frameHeight = if (frameHeight > 0) frameHeight else it.frameHeight,
+                inferenceFps = measuredFps ?: it.inferenceFps,
             )
         }
         detections
             .filter { it.confidence >= CONFIDENCE_THRESHOLD }
             .forEach { autoSave(it) }
+    }
+
+    fun setMode(mode: ScanMode) {
+        _uiState.update { it.copy(mode = mode) }
+    }
+
+    /**
+     * Counts one detector result and returns a new rate once a full window has
+     * elapsed, or null while the window is still filling.
+     *
+     * The window restarts from [now] rather than from the old start, so a
+     * stalled second cannot leave a backlog that inflates the next reading.
+     */
+    private fun recordInferenceTick(now: Long): Int? {
+        if (fpsWindowStartAt == 0L) fpsWindowStartAt = now
+        resultsInWindow++
+
+        val elapsed = now - fpsWindowStartAt
+        if (elapsed < FPS_WINDOW_MILLIS) return null
+
+        val fps = (resultsInWindow * 1000L / elapsed).toInt()
+        fpsWindowStartAt = now
+        resultsInWindow = 0
+        return fps
     }
 
     /**
@@ -181,6 +237,9 @@ class ScanViewModel(
     companion object {
         /** Minimum confidence for a detection to be persisted automatically. */
         const val CONFIDENCE_THRESHOLD = 0.85f
+
+        /** Averaging window for the inference-rate readout. */
+        const val FPS_WINDOW_MILLIS = 1000L
 
         /** Per-label window during which repeat detections are not re-persisted. */
         val DEFAULT_COOLDOWN: Duration = 4.seconds
