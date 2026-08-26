@@ -4,6 +4,7 @@
     python ai/scripts/roboflow_review.py --launch     # open the review app
     python ai/scripts/roboflow_review.py --tags       # what is tagged, and how much
     python ai/scripts/roboflow_review.py --export     # rewrite roboflow_verdicts.txt
+    python ai/scripts/roboflow_review.py --export-novelty   # rewrite roboflow_novelty.txt
 
 Not a pipeline step, so it carries no number -- same as review.py.
 
@@ -39,10 +40,24 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from ecosort.integrity import VERDICTS_PATH, sha256_of  # noqa: E402
+from ecosort.integrity import (  # noqa: E402
+    NOVELTY_KEEP,
+    NOVELTY_PATH,
+    VERDICTS_PATH,
+    sha256_of,
+)
 from ecosort.paths import ensure_fiftyone_env, load_paths  # noqa: E402
 
 PROBE_DATASET = "ecosort-roboflow-probe"
+
+# What the clustering pass concluded about each image, most novel first. Every
+# value except NOVELTY_KEEP is a reason not to import.
+NOVELTY_TAGS = (
+    "new_candidate",
+    "shared_with_library",
+    "exact_duplicate",
+    "internal_duplicate",
+)
 
 # Sample tag -> (source class it rules on, the EcoSort class it becomes).
 IMAGE_VERDICTS = {
@@ -161,6 +176,130 @@ def export() -> int:
     return 0
 
 
+def _rank(verdict: str) -> int:
+    """Position in NOVELTY_TAGS, most novel first. An unknown value sorts last."""
+    return NOVELTY_TAGS.index(verdict) if verdict in NOVELTY_TAGS else len(NOVELTY_TAGS)
+
+
+def export_novelty() -> int:
+    """Write ai/data/roboflow_novelty.txt: which source images carry anything new.
+
+    Samples are selected by filepath rather than by the `roboflow` tag. Tags
+    are not safe to structure a file on -- a tagging round in this project
+    once replaced rather than appended and wiped `roboflow` and
+    `new_candidate` off 170 samples, which made a later query look like 224
+    deleted labels. A path under zoo/roboflow/ cannot be wiped by tagging.
+    """
+    ds = _dataset()
+    if ds is None:
+        return 1
+
+    rows: dict[str, str] = {}
+    tally = collections.Counter()
+    files = tagged_roboflow = collisions = 0
+    promoted: list[str] = []
+    for s in ds.select_fields(["filepath", "tags"]).iter_samples():
+        if "/zoo/roboflow/" not in s.filepath.replace("\\", "/"):
+            continue
+        files += 1
+        sample_tags = {t.strip() for t in s.tags}
+        if "roboflow" in sample_tags:
+            tagged_roboflow += 1
+        verdict = next((t for t in NOVELTY_TAGS if t in sample_tags), "unclassified")
+
+        digest = sha256_of(Path(s.filepath))
+        if digest in rows:
+            # Two files, identical bytes, and they can legitimately disagree:
+            # clustering names one copy the keeper (new_candidate) and the rest
+            # duplicates. This file is keyed by content, so it holds one answer
+            # per image, and the answer is the most novel one -- if any copy is
+            # worth importing then the image is, and the fetcher takes exactly
+            # one copy because it deduplicates by this same hash.
+            collisions += 1
+            if _rank(rows[digest]) > _rank(verdict):
+                promoted.append(f"{digest[:12]}...: {rows[digest]} -> {verdict}")
+                tally[rows[digest]] -= 1
+                rows[digest] = verdict
+                tally[verdict] += 1
+            continue
+        rows[digest] = verdict
+        tally[verdict] += 1
+
+    if not rows:
+        print("[rf] no images under zoo/roboflow/ in the probe", file=sys.stderr)
+        return 1
+
+    print(f"[rf] {files} file(s) under zoo/roboflow/, {len(rows)} distinct by content")
+    if collisions:
+        print(f"[rf]   {collisions} file(s) share their bytes with another")
+    if promoted:
+        print(
+            f"[rf]   {len(promoted)} of those disagreed; kept the most novel "
+            f"verdict, e.g. {promoted[0]}"
+        )
+    missing_tag = files - tagged_roboflow
+    if missing_tag:
+        print(
+            f"[rf]   {missing_tag} have lost the `roboflow` tag; selected by path "
+            f"anyway, which is why path and not tag."
+        )
+    if tally["unclassified"]:
+        print(
+            f"[rf] WARNING: {tally['unclassified']} image(s) carry none of "
+            f"{list(NOVELTY_TAGS)}. They are recorded as `unclassified` and the "
+            f"fetcher will skip them -- re-run the clustering if that is wrong."
+        )
+
+    header = _novelty_header(tally, len(rows))
+    lines = [f"{digest}  {rows[digest]}" for digest in sorted(rows)]
+    NOVELTY_PATH.write_text("\n".join(header + lines) + "\n",
+                            encoding="utf-8", newline="\n")
+    print(f"[rf] {len(rows)} image(s) recorded")
+    for verdict, n in tally.most_common():
+        mark = "  <- imported" if verdict == NOVELTY_KEEP else ""
+        print(f"[rf]   {verdict:<24}{n:>6}{mark}")
+    print(f"[rf] -> {NOVELTY_PATH}")
+    print("[rf] commit it: without it the fetcher refuses to import.")
+    return 0
+
+
+def _novelty_header(tally: collections.Counter, total: int) -> list[str]:
+    lines = [
+        "# Which Roboflow source images carry anything new.",
+        "#",
+        "# Format: <image sha256>  <clustering verdict>",
+        "#",
+        f"# Only `{NOVELTY_KEEP}` is imported. Every other value is a reason not to:",
+        "# a byte-identical twin already in the library, an augmented copy from",
+        "# inside the source, or an image shared with another dataset.",
+        "#",
+        "# WHY THIS FILE EXISTS, when a near-duplicate pass already runs.",
+        "#",
+        "# Everywhere else a fetcher imports its whole dataset and review.py sorts",
+        "# out redundancy afterwards, on raw/ hashes. That holds when a source is",
+        "# mostly novel. This one is 86% redundant, and importing it whole was",
+        "# tried: of 9,036 images that reached raw/, 7,748 were already known to",
+        "# be redundant, and the pass at threshold 0.2 then missed 399 of them --",
+        "# augmentation moves an image far enough in embedding space to survive",
+        "# the threshold. 399 copies inside 1,514 kept images is 26%, and padding",
+        "# a class with copies of its own images is what left cardboard_box with",
+        "# the most data and the worst score in the project.",
+        "#",
+        "# THE HASH IS OF THE SOURCE IMAGE under <data_root>/zoo/, before the",
+        "# fetcher resizes -- the same space as roboflow_verdicts.txt and NOT the",
+        "# space excluded_*.txt and test_manifest.txt use. Mixing them misses every",
+        "# lookup without raising, and here that means importing all 14,466.",
+        "#",
+        "# Regenerate with `roboflow_review.py --export-novelty`; do not hand-edit.",
+        "#",
+        f"#   {total} image(s) in the source",
+    ]
+    for verdict, n in tally.most_common():
+        lines.append(f"#   {verdict:<24}{n:>6}")
+    lines.append("")
+    return lines
+
+
 def _header(tally: collections.Counter) -> list[str]:
     lines = [
         "# EcoSort per-image review verdicts for the Roboflow source.",
@@ -208,6 +347,8 @@ def main() -> int:
     g.add_argument("--tags", action="store_true", help="report what is tagged")
     g.add_argument("--export", action="store_true",
                    help="rewrite ai/data/roboflow_verdicts.txt from the tags")
+    g.add_argument("--export-novelty", action="store_true",
+                   help="rewrite ai/data/roboflow_novelty.txt from the clustering tags")
     ap.add_argument("--port", type=int, default=5151)
     args = ap.parse_args()
 
@@ -215,6 +356,8 @@ def main() -> int:
         return launch(args.port)
     if args.tags:
         return tags()
+    if args.export_novelty:
+        return export_novelty()
     return export()
 
 

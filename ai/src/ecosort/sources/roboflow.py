@@ -5,6 +5,16 @@ annotated in YOLO format across 25 classes, of which only 1,992 carry anything
 new: 4,718 duplicate Drinking Waste byte for byte and 7,552 are Roboflow's own
 augmented copies of images already in the set.
 
+Which is why this fetcher, alone among the five, filters on novelty before it
+imports anything. ai/data/roboflow_novelty.txt records what the clustering
+pass concluded about every source image, and only `new_candidate` is taken.
+Leaving it to the near-duplicate pass instead was tried and measured: 9,036
+images reached raw/, 7,748 of them already known to be redundant, and the pass
+at threshold 0.2 still let 399 through, because an augmented copy sits further
+from its original in embedding space than the threshold reaches. That is 26%
+of what was kept, and padding a class with copies of its own images is exactly
+what left cardboard_box with the most data and the worst score in the project.
+
 This module does NOT go through FiftyOne, unlike every other source here, and
 that is deliberate. The archive is 16.5 GB unpacked and its largest image is
 108 MP; loading it into a dataset and exporting it at full size would put tens
@@ -42,7 +52,7 @@ from pathlib import Path
 import yaml
 
 from ecosort.classes import class_to_id, load_classes
-from ecosort.integrity import read_verdicts
+from ecosort.integrity import NOVELTY_KEEP, read_novelty, read_verdicts
 from ecosort.paths import ensure_fiftyone_env
 from ecosort.sources import LabelMap, load_label_map, prepare_export_dir
 
@@ -92,6 +102,8 @@ class Funnel:
     """
 
     images_seen: int = 0
+    images_redundant: int = 0
+    images_unknown_novelty: int = 0
     images_duplicate: int = 0
     images_no_boxes: int = 0
     images_written: int = 0
@@ -112,6 +124,15 @@ class Funnel:
     def report(self) -> None:
         p = f"[{SOURCE}]"
         print(f"{p} images: {self.images_seen} seen")
+        print(
+            f"{p}   {self.images_redundant} dropped, the clustering pass found "
+            f"them redundant"
+        )
+        if self.images_unknown_novelty:
+            print(
+                f"{p}   {self.images_unknown_novelty} dropped, absent from "
+                f"roboflow_novelty.txt (never clustered)"
+            )
         print(f"{p}   {self.images_duplicate} dropped, byte-identical to one already taken")
         print(f"{p}   {self.images_no_boxes} dropped, nothing left to label")
         print(
@@ -361,6 +382,21 @@ def fetch(
             "regenerate it with ai/scripts/roboflow_review.py --export."
         )
 
+    # Required, not optional. Without it this source imports 14,466 images of
+    # which 1,992 carry anything new, and the near-duplicate pass does not
+    # clean up after it: measured, it let 399 known-redundant images through,
+    # because augmented copies sit further apart in embedding space than the
+    # threshold allows for. See NOVELTY_PATH in ecosort.integrity.
+    novelty = read_novelty()
+    if not novelty:
+        raise RuntimeError(
+            "roboflow_novelty.txt is empty or missing, so nothing says which of "
+            "this source's images are new. Importing it whole puts roughly six "
+            "redundant images in raw/ for every useful one, and the "
+            "near-duplicate pass does not catch them all. Generate it with "
+            "ai/scripts/roboflow_review.py --export-novelty."
+        )
+
     filters = lm.filters_for(SOURCE)
     to_id = class_to_id()
     funnel = Funnel()
@@ -395,8 +431,19 @@ def fetch(
         funnel.images_seen += 1
 
         # The zoo hash: the source bytes, before anything resizes them. This is
-        # the key roboflow_verdicts.txt is written against.
+        # the key both roboflow_verdicts.txt and roboflow_novelty.txt use.
         digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+
+        # Novelty first, so the redundant 86% costs one hash and nothing else --
+        # no label parse, no decode, no resize, no bytes in raw/.
+        verdict = novelty.get(digest)
+        if verdict is None:
+            funnel.images_unknown_novelty += 1
+            continue
+        if verdict != NOVELTY_KEEP:
+            funnel.images_redundant += 1
+            continue
+
         if digest in seen_digests:
             funnel.images_duplicate += 1
             continue

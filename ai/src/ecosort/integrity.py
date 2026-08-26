@@ -45,6 +45,32 @@ EXCLUDED_MANUAL_PATH = DATA_DIR / "excluded_manual.txt"
 # looking. Keyed by content hash, so the judgement survives a re-download.
 VERDICTS_PATH = DATA_DIR / "roboflow_verdicts.txt"
 
+# Which Roboflow images carry anything new, decided by clustering the whole
+# source against the library before any of it was imported. Same hash space as
+# VERDICTS_PATH -- the source bytes under zoo/, before the fetcher resizes.
+#
+# This exists because the usual arrangement does not hold for this source.
+# Everywhere else a fetcher imports its whole dataset and the near-duplicate
+# pass sorts out redundancy afterwards, on raw/ hashes. That works when a
+# source is mostly novel. Roboflow is 86% redundant -- 4,718 images byte-
+# identical to Drinking Waste and 7,552 of Roboflow's own augmented copies --
+# and importing it whole was measured, not guessed: of 9,036 images imported,
+# 7,748 were already known to be redundant, and the pass at threshold 0.2 then
+# missed 399 of them. Augmentation moves an image far enough in embedding
+# space to survive the threshold, so the pass cannot be the only defence.
+#
+# 399 stray copies inside 1,514 kept images is 26%, and inflating a class with
+# copies of its own images is exactly what left cardboard_box with the most
+# data and the worst score. So the clustering verdict is recorded here and the
+# fetcher honours it, rather than being rediscovered from a raw/ tree that
+# should never have held those images.
+NOVELTY_PATH = DATA_DIR / "roboflow_novelty.txt"
+
+# The one verdict that means "import this". Everything else is a redundancy
+# finding: a byte-identical twin elsewhere in the library, an augmented copy
+# from inside the source, or an image shared with another dataset.
+NOVELTY_KEEP = "new_candidate"
+
 # Stamped into the manifest when it is written, and checked before the held-out
 # set is used. The held-out images are moved out of the source exports before
 # the merge runs, so nothing regenerates their label files when the class list
@@ -364,6 +390,42 @@ def read_verdicts(path: Path = VERDICTS_PATH) -> dict[str, dict[str, str]]:
             )
         existing[source] = target
     return verdicts
+
+
+def read_novelty(path: Path = NOVELTY_PATH) -> dict[str, str]:
+    """image hash -> clustering verdict, from a novelty file.
+
+    See NOVELTY_PATH for why this is separate from the near-duplicate pass.
+    The hashes are of the SOURCE image under zoo/, like read_verdicts and
+    unlike every excluded_*.txt -- mixing the two spaces misses every lookup
+    without raising, which here would silently import the whole source.
+
+    An absent file returns {}. The caller decides what that means: for the
+    Roboflow fetcher it is fatal, because importing 14,466 images when 1,992
+    are new is the failure this file exists to prevent.
+    """
+    if not path.exists():
+        return {}
+    out: dict[str, str] = {}
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) != 2:
+            raise ValueError(f"{path}:{lineno} is not `<sha256>  <verdict>`: {raw!r}")
+        digest, verdict = parts[0].lower(), parts[1]
+        if len(digest) != 64 or not all(c in "0123456789abcdef" for c in digest):
+            raise ValueError(f"{path}:{lineno} does not start with a SHA256: {raw!r}")
+        if digest in out and out[digest] != verdict:
+            # One image cannot be both novel and redundant. Keeping either
+            # silently would make the import depend on file order.
+            raise ValueError(
+                f"{path}:{lineno} contradicts an earlier line: {digest[:12]}... is "
+                f"already {out[digest]}, now {verdict}"
+            )
+        out[digest] = verdict
+    return out
 
 
 def read_hashes(path: Path) -> set[str]:

@@ -22,6 +22,7 @@ from ecosort.integrity import (
     library_fingerprint,
     read_coverage,
     read_raw_fingerprint,
+    read_novelty,
     read_verdicts,
     source_fingerprints,
     read_excluded_manual,
@@ -648,6 +649,59 @@ def test_malformed_lines_raise(tmp_path):
         f.write_text(bad + "\n", encoding="utf-8")
         with pytest.raises(ValueError):
             read_verdicts(f)
+
+
+# --------------------------------------------------------------------------
+# Novelty verdicts
+#
+# Which Roboflow source images carry anything new. Separate from the
+# near-duplicate pass because that pass was measured letting 399 known-
+# redundant images through: an augmented copy sits further from its original
+# in embedding space than a threshold of 0.2 reaches.
+
+
+def test_novelty_parses(tmp_path):
+    f = tmp_path / "novelty.txt"
+    a, b = "a" * 64, "b" * 64
+    f.write_text(
+        "# a comment\n\n" + f"{a}  new_candidate\n{b}  internal_duplicate\n",
+        encoding="utf-8",
+    )
+
+    assert read_novelty(f) == {a: "new_candidate", b: "internal_duplicate"}
+
+
+def test_a_missing_novelty_file_is_empty(tmp_path):
+    """Empty rather than an error. The Roboflow fetcher decides that is fatal
+    itself, with a message naming the command that fixes it."""
+    assert read_novelty(tmp_path / "nope.txt") == {}
+
+
+def test_contradictory_novelty_raises(tmp_path):
+    """One image cannot be both novel and redundant. Taking either silently
+    would make the import depend on file order."""
+    f = tmp_path / "novelty.txt"
+    a = "a" * 64
+    f.write_text(f"{a}  new_candidate\n{a}  exact_duplicate\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="contradicts"):
+        read_novelty(f)
+
+
+def test_a_repeated_identical_novelty_is_fine(tmp_path):
+    f = tmp_path / "novelty.txt"
+    a = "a" * 64
+    f.write_text(f"{a}  new_candidate\n{a}  new_candidate\n", encoding="utf-8")
+
+    assert read_novelty(f) == {a: "new_candidate"}
+
+
+def test_malformed_novelty_lines_raise(tmp_path):
+    for bad in ("notahash  new_candidate", "a" * 64, "a" * 64 + "  a  b"):
+        f = tmp_path / "novelty.txt"
+        f.write_text(bad + "\n", encoding="utf-8")
+        with pytest.raises(ValueError):
+            read_novelty(f)
 
 
 def test_merge_skips_excluded_images(tmp_path, monkeypatch):

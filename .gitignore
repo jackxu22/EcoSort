@@ -25,6 +25,11 @@ ai/data/*
 # name. Same reasoning as the lists above: without this line the judgements
 # reach nobody, and every other clone silently imports the raw source classes.
 !ai/data/roboflow_verdicts.txt
+# Which Roboflow images carry anything new. Same reasoning again, and the
+# sharpest case of it: without this line another clone's fetcher refuses to
+# run at all, because roboflow.py treats a missing novelty file as fatal
+# rather than importing 14,466 images to find 1,992.
+!ai/data/roboflow_novelty.txt
 ai/runs/
 ai/configs/paths.yaml
 *.pt
