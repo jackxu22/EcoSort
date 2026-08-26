@@ -3,7 +3,7 @@
 
     <string name="destination_scan">Scan</string>
     <string name="destination_history">History</string>
-    <string name="destination_stats">Stats</string>
+    <string name="destination_impact">Impact</string>
 
     <string name="category_paper">Paper</string>
     <string name="category_plastic">Plastic</string>
@@ -27,6 +27,51 @@
     <string name="history_empty_title">Nothing scanned yet</string>
     <string name="history_empty">Save a detection from the Scan tab and it will show up here.</string>
     <string name="history_delete">Delete</string>
+
+    <!-- History & Stats tab (M1 mock skeleton, ui/history/) -->
+    <string name="history_filter_today">Today</string>
+    <string name="history_filter_this_week">This Week</string>
+    <string name="history_filter_all_time">All-time</string>
+    <string name="history_stat_total_label">Total Scanned</string>
+    <string name="history_stat_total_value">%1$d items</string>
+    <string name="history_stat_accuracy_label">Accuracy</string>
+    <string name="history_stat_accuracy_value">%1$s%%</string>
+    <!-- Shown when no Learn Mode guess has been judged yet. -->
+    <string name="history_stat_accuracy_unknown">\u2014</string>
+    <string name="history_breakdown_title">Category breakdown</string>
+    <string name="history_breakdown_row">%1$d \u00b7 %2$d%%</string>
+    <string name="history_list_title">Recent scans</string>
+    <string name="history_bin_recyclable">Blue Bin (Recyclable)</string>
+    <string name="history_bin_organic">Brown Bin (Organic)</string>
+    <string name="history_bin_general">Grey Bin (General)</string>
+    <string name="history_time_today">Today, %1$s</string>
+    <string name="history_time_yesterday">Yesterday, %1$s</string>
+
+    <!-- Gamification & Environmental Impact dashboard (M1 mock skeleton, ui/impact/) -->
+    <string name="impact_metrics_title">Your environmental impact</string>
+    <string name="impact_badges_title">Achievements</string>
+    <string name="impact_avatar_desc">User avatar</string>
+    <string name="impact_level_format">Level %1$d: %2$s</string>
+    <string name="impact_level_enthusiast">Eco Enthusiast</string>
+    <string name="impact_xp_progress">%1$d / %2$d XP</string>
+    <string name="impact_streak">%1$d Days Streak</string>
+    <string name="impact_metric_co2_title">CO₂ Avoided</string>
+    <string name="impact_metric_co2_value">%1$s kg CO₂e</string>
+    <string name="impact_metric_water_title">Water Preserved</string>
+    <string name="impact_metric_water_value">%1$s L</string>
+    <string name="impact_metric_trees_title">Trees Saved</string>
+    <string name="impact_metric_trees_value">%1$s Trees</string>
+    <string name="impact_badge_state_unlocked">Unlocked</string>
+    <string name="impact_badge_state_in_progress">In progress</string>
+    <string name="impact_badge_state_locked">Locked</string>
+    <string name="impact_badge_first_scan_title">First Scan</string>
+    <string name="impact_badge_first_scan_desc">Complete your first scan</string>
+    <string name="impact_badge_recycle_streak_title">Recycle Streak 3</string>
+    <string name="impact_badge_recycle_streak_desc">Scan 3 days in a row</string>
+    <string name="impact_badge_master_of_glass_title">Master of Glass</string>
+    <string name="impact_badge_master_of_glass_desc">Sort 20 glass items</string>
+    <string name="impact_badge_zero_waste_hero_title">Zero Waste Hero</string>
+    <string name="impact_badge_zero_waste_hero_desc">Reach 100 sorted items</string>
 
     <string name="stats_total">Total scans</string>
     <string name="stats_by_category">By category</string>
