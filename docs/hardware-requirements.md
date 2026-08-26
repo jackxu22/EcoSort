@@ -1,7 +1,7 @@
 # Hardware requirements
 
 - **Status**: draft
-- **Date**: 2026-08-25
+- **Date**: 2026-08-26
 - **Owner**: Haruto Iriyama (owns NFR1–NFR3 evidence)
 - **Traces to**: NFR1–NFR3, WBS 3.3, SCRUM-40
 
@@ -32,14 +32,59 @@ not to produce numbers.
 
 | ID | Requirement | Status |
 |----|-------------|--------|
-| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | not measured |
-| NFR2 | Performance: ≥30 FPS camera preview with ≥15 FPS inference (frame-skip) on the reference device | not measured — no FPS readout exists |
+| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.6259** — below target, and over 12 of 18 classes only |
+| NFR2 | Performance: ≥30 FPS camera preview with ≥15 FPS inference (frame-skip) on the reference device | inference **~15 FPS, met**; preview rate not measured |
 | NFR3 | Responsiveness: ≤3 s from app launch to first inference | not measured |
 
 NFR2 and NFR3 are carried over unchanged as a **floor**. The reference device is
 faster than the one originally named, so these thresholds are provisional: once
 first measurements exist, tighten them to match observed headroom rather than
 leaving a bar the hardware clears trivially.
+
+## Measurements
+
+### NFR2, inference rate — met, with no margin
+
+| | |
+|---|---|
+| Measured | ~15 FPS |
+| Device | POCO F6 (see above) |
+| Model | `models/0.1.0`, 18 classes (`classes_version` 0.5.0) |
+| Instrument | `AI n fps` readout on the Scan tab, counted over a one-second window in `ScanViewModel` |
+| Duration | short observation only — not a sustained run |
+
+**Read this number carefully.** `FrameSampler` runs the detector over every
+second frame, so against a 30 FPS preview the *ceiling* is 15. Sitting at ~15
+therefore says the phone keeps up with the sampling rate — it is not the phone's
+limit, and the true headroom is unknown.
+
+That also means **the requirement and the design ceiling are the same number**,
+so there is no margin: a single dropped frame reads as 14 and fails the bar
+without anything actually being wrong. Two ways out, and the choice belongs to
+the team because `WasteImageAnalyzer` is not this ticket's code:
+
+- sample every frame (`analyseEveryNthFrame = 1`), lifting the ceiling to ~30 at
+  roughly double the battery and thermal cost; or
+- keep sampling at 2 and accept a threshold that is permanently borderline.
+
+Still outstanding here: a **sustained** run. Thermal throttling appears after
+minutes, not seconds, so a short look cannot show it. Hold the camera open for
+several minutes and record whether ~15 survives.
+
+### NFR2, preview rate — not measured
+
+The readout covers the inference half only. The preview rate has to be counted
+where the frames arrive, in `WasteImageAnalyzer.analyze()`, before sampling
+discards half of them.
+
+### NFR1 — measured, below target
+
+`models/0.1.0/model_card.json` records `heldout_map50` **0.6259** and
+`heldout_map50_95` 0.4812, scored over **12 of the 18 classes**; the remaining
+six have no instances in the held-out set and are absent from the average rather
+than scored zero in it. The headline figure is therefore both **below the 0.85
+target** and **not an average over the full class list**. Both facts have to
+appear together wherever it is quoted.
 
 ## Delegate note
 
@@ -51,10 +96,12 @@ NNAPI is deprecated as of Android 15, and this device does not advertise
 
 1. Secure the second API 26+ device.
 2. Correct "Pixel 10" in ADRs 0001 and 0004.
-3. Add an FPS readout for both preview and inference rate — NFR2 cannot be
-   evidenced without it.
-4. Instrument launch-to-first-inference for NFR3.
-5. Re-measure latency on device. The only figure on record (ADR 0004: 7.32 →
+3. Measure the preview frame rate (NFR2's other half) in
+   `WasteImageAnalyzer.analyze()`. The inference readout is in place.
+4. Run a sustained (multi-minute) NFR2 measurement to expose thermal throttling.
+5. Decide the sampling rate: keep the ceiling at 15, or lift it to 30.
+6. Instrument launch-to-first-inference for NFR3.
+7. Re-measure latency on device. The only figure on record (ADR 0004: 7.32 →
    8.38 ms) is a desktop CPU through XNNPACK and is not a budget.
 
 ## Reproducing the device inventory

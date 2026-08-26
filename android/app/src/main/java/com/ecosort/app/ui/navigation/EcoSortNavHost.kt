@@ -7,6 +7,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.ecosort.app.ui.history.HistoryScreen
 import com.ecosort.app.ui.impact.ImpactScreen
+import com.ecosort.app.ui.learn.LearnScreen
 import com.ecosort.app.ui.scan.ScanScreen
 
 @Composable
@@ -20,6 +21,7 @@ fun EcoSortNavHost(
         modifier = modifier,
     ) {
         composable(TopLevelDestination.SCAN.route) { ScanScreen() }
+        composable(TopLevelDestination.LEARN.route) { LearnScreen() }
         composable(TopLevelDestination.HISTORY.route) { HistoryScreen() }
         composable(TopLevelDestination.IMPACT.route) { ImpactScreen() }
     }

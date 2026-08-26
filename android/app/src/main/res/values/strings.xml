@@ -2,6 +2,7 @@
     <string name="app_name">EcoSort</string>
 
     <string name="destination_scan">Scan</string>
+    <string name="destination_learn">Learn</string>
     <string name="destination_history">History</string>
     <string name="destination_impact">Impact</string>
 
@@ -83,6 +84,18 @@
     <string name="stats_total">Total scans</string>
     <string name="stats_by_category">By category</string>
     <string name="stats_empty">Per-category counts appear after the first saved scan.</string>
+
+    <!-- Learn tab. Bin guidance is per material; anything that has to differ
+         within one material keys off the model label instead. -->
+    <string name="learn_intro">EcoSort recognises five materials. Point the camera at an item and it tells you which one it is, and where it belongs.</string>
+    <string name="learn_bin_paper">Paper and cardboard recycling. Keep it dry and flatten boxes.</string>
+    <string name="learn_bin_plastic">Container recycling. Empty and rinse before binning.</string>
+    <string name="learn_bin_metal">Container recycling. Cans can be rinsed and crushed.</string>
+    <string name="learn_bin_glass">Glass recycling. Separate by colour where your council requires it.</string>
+    <string name="learn_bin_organic">Food and garden waste. Compost or use the green bin.</string>
+    <string name="learn_bin_unknown">Not recognised. Check your local guidance.</string>
+    <string name="learn_placeholder_title">More coming</string>
+    <string name="learn_placeholder_body">Learn Mode and the challenge screen are still being scoped (SCRUM-93).</string>
 
     <!-- Camera permission gate (ui/common/CameraPermission.kt) -->
     <string name="camera_permission_title">Camera access needed</string>

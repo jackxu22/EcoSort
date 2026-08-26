@@ -79,3 +79,20 @@ fun CategoryDisc(
         )
     }
 }
+
+/**
+ * Where the item belongs. Shown on Learn.
+ *
+ * Keyed on the coarse category, which is right for most items but not all --
+ * see the `beverage_carton` note in [WasteCategory]. Advice that has to differ
+ * within one material must key off the model label instead.
+ */
+@StringRes
+fun WasteCategory.binHintRes(): Int = when (this) {
+    WasteCategory.PAPER -> R.string.learn_bin_paper
+    WasteCategory.PLASTIC -> R.string.learn_bin_plastic
+    WasteCategory.METAL -> R.string.learn_bin_metal
+    WasteCategory.GLASS -> R.string.learn_bin_glass
+    WasteCategory.ORGANIC -> R.string.learn_bin_organic
+    WasteCategory.UNKNOWN -> R.string.learn_bin_unknown
+}
