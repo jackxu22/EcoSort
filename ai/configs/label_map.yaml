@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.6.0"
+version: "0.7.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
 # than at fetch time -- the four fetchers run independently and none of them
@@ -168,6 +168,38 @@ sources:
     # fetcher resizes. Hash the resized copy instead and every lookup misses
     # in silence: the review buys nothing and 285 cans come in under whatever
     # this table happens to say.
+    # The one per-source override in this file, and the mechanism is designed
+    # for it: filters_for() calls a per-source block "a documented exception",
+    # with the global block staying the definition of a deployment-like box.
+    # Only these two keys move; everything else in `filters:` still applies.
+    #
+    # min_box_area 0.005 -> 0.000625, which is one 8px stride cell at
+    # imgsz=320: (8/320)^2. Below that no P3 feature cell sees the object at
+    # all, so it is noise -- and this source does carry some, with straw and
+    # cardboard_box each holding a box of area 0.00000 and glass_bottle one of
+    # 0.00001, sub-pixel annotations that should go.
+    #
+    # Above that floor the global value was doing real damage here. It removed
+    # 49 of 106 plastic_bottle_cap boxes and 15 of 64 straw boxes, because
+    # plastic_bottle_cap's median area is 0.00556 -- the class sits almost
+    # exactly on the global threshold. Those three small classes exist so the
+    # annotation stays honest, not so the model scores well on them: a cap in
+    # a bottle photograph has to be labelled, or the detector learns the cap
+    # is background and the bottle suffers. An area bound drops the box and
+    # keeps the image, which is precisely that failure. A box too small to
+    # learn from still does its real job here, which is to not be background.
+    #
+    # max_box_area 0.9 -> 0.98. EcoSort's deployment case is one item held up
+    # to a phone camera, so an object filling the frame is the normal case for
+    # this source rather than an artefact. 0.98 still drops the boxes that
+    # cover the entire image and teach nothing about extent -- paper_sheet and
+    # food_can both carry boxes at exactly 1.00000 -- while keeping the
+    # close-ups. Together the two changes keep about 100 boxes the global
+    # bounds were discarding.
+    filters:
+      min_box_area: 0.000625
+      max_box_area: 0.98
+
     map:
       # --- The source name settles the material ---
       aluminum_can: aluminum_can
