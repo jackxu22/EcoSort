@@ -106,84 +106,84 @@ fun ScanScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            CameraPreview(
-                detector = detector,
-                onDetections = viewModel::onDetections,
+        if (uiState.mode == ScanMode.QUICK) {
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(MaterialTheme.shapes.extraLarge),
-            )
-            DetectionOverlay(
-                detections = uiState.detections,
-                frameWidth = uiState.frameWidth,
-                frameHeight = uiState.frameHeight,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Covers the preview until the first frame has actually been
-            // analysed. It doubles as the failure state: if the camera never
-            // binds, no frame ever arrives and this simply stays put, which
-            // beats a black rectangle with no explanation.
-            if (uiState.frameWidth == 0) {
-                Viewfinder(modifier = Modifier.fillMaxSize())
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                CameraPreview(
+                    detector = detector,
+                    onDetections = viewModel::onDetections,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.extraLarge),
+                )
+                DetectionOverlay(
+                    detections = uiState.detections,
+                    frameWidth = uiState.frameWidth,
+                    frameHeight = uiState.frameHeight,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (uiState.frameWidth == 0) {
+                    Viewfinder(modifier = Modifier.fillMaxSize())
+                }
+                AssistChip(
+                    onClick = {},
+                    label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp),
+                )
+                ScanStatusRow(
+                    inferenceFps = uiState.inferenceFps,
+                    detectionCount = uiState.detectionCount,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp),
+                )
             }
-            AssistChip(
-                onClick = {},
-                label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
-                leadingIcon = {
+
+            uiState.detections.forEach { detection ->
+                DetectionCard(
+                    detection = detection,
+                    autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
+                    onSave = { viewModel.saveDetection(detection) },
+                )
+            }
+
+            uiState.lastSaved?.let { record ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Icon(
                         Icons.Filled.CheckCircle,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(12.dp),
-            )
-            ScanStatusRow(
-                inferenceFps = uiState.inferenceFps,
-                detectionCount = uiState.detectionCount,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
-            )
-        }
-
-        uiState.detections.forEach { detection ->
-            DetectionCard(
-                detection = detection,
-                autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
-                onSave = { viewModel.saveDetection(detection) },
-            )
-        }
-
-        uiState.lastSaved?.let { record ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = stringResource(
-                        R.string.scan_last_saved,
-                        stringResource(record.category.displayNameRes()),
-                        (record.confidence * 100).roundToInt(),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    Text(
+                        text = stringResource(
+                            R.string.scan_last_saved,
+                            stringResource(record.category.displayNameRes()),
+                            (record.confidence * 100).roundToInt(),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+        } else {
+            LearnModeContent(modifier = Modifier.fillMaxWidth().weight(1f))
         }
 
         ScanModeSwitcher(
@@ -191,11 +191,13 @@ fun ScanScreen(
             onModeChange = viewModel::setMode,
         )
 
-        Button(
-            onClick = viewModel::simulateDetection,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.scan_simulate))
+        if (uiState.mode == ScanMode.QUICK) {
+            Button(
+                onClick = viewModel::simulateDetection,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.scan_simulate))
+            }
         }
     }
 }
@@ -284,9 +286,17 @@ private fun ScanModeSwitcher(
     }
 }
 
-/** Shown until the first analysed frame arrives, and for as long as none does. */
+/**
+ * Shown until the first analysed frame arrives, and for as long as none does.
+ * Also reused by Learn Mode's mock viewfinder (SCRUM-93) with its own text,
+ * since Learn Mode never analyses a frame at all in this pass.
+ */
 @Composable
-private fun Viewfinder(modifier: Modifier = Modifier) {
+internal fun Viewfinder(
+    modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.scan_placeholder_title),
+    subtitle: String = stringResource(R.string.scan_camera_placeholder),
+) {
     val frameColor = MaterialTheme.colorScheme.outlineVariant
     Box(
         modifier = modifier
@@ -405,3 +415,4 @@ private fun DetectionCard(
         }
     }
 }
+
