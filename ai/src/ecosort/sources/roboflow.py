@@ -295,6 +295,14 @@ def _write_image(src: Path, dst_dir: Path, stem: str, funnel: Funnel) -> Path:
     """
     from PIL import Image
 
+    # PIL refuses images over 2x its 89 MP bomb threshold and warns over 1x.
+    # This source's largest image is 108 MP -- exactly the case this module
+    # exists to shrink -- so it warns on every run today and would raise
+    # outright on anything past 179 MP. The images are a known archive on
+    # local disk, not untrusted input, so the guard buys nothing here and the
+    # cap is lifted rather than worked around.
+    Image.MAX_IMAGE_PIXELS = None
+
     with Image.open(src) as im:
         longest = max(im.size)
         if longest > MAX_SIDE:
