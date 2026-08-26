@@ -42,9 +42,15 @@ class WasteImageAnalyzer(
 
     private val converter = CameraFrameConverter()
     private val sampler = FrameSampler(analyseEveryNthFrame)
+
+    private val frameRateLogger = FrameRateLogger()
     private val busy = AtomicBoolean(false)
 
     override fun analyze(image: ImageProxy) {
+        // Counted before sampling or backpressure get a say, so this reflects
+        // what the camera actually delivers rather than what we chose to keep.
+        frameRateLogger.onFrame()
+
         // Sampled first, so the counter advances on every frame the camera
         // delivers rather than only on the ones inference had room for.
         if (!sampler.shouldAnalyse()) {
