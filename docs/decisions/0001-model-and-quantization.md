@@ -2,12 +2,17 @@
 
 - **Status**: accepted
 - **Date**: 2026-08-03
+- **Note (2026-08-27)**: this page said "Pixel 10" throughout. The team could
+  not source one; the reference device is now the POCO F6 (Snapdragon 8s
+  Gen 3) — see `docs/hardware-requirements.md`, which is authoritative for
+  every performance figure.
 - **Affects**: `ai/configs/train_yolo26n.yaml`, `10_export_litert.py`, the
   `models/` contract, the experiments chapter of the report
 
 ## Context
 
-EcoSort must run real-time (camera preview rate) waste detection on a Pixel 10,
+EcoSort must run real-time (camera preview rate) waste detection on the
+reference device,
 with the model executing on-device. YOLO26-n is the primary model; RF-DETR-Nano
 is an ablation comparison (not on the critical path, and the first thing to cut
 if the schedule tightens).
@@ -45,7 +50,8 @@ error when `imgsz % 32 != 0`, so the silent rounding cannot happen again.
   production pipeline, which makes the NFR1 numbers dirty.
 
 **Decision**: ship w8a32 for the first delivered version. If latency on the
-Pixel 10 misses the target, collect a separate calibration set that is **not**
+the reference device misses the target, collect a separate calibration set
+that is **not**
 part of the test set, move to w8a8, and record that in its own ADR.
 
 ## Decision 3: the model card is read from the artifact, not hand-written

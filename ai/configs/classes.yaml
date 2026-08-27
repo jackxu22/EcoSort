@@ -29,32 +29,20 @@ classes:
   - fruit               # 8
   - food_waste          # 9
   # --- Removed in 0.6.0 -----------------------------------------------------
-  # paper_cup, beverage_carton and foam_food_container were deleted here, and
-  # every label file in raw/ and the held-out tree was renumbered to match.
+  # paper_cup, beverage_carton and foam_food_container were here, at ids 7, 11
+  # and 12. All three were unmeasurable and never stopped being: 27, 13 and 5
+  # training boxes, the last two added in 0.4.0 as placeholders and never fed.
   #
-  # All three were unmeasurable and stayed that way. beverage_carton reached 13
-  # training boxes and foam_food_container 5 -- they were added in 0.4.0 as
-  # placeholders so the Android side could build against a stable list, and no
-  # source ever supplied them. paper_cup reached 27.
+  # Removal is the expensive direction, which is why 0.4.0 and 0.5.0 both
+  # appended instead: ids shift, and a stale label file is not out of range, so
+  # nothing raises. It was done because the migration could be checked -- every
+  # kept class held exactly the same box count before and after -- and because
+  # three dead output slots on a 2.4M-parameter model are not free.
   #
-  # Deleting a class is normally the wrong move here, because ids shift and a
-  # stale label file is not out of range, so nothing raises -- that is why 0.4.0
-  # and 0.5.0 both appended instead. It was done anyway because these three
-  # cost four output slots on a 2.4M-parameter model and returned nothing, and
-  # because the migration could be verified: every kept class held exactly the
-  # same box count before and after.
-  #
-  # The 54 images left holding no boxes went into excluded_manual.txt rather
-  # than staying as background samples. A paper cup taught as background
-  # suppresses plastic_cup, a drink carton suppresses cardboard_box, and a foam
-  # container suppresses plastic_food_container -- they look alike, and all
-  # three of those classes matter.
-  #
-  # `straw` was considered for the same cut and kept. It is unmeasurable too,
-  # but 88% of its boxes share an image with another object and 20 of those are
-  # plastic_cup -- deleting it would leave a straw sitting unlabelled beside a
-  # cup in the class with the worst recall in the project (0.160). See the note
-  # on the small-item classes below.
+  # The 54 images left with no boxes went to excluded_manual.txt rather than
+  # becoming background samples: a paper cup taught as background suppresses
+  # plastic_cup, a carton suppresses cardboard_box, a foam container suppresses
+  # plastic_food_container. They look alike, and those three all matter.
 
   # --- Appended in 0.5.0, from the Roboflow review --------------------------
   # Appended rather than slotted into their material groups, for the reason
@@ -97,12 +85,20 @@ classes:
   # class would teach the model that a cap alone is a bottle. A class each is
   # the only option that keeps both the annotation and the parent class intact.
   #
-  # They will read 0.0-something and 09_eval_heldout.py will keep them out of
-  # the headline mAP. That is the intended outcome, not a defect to fix.
+  # Their scores are noise and 09_eval_heldout.py keeps them out of the headline
+  # mAP, which is the intended outcome rather than a defect to fix. How much
+  # noise, measured over two retrains: plastic_cutlery read 0.927 on 11 held-out
+  # instances and then 0.699 on 10; straw read 0.016, then 0.102 on 5. Do not
+  # read a trend into any of it.
   - plastic_bottle_cap      # 12
-  - plastic_cutlery         # 13
-  - straw                   # 14
-  #
-  # `plastic_cutlery`, not `plastic_cultery`: the Roboflow source misspells it,
+  # `plastic_cutlery`, not `plastic_cultery`: the Roboflow source misspells it
   # and label_map.yaml maps the misspelling across. This file is the contract
   # the Android side builds against, so it spells the word correctly.
+  - plastic_cutlery         # 13
+  # `straw` was considered for deletion in 0.6.0 alongside the three above and
+  # kept, on measurement: only 12% of its boxes are alone in their image, and 20
+  # of the rest share one with a plastic_cup. Deleting it would leave a straw
+  # unlabelled beside a cup in the weakest class in the model -- plastic_cup
+  # scores 0.075 at precision 0.314 and recall 0.053 -- which is the failure
+  # this whole group exists to prevent.
+  - straw                   # 14

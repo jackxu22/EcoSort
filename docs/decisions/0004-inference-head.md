@@ -2,7 +2,9 @@
 
 - **Status**: accepted
 - **Date**: 2026-08-21
-- **Affects**: `10_export_litert.py`, `09_eval_heldout.py`, `models/0.1.0/`, the
+- **Affects**: `10_export_litert.py`, `09_eval_heldout.py`, the shipped model
+  (`models/0.1.0/`, overwritten on every retrain while versioning is
+  suspended), the
   Android detector, the experiments chapter
 
 ## Context
@@ -92,8 +94,11 @@ above `0.7` (0.5182 against 0.5162), so 0.6 is the baked-in default.
    either means re-exporting. This is the one genuinely irreversible cost, and
    both values are recorded in the model card so nobody has to guess.
 2. **Latency rises ~14%** — 7.32 ms to 8.38 ms per frame. That is a desktop CPU
-   through XNNPACK, not a Pixel 10, and it is not the 1.0 ms PyTorch figure
-   quoted elsewhere. **Re-measure on device before treating it as a budget.**
+   through XNNPACK, not the reference device, and it is not the 1.0 ms PyTorch
+   figure quoted elsewhere. **Re-measure on device before treating it as a
+   budget.** Still not done as of 2026-08-27: `docs/hardware-requirements.md`
+   carries it as an open item, and the reference device is a POCO F6 rather
+   than the Pixel 10 this page used to name.
 
 ## Consequence to watch: a third combination silently produces garbage
 

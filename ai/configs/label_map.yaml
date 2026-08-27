@@ -9,18 +9,28 @@
 version: "0.8.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
-# than at fetch time -- the four fetchers run independently and none of them
-# knows what the others contributed, so only the merge can see a total.
+# than at fetch time -- the fetchers run independently and none of them knows
+# what the others contributed, so only the merge can see a total.
 #
 # Why these two: enabling `Tin can` and `Plastic bag` made FiftyOne re-pull Open
 # Images, which also brought in the organic categories in full. `fruit` went
 # 1257 -> 10289 boxes and `food_waste` 613 -> 4556, together 58% of the whole
-# training set -- for two classes with zero held-out instances and, per the
-# Malaysian collection schemes, no separate household bin to sort into. Spending
-# most of the model's capacity there starves the classes that matter.
+# training set -- for two classes that then had zero held-out instances and,
+# per the Malaysian collection schemes, no separate household bin to sort into.
+# Spending most of the model's capacity there starves the classes that matter.
+# (They have held-out instances now, 257 and 251, because the carve balances by
+# class. That means they are measured, not that a user needs them sorted.)
 #
-# 1500 puts them level with plastic_bottle (1135), glass_bottle (1082) and
-# plastic_bag (1088) rather than an order of magnitude above.
+# 1500 was chosen to put them level with plastic_bottle (1135), glass_bottle
+# (1082) and plastic_bag (1088) rather than an order of magnitude above.
+#
+# THAT IS NO LONGER WHAT IT DOES. Those three have since been cut by the manual
+# review and by two recarves -- 823, 946 and 732 as of 2026-08-27 -- so the two
+# capped classes now sit at roughly twice the size of the classes they were
+# meant to match, second and third largest in the set behind cardboard_box. The
+# ceiling needs lowering to about 800 to mean what this paragraph says. Left
+# alone for now because changing it moves every class's share at once, which is
+# not a thing to do in the same round as a data review.
 #
 # The cap drops whole images and never strips labels: an unlabelled object in a
 # kept image teaches the detector that the object is background, which is worse
@@ -38,6 +48,20 @@ filters:
   exclude_is_depiction: true
   # Shots of the inside of an object (Open Images' IsInside).
   exclude_is_inside: true
+  # Fractions of the image area. Both bounds matter, for different reasons --
+  # this is the derivation ecosort.sources.Filters points here for.
+  #
+  # min 0.005 is about 22x22 px at imgsz 320. Below roughly that a box is too
+  # small for the model to resolve at this input size, so it costs capacity and
+  # returns a detection nobody could act on.
+  #
+  # max 0.9 drops the box that is the whole photograph. Those teach nothing
+  # about where an object ends, which is the only thing a detector does that a
+  # classifier does not.
+  #
+  # The roboflow block overrides both, and its reasoning is the exception that
+  # proves these: its small-item classes sit right on the min bound, and its
+  # deployment case really is an object filling the frame.
   min_box_area: 0.005
   max_box_area: 0.9
   openimages_source_whitelist: []
@@ -282,16 +306,43 @@ sources:
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.
 #
+# READ THIS FIRST. Four entries below were written when the class list was
+# smaller, and the classes they describe now EXIST and are starving. They are
+# no longer refusals, they are unmapped data:
+#
+#   Plastic bottle cap    209  ->  plastic_bottle_cap, which holds 25 boxes
+#   Plastic straw         157  ->  straw, which holds 29
+#   Crisp packet           39  ->  snack_bag, which holds 170
+#   Disposable food ctnr.
+#     + Spread tub
+#     + Other plastic ctnr.
+#     + Tupperware          57  ->  plastic_food_container, which holds 240
+#
+# The first two would multiply their class by eight and by five. Both are
+# currently unmeasurable and were kept in classes.yaml specifically so that a
+# cap or a straw in someone else's photograph gets labelled rather than taught
+# as background -- an argument that gets much stronger with data behind it.
+#
+# Not mapped here because that is a taxonomy call and this file is not the
+# place to make one silently. Two things to check before making it: whether
+# TACO's caps survive min_box_area (the note below says most will not, and it
+# has never been measured), and whether TACO's `Plastic straw` means the same
+# object as Roboflow's `straw`.
+#
 #   Cigarette              667  biggest category in TACO, and irrelevant to us
 #   Unlabeled litter       517  no material information at all
 #   Other plastic          273  no shape or material to go on
 #   Broken glass           138  not something a user picks up and sorts
-#   Plastic bottle cap     209  }
-#   Metal bottle cap        80  } caps and pop tabs are tiny -- most fall below
-#   Pop tab                 99  } min_box_area anyway. Revisit if the product
-#   Metal lid               10  } direction makes small metal parts matter.
-#   Plastic lid             77  }
-#   Plastic straw          157  low value, easily confused with pens/sticks
+#   Plastic bottle cap     209  }  SUPERSEDED -- see the note at the top of this
+#   Metal bottle cap        80  }  block. Written when none of these had a
+#   Pop tab                 99  }  class. plastic_bottle_cap exists now, and
+#   Metal lid               10  }  the "revisit if the product direction
+#   Plastic lid             77  }  changes" condition has been met.
+#                               }  Metal caps, pop tabs and lids still have no
+#                               }  class and stay out.
+#   Plastic straw          157  SUPERSEDED -- `straw` exists now. The original
+#                               reason, "easily confused with pens/sticks", is
+#                               still worth testing before mapping it.
 #   Styrofoam piece        112  loose broken fragments of foam, not containers.
 #                               It was tempting to point these at
 #                               foam_food_container for the volume, which is the
@@ -301,12 +352,16 @@ sources:
 #                               been fed, so the temptation is gone with it.
 #   Foam cup                13  a drinking vessel, not a food container.
 #   Tissues                 42  contaminated paper, not recyclable
-#   Crisp packet            39  see the warning about film and wrappers below
-#   Disposable food ctnr.   38  }
-#   Spread tub               9  } rigid plastic tubs and boxes. Distinct from
-#   Other plastic ctnr.      6  } the FOAM containers now mapped above; they
-#   Tupperware               4  } look nothing alike and should not share a
-#                               } class. 57 between them, so still no source.
+#   Crisp packet            39  SUPERSEDED -- `snack_bag` exists now and a crisp
+#                               packet is one. The film-and-wrappers warning
+#                               below is why it belongs there and not in
+#                               plastic_bag.
+#   Disposable food ctnr.   38  }  SUPERSEDED -- rigid plastic tubs and boxes,
+#   Spread tub               9  }  which is what plastic_food_container is.
+#   Other plastic ctnr.      6  }  This note used to distinguish them from
+#   Tupperware               4  }  foam_food_container, a class 0.6.0 deleted
+#                               }  unfed; the distinction it was making is now
+#                               }  the whole definition of the surviving one.
 #
 # --------------------------------------------------------------------------
 # WARNING, and a mistake to learn from.

@@ -68,10 +68,22 @@ same can would not help.
 
 **It came out at mAP50 0.946 on 179 held-out instances — the top tier of the
 model**, within 0.002 of `plastic_bottle` (0.948) and above `glass_bottle`
-(0.890), on roughly a quarter of their training boxes. (Run `yolo26n_320_c12`;
-later runs move these by a point or two and reorder the top three, which changes
-nothing here. `README.md` carries the current numbers.)
+(0.890), on roughly a quarter of their training boxes. (Run `yolo26n_320_c12`.)
 
 Dropping two thirds of that class's training data cost it nothing measurable.
 That is the strongest evidence available that the threshold is right, and the
 question is closed.
+
+*Correction, 2026-08-27.* Those three figures were scored against a held-out set
+later found to be 59.8% contaminated with near-duplicates of the training data —
+which is this ADR's own subject arriving from the other direction, and it means
+the numbers that closed the question were inflated by the very thing the
+threshold exists to remove.
+
+The conclusion holds anyway, and now on cleaner evidence. Across three retrains
+and two fresh carves, `aluminum_can` has stayed in the top tier while remaining
+one of the smallest classes with real data: **0.811 on 460 training boxes** at
+the last measurement, above `plastic_bottle` (0.684 on 823) and `cardboard_box`
+(0.548 on 3,786). The claim was never "0.946"; it was "cutting this class to a
+quarter of its data did not hurt it", and four rounds of measurement have not
+contradicted that.
