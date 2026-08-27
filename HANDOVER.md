@@ -1,8 +1,16 @@
 # EcoSort handover — 2026-08-27
 
 The class list is 15, the model is retrained against it, a manual quality pass
-over the whole library is partly done, and both check suites are green. This
-document is what the next person needs to not undo any of it.
+over the whole library is partly done, and both check suites are green.
+
+**The next session is about adding data** — a new public set, more of Open
+Images, or pulling the usable part out of COCO by hand. Start at "Next up:
+adding data" below; the rest of this document is the state that work has to fit
+into without undoing any of it.
+
+The MVP demo moved to Fri 2026-09-04. The M1 thin slice was already finished
+before the original date, so that week is slack against the final deliverable
+rather than time the MVP needs.
 
 ---
 
@@ -134,6 +142,126 @@ Overall precision 0.746, recall 0.577 — the model is conservative. When it
 speaks it is usually right; it misses more than four in ten of what is there.
 For a scanning app that means the user often has to hold the item up twice, and
 it is the number least visible in any per-class table.
+
+---
+
+## Next up: adding data
+
+The work after this handover is finding more data — a new public set, more of
+Open Images, or pulling the usable part out of COCO by hand. This section is
+what the repo already knows about doing that.
+
+### Read this before choosing a source
+
+**Cluster the candidate against the library before spending any effort on its
+class list.** The Roboflow set looked like 14,466 images and was 86% redundant:
+4,718 byte-identical to Drinking Waste, 7,552 its own augmentations, 1,992 new.
+The class-mapping review happened before that was measured, and most of it was
+work on images that were never going to be imported.
+
+`ecosort-roboflow-probe` is the FiftyOne dataset that pass produced and it is
+persistent, so the method is there to copy: build a probe dataset from the
+candidate, run the same near-duplicate clustering against `raw/`, and count what
+survives before deciding anything else.
+
+**And do not trust the clustering to clean up after an import.** Threshold 0.2
+catches byte-identical copies completely and augmented copies only 90.4%. If a
+candidate is mostly redundant, filter at import time the way
+`05_fetch_roboflow.py` does, using a recorded verdict file — not afterwards.
+
+### The cheapest data available is already in the repo
+
+Before looking outside, four classes have unmapped data sitting in TACO, which
+is already fetched, already licensed, and already in `label_map.yaml`:
+
+| class | training boxes | unmapped in TACO |
+|---|---|---|
+| `plastic_bottle_cap` | 25 | **209** |
+| `straw` | 29 | **157** |
+| `snack_bag` | 170 | 39 |
+| `plastic_food_container` | 240 | 57 |
+
+The block that refuses them is marked SUPERSEDED with what to check first. This
+costs one edit to `label_map.yaml` and a re-run of `02_fetch_taco.py`, against
+days of work for a new source.
+
+### Four ways a source arrives, and which to copy
+
+| source | mechanism | copy it when |
+|---|---|---|
+| `openimages`, `coco` | `foz.load_zoo_dataset` | the set is in the FiftyOne Zoo |
+| `taco` | annotations from GitHub, images from Flickr URLs | the set is a JSON manifest plus remote images |
+| `hf_garbage` | `pd.read_parquet` off the Hub | the set is a HuggingFace parquet |
+| `drinking_waste` | manual download, then read YOLO `.txt` | the set needs a login and ships YOLO already |
+| `roboflow` | manual download, read files directly, **no FiftyOne** | the set is too big to hold in a FiftyOne dataset at full size |
+
+The first four all end the same way: build a FiftyOne dataset, filter it with
+views, `export(dataset_type=fo.types.YOLOv5Dataset)`. Copy `drinking_waste.py`
+for a YOLO-format download and `hf_garbage.py` for anything else.
+
+`roboflow.py` is the exception and only worth copying if the same constraint
+applies: 16.5 GB unpacked with a 108 MP image in it, which would not fit through
+a FiftyOne export at full size on a 24 GB WSL instance. It resizes on the way
+in, which is why it also has to read its verdict files on the *source* bytes.
+
+### More Open Images
+
+`01_fetch_openimages.py` already runs; the limit is `label_map.yaml`, not the
+fetcher. 0002 cut this source down to `Box` plus the organic categories because
+its classes describe shape and ours describe material — `Bottle` is roughly half
+glass, and no mapping can split it.
+
+So "more Open Images" means one of:
+
+- **more of what is already mapped** — raise `--max-samples`, but `fruit` and
+  `food_waste` are already at their `class_caps` ceiling, so more of those
+  changes nothing
+- **a new Open Images class that is material-unambiguous by name** — the bar
+  0002 set, and the reason `Tin can` and `Plastic bag` were later allowed back
+- **a shape-labelled class plus per-image review** — the `can` / `plastic_box`
+  pattern from Roboflow: map nothing by name, decide by eye, record the verdicts
+  keyed by hash
+
+The third is the one that would open up `Bottle`. It is also the most work, and
+`roboflow_verdicts.txt` plus `read_verdicts()` are the machinery for it.
+
+### COCO by hand
+
+COCO is `enabled: false`, not deleted, precisely so this stays possible. Its
+`cup` mixes ceramic, glass, paper and plastic, and ceramic is not a class we
+have — which is the per-image review case again.
+
+`make data-coco` runs its fetcher alone. Note that after any COCO import the
+near-duplicate pass must re-run before a carve, and that COCO overlaps Open
+Images more than either overlaps the material-aware sources.
+
+### The order that avoids rework
+
+1. Probe and cluster the candidate. Count what is actually new.
+2. Decide the class mapping — that is a taxonomy call and belongs to the user.
+3. Import. If the source is mostly redundant, filter at import.
+4. `review.py --near-duplicates` — the library grew, so the coverage stamp is
+   stale and `06_carve_heldout.py` will refuse until this runs.
+5. **Review by hand now, before carving.** A rejection made after a carve
+   reaches training and nothing else.
+6. `make carve` → `07_merge_split.py` → `make train` → export.
+
+Steps 4 and 5 in the other order is what left 53 rejections unable to take
+effect this round.
+
+### Things that will bite
+
+- **A new file keyed by hash needs its own `.gitignore` negation.** `ai/data/*`
+  is excluded wholesale and there are four negations already.
+- **Which hash space.** Read the file before the fetcher touches the image and
+  it is a zoo hash; read it after and it is a raw hash. Mixing them misses every
+  lookup without raising.
+- **Adding a class is cheap, deleting one is not.** Append and no existing label
+  file needs touching. Remove from the middle and every label file in `raw/` and
+  the held-out tree has to be renumbered — doable, verified once, but a day's
+  care rather than an edit.
+- **`class_caps` is due a change anyway.** 1500 was set to match classes that
+  are now 823, 946 and 732. Any new data changes that arithmetic again.
 
 ---
 
