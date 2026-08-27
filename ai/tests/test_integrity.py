@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from ecosort.classes import class_to_id, load_classes, write_labels_txt
+from ecosort.labels import iter_label_lines, read_class_ids
 from ecosort.integrity import (
     append_excluded_manual,
     assert_test_set_current,
@@ -650,6 +651,51 @@ def test_malformed_lines_raise(tmp_path):
         f.write_text(bad + "\n", encoding="utf-8")
         with pytest.raises(ValueError):
             read_verdicts(f)
+
+
+# --------------------------------------------------------------------------
+# Reading a YOLO label file
+#
+# One parser, because there were four and two of them could not survive a BOM.
+# `test_a_bom_does_not_break_the_first_class_id` is the one that matters: the
+# drift was invisible until a file picked one up, and then half the pipeline
+# raised `invalid literal for int()` while the other half carried on.
+
+
+def test_label_lines_carry_their_line_number(tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_text("0 0.5 0.5 0.2 0.2\n\n\n3 0.1 0.1 0.1 0.1\n", encoding="utf-8")
+
+    assert list(iter_label_lines(f)) == [
+        (1, ["0", "0.5", "0.5", "0.2", "0.2"]),
+        (4, ["3", "0.1", "0.1", "0.1", "0.1"]),
+    ]
+
+
+def test_a_bom_does_not_break_the_first_class_id(tmp_path):
+    """A Windows editor has done this to a file in this project before -- see
+    test_manifest_tolerates_bom."""
+    f = tmp_path / "a.txt"
+    f.write_bytes("﻿0 0.5 0.5 0.2 0.2\n".encode("utf-8"))
+
+    assert read_class_ids(f) == [0]
+
+
+def test_a_float_class_id_still_counts(tmp_path):
+    """Third-party exporters write `6.0`. YOLO accepts it, so a count should
+    not stop on it."""
+    f = tmp_path / "a.txt"
+    f.write_text("6.0 0.5 0.5 0.2 0.2\n", encoding="utf-8")
+
+    assert read_class_ids(f) == [6]
+
+
+def test_an_empty_label_file_yields_nothing(tmp_path):
+    f = tmp_path / "a.txt"
+    f.write_text("\n  \n", encoding="utf-8")
+
+    assert list(iter_label_lines(f)) == []
+    assert read_class_ids(f) == []
 
 
 # --------------------------------------------------------------------------

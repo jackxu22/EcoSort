@@ -4,8 +4,9 @@
     python ai/scripts/06_carve_heldout.py --dry-run     # report, write nothing
     python ai/scripts/06_carve_heldout.py               # carve and write
 
-The held-out set this replaces was carved before several things were known, and
-measuring it afterwards showed what that cost:
+Carving is routine now -- the set is redrawn whenever the library changes
+enough to matter. What is not routine is the failure that shaped this script,
+from the set carved before 2026-08-24 and measured afterwards:
 
 - **59.8% of its images had a near-duplicate in the training set.** Not the same
   file -- a burst frame, a re-encode, the same object a few degrees round --
@@ -14,10 +15,10 @@ measuring it afterwards showed what that cost:
   affected scoring 0.938, plastic_bottle 78% scoring 0.953, and cardboard_box
   11% scoring 0.575. The cleanest class was the lowest-scoring one, which is
   the wrong way round unless the others were being measured on memory.
-- **Four of the thirteen classes had no instances in it at all**, so they were
-  trained and never evaluated.
-- **Three more had 8 to 17**, enough for paper_cup to move 0.036 -> 0.220
-  between two runs that differed only in batch size.
+- **Four of the thirteen classes of the day had no instances in it at all**, so
+  they were trained and never evaluated.
+- **Three more had 8 to 17**, enough for paper_cup (a class since deleted) to
+  move 0.036 -> 0.220 between two runs that differed only in batch size.
 
 Near-duplicates are not this script's job, and clustering here never worked as
 well as it read. It grouped the pool, copied one representative per chosen

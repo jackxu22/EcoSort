@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch dmedhi/garbage-image-classification-detection and map it to our 5 classes.
+"""Fetch dmedhi/garbage-image-classification-detection and map it to our classes.
 
 CC-BY-4.0, 3094 train rows of 640x640 tabletop photos with material-level
 classes. It exists in the pipeline to cover glass, which TACO barely has (83

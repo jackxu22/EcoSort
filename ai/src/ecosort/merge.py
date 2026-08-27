@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ecosort.classes import class_to_id, load_classes
+from ecosort.labels import LABEL_FIELDS, iter_label_lines, read_class_ids
 from ecosort.integrity import (
     IMAGE_SUFFIXES,
     MANIFEST_PATH,
@@ -154,16 +155,11 @@ def validate_labels(pairs: list[Pair], num_classes: int) -> None:
     for pair in pairs:
         if pair.label is None:
             continue
-        for lineno, raw in enumerate(
-            pair.label.read_text(encoding="utf-8").splitlines(), 1
-        ):
-            line = raw.strip()
-            if not line:
-                continue
-            parts = line.split()
-            if len(parts) != 5:
+        for lineno, parts in iter_label_lines(pair.label):
+            if len(parts) != LABEL_FIELDS:
                 raise ValueError(
-                    f"{pair.label}:{lineno} is not a 5-column YOLO label: {raw!r}"
+                    f"{pair.label}:{lineno} is not a "
+                    f"{LABEL_FIELDS}-column YOLO label: {' '.join(parts)!r}"
                 )
             cid = int(parts[0])
             if not 0 <= cid < num_classes:
@@ -217,10 +213,7 @@ def apply_relabels(
             by_id[to_id[source]] = (to_id[target], f"{source}={target}")
 
         out, hits = [], 0
-        for line in pair.label.read_text(encoding="utf-8").splitlines():
-            parts = line.split()
-            if not parts:
-                continue
+        for _, parts in iter_label_lines(pair.label):
             cid = int(parts[0])
             if cid in by_id:
                 new_id, rule = by_id[cid]
@@ -305,11 +298,8 @@ def apply_class_caps(
     for _, pair in unique:
         per: dict[int, int] = {}
         if pair.label is not None and pair.label.exists():
-            for line in pair.label.read_text(encoding="utf-8-sig").splitlines():
-                line = line.strip()
-                if line:
-                    cid = int(line.split()[0])
-                    per[cid] = per.get(cid, 0) + 1
+            for cid in read_class_ids(pair.label):
+                per[cid] = per.get(cid, 0) + 1
         counts_per_image.append(per)
 
     cap_by_id = {names.index(c): n for c, n in caps.items() if c in names}

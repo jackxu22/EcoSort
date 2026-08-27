@@ -1,4 +1,4 @@
-"""Roboflow's AI-Smart Recycling Assitant -> EcoSort's 18 classes, YOLOv5 export.
+"""Roboflow's AI-Smart Recycling Assitant -> EcoSort's classes, YOLOv5 export.
 
 goeys-workspace/ai-smart-recycling-assitant, CC BY 4.0. 14,466 images already
 annotated in YOLO format across 25 classes, of which only 1,992 carry anything
@@ -13,7 +13,8 @@ images reached raw/, 7,748 of them already known to be redundant, and the pass
 at threshold 0.2 still let 399 through, because an augmented copy sits further
 from its original in embedding space than the threshold reaches. That is 26%
 of what was kept, and padding a class with copies of its own images is exactly
-what left cardboard_box with the most data and the worst score in the project.
+what left cardboard_box with more training data than any other class and a
+score that has never once reflected it.
 
 This module does NOT go through FiftyOne, unlike every other source here, and
 that is deliberate. The archive is 16.5 GB unpacked and its largest image is

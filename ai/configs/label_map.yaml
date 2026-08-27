@@ -218,12 +218,11 @@ sources:
       #
       # cardboard_box: unlike Open Images' `Box`, this source names the
       # material, so it does not drag in the wooden crates and plastic bins
-      # that 0002 blames for cardboard_box scoring 0.414 on 3,924 boxes --
-      # the most data and the worst score in the project. This data is
-      # cleaner than what the class already holds rather than more of the
-      # same. It is still an addition to the class 0002 says to fix before
-      # feeding, so watch which way the score moves after the retrain; if it
-      # does not improve, this mapping is the first thing to pull.
+      # 0002 blames for cardboard_box being the largest class and among the
+      # worst. It contributes 122 boxes against Open Images' 3,917, which is
+      # the answer to the question this note used to ask: two retrains later
+      # the class has not improved, and 122 clean boxes were never going to
+      # move it. The `Box` mapping is what to change, not this line.
       cardboard_box: cardboard_box
       #
       # chemical_plastic_bottle: cleaner and detergent bottles, opaque HDPE
@@ -252,8 +251,8 @@ sources:
       #
       # Accepted, because the scale is not plastic_bag's. That class went
       # wrong at 73% contamination and scores 0.101; this is 23%. The two
-      # alternatives cost more than they save: a nineteenth class slot right
-      # after the list was frozen at eighteen, or per-image logic in the
+      # alternatives cost more than they save: one more class slot on a model
+      # already carrying three it cannot measure, or per-image logic in the
       # fetcher for 26 boxes.
       #
       # plastic_cup goes 27 -> 289 boxes this round, its first real data. If
@@ -320,13 +319,15 @@ sources:
 #
 # They were mapped into `plastic_bag` anyway, and the comment was never
 # updated. The warning turned out to be exactly right: 711 of plastic_bag's
-# 973 annotations are film and wrappers rather than bags, the class is a
-# visual grab-bag, and it scores mAP50 0.101 -- the worst of any class with
-# real data behind it.
+# 973 annotations were film and wrappers rather than bags, the class is a
+# visual grab-bag, and at the time it scored mAP50 0.101 -- the worst of any
+# class with real data behind it.
 #
-# The mapping is left as-is for now so the number keeps its meaning across
-# runs, but `plastic_bag` should either be narrowed back to actual bags or
-# renamed to something honest about what it contains.
+# It has since recovered to around 0.4, which is not the same as being fixed:
+# the manual review threw out a slice of it and the held-out set has been
+# recarved twice, so the number and the thing it measures both moved. The
+# class is still a grab-bag. `plastic_bag` should either be narrowed back to
+# actual bags or renamed to something honest about what it contains.
 # --------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
@@ -341,13 +342,23 @@ sources:
 # Waste, HF garbage), Open Images is reduced to `Box` plus the organic
 # categories, and COCO is disabled. `Bottle`, `Wine glass` and COCO's `cup` are
 # no longer mapped at all. Held-out mAP50 came out at 0.924 for plastic_bottle
-# and 0.886 for glass_bottle.
+# and 0.886 for glass_bottle -- on a held-out set later found to be 59.8%
+# contaminated with near-duplicates of the training data, so treat those two
+# figures as the reason the carve was rebuilt rather than as results.
 #
-# STILL OPEN: `Box` is the one shape-labelled mapping left in the dataset. It
-# was spot-checked by eye and kept, but cardboard_box now holds 41% of all
-# training annotations and still scores only 0.575 -- more data than any other
-# class and a middling score, which points at label noise rather than scarcity.
-# Before adding data to that class, re-check the mapping:
+# STILL OPEN, and now with evidence on both sides: `Box` is the one
+# shape-labelled mapping left in the dataset. cardboard_box has been the
+# largest class and among the worst-scoring through every round since.
+#
+# The 2026-08-27 retrain is the sharpest test it has had. Its held-out set is
+# 92% Open Images for this class, against 5% the round before, so training and
+# evaluation finally matched -- and the score went DOWN. Failing on its own
+# distribution is much harder to explain away than failing on someone else's.
+# A hand review the same day rejected 482 of its boxes, which did not move it
+# either; 3,917 of the remaining 4,256 are still `Box`.
+#
+# So: narrow or drop this mapping. Adding to the class has now been tried
+# twice. To look before cutting:
 #
 #   python ai/scripts/01_fetch_openimages.py --split validation --max-samples 200
 #   python ai/scripts/review.py --build --launch    # then page through Box

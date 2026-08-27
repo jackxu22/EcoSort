@@ -1,4 +1,4 @@
-"""Drinking Waste Classification (Kaggle) -> EcoSort's 5 classes, YOLOv5 export.
+"""Drinking Waste Classification (Kaggle) -> EcoSort's classes, YOLOv5 export.
 
 arkadiyhacks/drinking-waste-classification: ~4800 photographs of single drink
 containers, already annotated in YOLO format. It is the closest public source

@@ -21,8 +21,9 @@ Three things this reports that ultralytics does not:
    because that is the number most likely to be quoted without its caveat.
 3. **An overall that excludes classes with too few held-out instances to
    score.** `06_carve_heldout.py` already marks those UNMEASURABLE; this script
-   used to average them in regardless, which for models/0.1.0 meant reporting
-   0.520 over 13 classes when the nine measurable ones averaged 0.629. Both
+   used to average them in regardless, which for the 13-class model of
+   2026-08-24 meant reporting 0.520 over 13 classes when the nine measurable
+   ones averaged 0.629. Both
    scripts now take the threshold from `ecosort.measurement`, which is the
    whole point -- there is deliberately no flag to override it here, because a
    threshold two scripts can disagree about is how this went wrong the first

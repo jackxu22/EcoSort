@@ -8,12 +8,17 @@ more source data, not a different carve."
 overall figure like any other, so the number most likely to be quoted was the
 one most distorted by classes nobody could measure.
 
-For models/0.1.0 the gap was 0.109 mAP50. Four classes had 2, 4, 8 and 12
-held-out instances; `foam_food_container` happened to score 0.595 on its two,
-and the tool printed "overall mAP50 0.520, averaged over 13 of 13 classes"
-while the nine classes that could actually be measured averaged 0.629. The
-caveat lived in README.md, which is to say it lived nowhere a script could
-enforce it.
+On the 13-class model of 2026-08-24 the gap was 0.109 mAP50. Four classes had
+2, 4, 8 and 12 held-out instances; `foam_food_container` -- a class deleted
+unfed in 0.6.0, which is the same story from the other end -- happened to score
+0.595 on its two, and the tool printed "overall mAP50 0.520, averaged over 13
+of 13 classes" while the nine classes that could actually be measured averaged
+0.629. The caveat lived in README.md, which is to say it lived nowhere a script
+could enforce it.
+
+(That model shipped as 0.1.0, but do not go looking: versioning is suspended
+while the class list moves, so 0.1.0 is overwritten on every retrain and now
+holds something else entirely.)
 
 Neither script was wrong on its own. They each had their own idea of what
 counts as measured, and only one of them said so out loud. This module is the
@@ -24,13 +29,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ecosort.labels import iter_label_lines
+
 # Below this many held-out instances a class is being sampled, not measured.
 #
 # The figure is the one 06_carve_heldout.py has always used; the point of
 # moving it here is that there is now exactly one of it. It is not a magic
 # number either -- it is roughly where a single image stops swinging the class.
-# On 8 instances, paper_cup moved 0.036 -> 0.220 between two runs that differed
-# only in batch size.
+# On 8 instances, paper_cup (since deleted) moved 0.036 -> 0.220 between two
+# runs that differed only in batch size. The classes below the line still do
+# it: plastic_cutlery read 0.927 on 11 instances one round and 0.699 on 10 the
+# next, across a retrain that changed nothing about how cutlery was handled.
 MIN_HELDOUT_INSTANCES = 30
 
 LABEL_SUFFIX = ".txt"
@@ -93,12 +102,7 @@ def count_instances(labels_dir: Path, names: list[str]) -> dict[str, int]:
     """
     counts = {name: 0 for name in names}
     for label_file in sorted(labels_dir.glob(f"*{LABEL_SUFFIX}")):
-        for line_number, line in enumerate(
-            label_file.read_text(encoding="utf-8-sig").splitlines(), start=1
-        ):
-            parts = line.split()
-            if not parts:
-                continue
+        for line_number, parts in iter_label_lines(label_file):
             class_id = int(float(parts[0]))
             if not 0 <= class_id < len(names):
                 # Stale held-out labels: ids written against a different

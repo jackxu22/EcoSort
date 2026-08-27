@@ -60,8 +60,8 @@ VERDICTS_PATH = DATA_DIR / "roboflow_verdicts.txt"
 # space to survive the threshold, so the pass cannot be the only defence.
 #
 # 399 stray copies inside 1,514 kept images is 26%, and inflating a class with
-# copies of its own images is exactly what left cardboard_box with the most
-# data and the worst score. So the clustering verdict is recorded here and the
+# copies of its own images is exactly what left cardboard_box with more
+# training data than any other class and a score that has never reflected it. So the clustering verdict is recorded here and the
 # fetcher honours it, rather than being rediscovered from a raw/ tree that
 # should never have held those images.
 NOVELTY_PATH = DATA_DIR / "roboflow_novelty.txt"
@@ -218,6 +218,19 @@ def assert_no_leakage(
         )
 
 
+_HEX = frozenset("0123456789abcdef")
+
+
+def is_sha256(token: str) -> bool:
+    """A lowercase 64-character hex digest, and nothing else.
+
+    Three files are keyed on one of these and each used to spell the check
+    out. They agreed, which is the only reason a fourth reader would have
+    trusted any of them.
+    """
+    return len(token) == 64 and all(c in _HEX for c in token)
+
+
 def _parse_hashes(path: Path) -> set[str]:
     """One lowercase SHA256 per line; blank lines and `#` comments ignored.
 
@@ -234,7 +247,7 @@ def _parse_hashes(path: Path) -> set[str]:
             continue
         # Tolerate `sha256sum` style "<hash>  <filename>"; keep the first field
         token = line.split()[0].lower()
-        if len(token) != 64 or not all(c in "0123456789abcdef" for c in token):
+        if not is_sha256(token):
             raise ValueError(f"{path}:{lineno} is not a valid SHA256: {raw!r}")
         hashes.add(token)
     return hashes
@@ -399,7 +412,7 @@ def read_verdicts(path: Path = VERDICTS_PATH) -> dict[str, dict[str, str]]:
                 f"{path}:{lineno} is not `<sha256>  <source>=<target>`: {raw!r}"
             )
         digest, rule = parts[0].lower(), parts[1]
-        if len(digest) != 64 or not all(c in "0123456789abcdef" for c in digest):
+        if not is_sha256(digest):
             raise ValueError(f"{path}:{lineno} does not start with a SHA256: {raw!r}")
         source, target = rule.split("=", 1)
         if not source or not target:
@@ -452,7 +465,7 @@ def read_novelty(path: Path = NOVELTY_PATH) -> dict[str, str]:
         if len(parts) != 2:
             raise ValueError(f"{path}:{lineno} is not `<sha256>  <verdict>`: {raw!r}")
         digest, verdict = parts[0].lower(), parts[1]
-        if len(digest) != 64 or not all(c in "0123456789abcdef" for c in digest):
+        if not is_sha256(digest):
             raise ValueError(f"{path}:{lineno} does not start with a SHA256: {raw!r}")
         if digest in out and out[digest] != verdict:
             # One image cannot be both novel and redundant. Keeping either

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch the relevant COCO 2017 classes and map them to EcoSort's 5 classes."""
+"""Fetch the relevant COCO 2017 classes and map them to EcoSort's classes."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def main() -> int:
     print(f"[02] done: {exported}")
     print(
         "[02] NOTE: the cup->paper mapping is questionable (ceramic mugs are "
-        "not one of our 5 classes). See the TODO in configs/label_map.yaml."
+        "not one of our classes). See docs/decisions/0002-label-mapping.md."
     )
     return 0
 

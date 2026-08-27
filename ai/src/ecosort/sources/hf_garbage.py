@@ -1,4 +1,4 @@
-"""Hugging Face garbage detection parquet -> EcoSort's 5 classes, YOLOv5 export.
+"""Hugging Face garbage detection parquet -> EcoSort's classes, YOLOv5 export.
 
 Source: dmedhi/garbage-image-classification-detection (CC-BY-4.0), 3094 train
 rows of 640x640 tabletop photographs with material-level classes -- Glass,

@@ -1,9 +1,9 @@
-"""COCO 2017 -> EcoSort's 5 classes, exported as YOLOv5 format.
+"""COCO 2017 -> EcoSort's classes, exported as YOLOv5 format.
 
 Same shape-vs-material mismatch as Open Images, and slightly sneakier here:
 `cup` covers ceramic mugs, glass tumblers, paper cups and plastic cups, and
-ceramic is not one of our 5 classes. See the TODO at the bottom of
-configs/label_map.yaml.
+ceramic is not one of our classes. See docs/decisions/0002-label-mapping.md;
+COCO is disabled because of it.
 """
 
 from __future__ import annotations

@@ -1,9 +1,11 @@
-"""Open Images V7 -> EcoSort's 5 classes, exported as YOLOv5 format.
+"""Open Images V7 -> EcoSort's classes, exported as YOLOv5 format.
 
 Open Images classes describe SHAPE (Bottle, Box); ours describe MATERIAL
-(plastic, glass). No amount of code fixes that mismatch -- see the TODO at the
-bottom of configs/label_map.yaml. This module only executes the mapping the
-config states, and makes no clever inferences of its own.
+(plastic_bottle, glass_bottle). No amount of code fixes that mismatch -- see
+docs/decisions/0002-label-mapping.md, and the STILL OPEN note at the bottom of
+configs/label_map.yaml for the one mapping that survived it. This module only
+executes the mapping the config states, and makes no clever inferences of its
+own.
 """
 
 from __future__ import annotations

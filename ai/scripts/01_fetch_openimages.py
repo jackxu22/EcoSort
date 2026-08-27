@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch the relevant Open Images V7 classes and map them to EcoSort's 5 classes.
+"""Fetch the relevant Open Images V7 classes and map them to EcoSort's classes.
 
-Small-sample visual check (required before finalizing the Bottle/Box mapping):
+`Bottle` is no longer mapped -- 0002 settled that by taking the
+material-ambiguous classes off this source entirely. `Box` is the one that
+survived, and it is the open question in the project: it supplies 3,917 of
+cardboard_box's 4,256 training boxes, and that class has been the largest and
+among the worst-scoring through every round since. To look at a sample before
+changing it:
     python ai/scripts/01_fetch_openimages.py --split validation --max-samples 200
     fiftyone app launch
 """
@@ -45,8 +50,9 @@ def main() -> int:
     )
     print(f"[01] done: {exported}")
     print(
-        "[01] NOTE: the Bottle / Box mappings are still placeholders. "
-        "See the TODO at the bottom of configs/label_map.yaml."
+        "[01] NOTE: `Box` is the one shape-labelled mapping left in the "
+        "dataset, and it supplies most of cardboard_box. See "
+        "docs/decisions/0002-label-mapping.md."
     )
     return 0
 

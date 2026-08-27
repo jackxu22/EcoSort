@@ -1,4 +1,4 @@
-"""TACO (Trash Annotations in Context) -> EcoSort's 5 classes, YOLOv5 export.
+"""TACO (Trash Annotations in Context) -> EcoSort's classes, YOLOv5 export.
 
 Why this source exists: Open Images and COCO organise classes by SHAPE, so
 `Bottle` covers both plastic and glass and there is no way to recover the

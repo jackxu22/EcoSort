@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch TACO (Trash Annotations in Context) and map it to EcoSort's 5 classes.
+"""Fetch TACO (Trash Annotations in Context) and map it to EcoSort's classes.
 
 TACO is here because its taxonomy is material-aware where Open Images' is not:
-`Glass bottle` and `Clear plastic bottle` are separate categories, so the
-ambiguity that makes 98% of our `plastic` class come from an Open Images
-`Bottle` label -- roughly half of which are glass -- does not arise.
+`Glass bottle` and `Clear plastic bottle` are separate categories, so a single
+source label never has to be split by eye afterwards. Open Images' `Bottle` did
+-- roughly half of them were glass -- which is why 0002 stopped mapping it and
+why plastic_bottle and glass_bottle are fed from here, Drinking Waste and the
+HF set instead.
 
 Licence: MIT (annotations). Images are hosted on Flickr and fetched from the
 URLs in the annotations; see configs/label_map.yaml for the category mapping.
