@@ -5,12 +5,9 @@ aluminum_can
 food_can
 glass_bottle
 cardboard_box
-paper_cup
 paper_sheet
 fruit
 food_waste
-beverage_carton
-foam_food_container
 plastic_food_container
 snack_bag
 plastic_bottle_cap

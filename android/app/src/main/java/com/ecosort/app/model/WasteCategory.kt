@@ -12,7 +12,7 @@ import java.util.Locale
  *
  * Two vocabularies reach [fromLabel], and both have to keep resolving:
  *
- * - the **model labels** in [modelLabels] -- the eighteen fine-grained names
+ * - the **model labels** in [modelLabels] -- the fifteen fine-grained names
  *   the detector emits, e.g. `plastic_bottle`;
  * - the **category labels** in [label] -- the five coarse names, which is what
  *   `StubWasteDetector` emits and what every `scan_records` row written before
@@ -24,18 +24,14 @@ enum class WasteCategory(val label: String, val modelLabels: Set<String>) {
         "paper",
         setOf(
             "cardboard_box",
-            "paper_cup",
             "paper_sheet",
-            // Composite: paperboard + polyethylene + foil, and majority
-            // paperboard by mass, which is why it sits here. Read
-            // ai/configs/classes.yaml before treating that as settled --
-            // Malaysian mills reject aseptic cartons, and they are collected
-            // through the CAREton take-back network rather than the paper
-            // stream. So the material bucket is right and the *disposal advice*
-            // it implies is wrong, and this enum cannot tell the two apart.
-            // Whatever eventually renders "put this in ..." must key off the
-            // model label, not off the category.
-            "beverage_carton",
+            // paper_cup and beverage_carton were here until classes.yaml
+            // 0.6.0 deleted them. beverage_carton is worth remembering for
+            // whatever replaces it: aseptic cartons are majority paperboard by
+            // mass, so the material bucket said PAPER, while Malaysian mills
+            // reject them and they go through the CAREton take-back network
+            // instead. Right bucket, wrong disposal advice -- and this enum
+            // cannot tell the two apart.
         ),
     ),
     PLASTIC(
@@ -44,9 +40,6 @@ enum class WasteCategory(val label: String, val modelLabels: Set<String>) {
             "plastic_bottle",
             "plastic_cup",
             "plastic_bag",
-            // Expanded polystyrene: a plastic by material, whatever the local
-            // kerbside scheme does with it.
-            "foam_food_container",
             // --- classes.yaml 0.5.0 ---------------------------------------
             // These four name their material, so the bucket is not a judgement
             // call. What goes in the bucket says nothing about disposal, and
@@ -59,10 +52,11 @@ enum class WasteCategory(val label: String, val modelLabels: Set<String>) {
             //   treat the two differently is NOT verified, so nothing here may
             //   imply they do.
             // - plastic_food_container is PP and PET, which Trashpedia lists
-            //   as locally accepted, while foam_food_container above is
-            //   polystyrene, which it does not. Same category, opposite
-            //   advice -- another reason disposal copy must key off the model
-            //   label rather than off this enum.
+            //   as locally accepted. It shared this category with
+            //   foam_food_container, polystyrene and not accepted -- one
+            //   bucket, opposite advice. 0.6.0 deleted that class unfed, but
+            //   the point holds for anything else that lands here: disposal
+            //   copy keys off the model label, never off this enum.
             "plastic_food_container",
             "snack_bag",
             "plastic_bottle_cap",

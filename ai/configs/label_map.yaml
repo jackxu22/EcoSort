@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.7.0"
+version: "0.8.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
 # than at fetch time -- the four fetchers run independently and none of them
@@ -72,7 +72,8 @@ sources:
     enabled: false
     map:
       bottle: plastic_bottle
-      cup: paper_cup
+      # `cup` used to map to paper_cup, a class 0.6.0 deleted. COCO is
+      # disabled anyway, and its `cup` is shape-labelled -- see 0002.
       wine glass: glass_bottle
       banana: fruit
       apple: fruit
@@ -109,19 +110,17 @@ sources:
       Meal carton: cardboard_box
       Egg carton: cardboard_box
       Pizza box: cardboard_box
-      Paper cup: paper_cup
       Normal paper: paper_sheet
       Magazine paper: paper_sheet
       Paper bag: paper_sheet
       # --- Organic ---
       Food waste: food_waste
-      # --- Appended in 0.4.0 -------------------------------------------
-      # Both classes are new and TACO is the only source that carries them
-      # at all. 45 and 15 annotations is not enough to learn from -- these
-      # mappings exist so that the classes are wired end to end and new data
-      # only has to be added, not plumbed.
-      Drink carton: beverage_carton
-      Foam food container: foam_food_container
+      # --- Removed in classes.yaml 0.6.0 -------------------------------
+      # `Paper cup`, `Drink carton` and `Foam food container` used to map to
+      # paper_cup, beverage_carton and foam_food_container. Those classes were
+      # deleted: TACO was the only source that ever carried the last two, at 45
+      # and 15 annotations, and after the filters they reached 13 and 5
+      # training boxes. Wired end to end and never fed.
 
   hf_garbage:
     enabled: true
@@ -295,13 +294,13 @@ sources:
 #   Plastic lid             77  }
 #   Plastic straw          157  low value, easily confused with pens/sticks
 #   Styrofoam piece        112  loose broken fragments of foam, not containers.
-#                               Tempting to point at foam_food_container for the
-#                               volume, and that is exactly the mistake made with
-#                               plastic_bag: merging things that only share a
-#                               material, not an appearance, produced a class
-#                               that scores 0.101. Leave it out.
-#   Foam cup                13  a drinking vessel, not a food container. Belongs
-#                               with the cup classes if they are ever merged.
+#                               It was tempting to point these at
+#                               foam_food_container for the volume, which is the
+#                               mistake plastic_bag is made of: merging things
+#                               that share a material but not an appearance.
+#                               That class was deleted in 0.6.0 having never
+#                               been fed, so the temptation is gone with it.
+#   Foam cup                13  a drinking vessel, not a food container.
 #   Tissues                 42  contaminated paper, not recyclable
 #   Crisp packet            39  see the warning about film and wrappers below
 #   Disposable food ctnr.   38  }

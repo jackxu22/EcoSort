@@ -103,16 +103,32 @@ class WasteCategoryTest {
         assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("plastic_bottle"))
         assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("plastic_cup"))
         assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("plastic_bag"))
-        assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("foam_food_container"))
+        assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("plastic_food_container"))
+        assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("snack_bag"))
+        assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("plastic_bottle_cap"))
+        assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("plastic_cutlery"))
+        assertEquals(WasteCategory.PLASTIC, WasteCategory.fromLabel("straw"))
         assertEquals(WasteCategory.METAL, WasteCategory.fromLabel("aluminum_can"))
         assertEquals(WasteCategory.METAL, WasteCategory.fromLabel("food_can"))
         assertEquals(WasteCategory.GLASS, WasteCategory.fromLabel("glass_bottle"))
         assertEquals(WasteCategory.PAPER, WasteCategory.fromLabel("cardboard_box"))
-        assertEquals(WasteCategory.PAPER, WasteCategory.fromLabel("paper_cup"))
         assertEquals(WasteCategory.PAPER, WasteCategory.fromLabel("paper_sheet"))
-        assertEquals(WasteCategory.PAPER, WasteCategory.fromLabel("beverage_carton"))
         assertEquals(WasteCategory.ORGANIC, WasteCategory.fromLabel("fruit"))
         assertEquals(WasteCategory.ORGANIC, WasteCategory.fromLabel("food_waste"))
+    }
+
+    /**
+     * Deleted in classes.yaml 0.6.0. They resolve to UNKNOWN rather than
+     * throwing, which is the right behaviour for a label the app has never
+     * heard of -- but an installed build staged against an older model still
+     * emits them, and History rows written before the deletion still contain
+     * them. This pins that they degrade rather than crash.
+     */
+    @Test
+    fun labelsDeletedFromTheClassListResolveToUnknown() {
+        assertEquals(WasteCategory.UNKNOWN, WasteCategory.fromLabel("paper_cup"))
+        assertEquals(WasteCategory.UNKNOWN, WasteCategory.fromLabel("beverage_carton"))
+        assertEquals(WasteCategory.UNKNOWN, WasteCategory.fromLabel("foam_food_container"))
     }
 
     private fun readShippedLabels(): List<String> {
