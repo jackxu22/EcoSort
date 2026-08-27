@@ -34,22 +34,82 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from ecosort.integrity import (  # noqa: E402
     EXCLUDED_DUPLICATES_PATH,
     EXCLUDED_MANUAL_PATH,
+    RELABEL_PATH,
     append_excluded_manual,
     format_raw_fingerprint,
     read_excluded_manual,
+    read_relabels,
     sha256_of,
     source_fingerprints,
     write_excluded_duplicates,
 )
-from ecosort.merge import find_export_dirs  # noqa: E402
+from ecosort.merge import apply_relabels, collect_pairs, find_export_dirs  # noqa: E402
 from ecosort.paths import ensure_fiftyone_env, load_paths  # noqa: E402
 
 REVIEW_DATASET = "ecosort-review"
 REJECT_TAG = "reject"
+
+# Shorthand a reviewer types in the app -> the EcoSort class it means. A tag
+# that is already a class name needs no entry; this is only for the ones that
+# are quicker to type than the real name.
+RELABEL_ALIASES = {
+    "plastic_container": "plastic_food_container",
+}
+
+# Tags that structure the review rather than instructing it. Anything outside
+# this set and outside the class list is a typo, and --relabel says so rather
+# than silently ignoring it.
+STRUCTURAL_TAGS = {
+    REJECT_TAG,
+    "keeper",
+    "near_duplicate",
+    "in_train",
+    "in_val",
+    "heldout",
+    "dropped_capped",
+    "dropped_duplicate",
+    "dropped_manual",
+}
 # Added by --near-duplicates. Named because they also have to be excluded
 # when working out which source a sample came from.
 KEEPER_TAG = "keeper"
 DUPLICATE_TAG = "near_duplicate"
+
+
+def refresh_export_class_lists(exports: list[Path], classes: list[str]) -> None:
+    """Rewrite each export's dataset.yaml `names` to the current class list.
+
+    FiftyOne's YOLOv5 importer IGNORES the `classes=` argument -- it prints
+    "Ignoring unsupported parameter 'classes'" and reads the names out of the
+    export's own dataset.yaml instead. Those files are written once, by the
+    fetcher that produced the export, so they freeze the class list of the day.
+
+    When classes.yaml grew from 13 to 18 the four FiftyOne-exported sources kept
+    their 13-name lists. Nothing noticed until a relabel moved boxes in
+    hf_garbage to id 13, which its own yaml could not name, and the app started
+    showing a bare "13" beside real class names.
+
+    Harmless to training -- the merge reads label files and never opens these --
+    but it makes the review tool lie about what it is showing, and --relabel
+    reads the class off the sample, so it would derive a rule named "13".
+
+    Refreshed here rather than by re-running four fetchers: this is the only
+    consumer, and a stale list cannot survive a build.
+    """
+    import yaml
+
+    names = dict(enumerate(classes))
+    for export in exports:
+        path = export / "dataset.yaml"
+        if not path.is_file():
+            continue
+        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if doc.get("names") == names:
+            continue
+        was = len(doc.get("names") or {})
+        doc["names"] = names
+        path.write_text(yaml.safe_dump(doc, sort_keys=True), encoding="utf-8", newline="\n")
+        print(f"[07]   refreshed {export.parent.name}/dataset.yaml: {was} -> {len(names)} names")
 
 
 def build() -> int:
@@ -71,6 +131,7 @@ def build() -> int:
     from ecosort.classes import load_classes
 
     classes = load_classes()
+    refresh_export_class_lists(exports, classes)
     total = 0
     for export in exports:
         # <data_root>/raw/<source>/<split> -> <source>
@@ -101,8 +162,68 @@ def build() -> int:
                 marked += 1
         print(f"[07] pre-tagged {marked} images already in {EXCLUDED_MANUAL_PATH.name}")
 
+    tag_splits(dataset)
     print(f"[07] built {REVIEW_DATASET}: {len(dataset)} images from {len(exports)} sources")
     return 0
+
+
+# Where an image ends up once the merge has run. Tagged so the app can show
+# it: reviewing an image that reaches no split changes nothing, and half the
+# library reaches none.
+SPLIT_TAGS = ("heldout", "in_train", "in_val", "dropped_manual",
+              "dropped_duplicate", "dropped_capped")
+
+
+def tag_splits(dataset) -> None:
+    """Tag every sample with the split it actually lands in.
+
+    Done here rather than as a separate command because --build recreates the
+    dataset from scratch, so anything tagged by hand afterwards is lost on the
+    next rebuild and has to be remembered. Two rebuilds in, it was not.
+
+    Reads the merged dataset directory, so it describes the last merge. Re-run
+    --build after 07_merge_split.py to refresh it.
+    """
+    from ecosort.integrity import MANIFEST_PATH, read_excluded_duplicates, read_manifest
+
+    paths = load_paths()
+    root = paths.path("dataset")
+
+    def hashes(d: Path) -> set[str]:
+        return {sha256_of(p) for p in d.iterdir()} if d.is_dir() else set()
+
+    train = hashes(root / "images" / "train")
+    val = hashes(root / "images" / "val")
+    held = read_manifest(MANIFEST_PATH) if MANIFEST_PATH.exists() else set()
+    manual = read_excluded_manual()
+    dupes = read_excluded_duplicates()
+
+    counts = {t: 0 for t in SPLIT_TAGS}
+    for sample in dataset.iter_samples(progress=True, autosave=True):
+        h = sha256_of(Path(sample.filepath))
+        if h in held:
+            tag = "heldout"
+        elif h in train:
+            tag = "in_train"
+        elif h in val:
+            tag = "in_val"
+        elif h in manual:
+            tag = "dropped_manual"
+        elif h in dupes:
+            tag = "dropped_duplicate"
+        else:
+            # Everything else lost its place to a class_caps ceiling.
+            tag = "dropped_capped"
+        # Union minus the other split tags, never a bare reassignment: one
+        # rebuild-and-retag round in this project wiped structural tags off
+        # 170 samples that way.
+        sample.tags = sorted((set(sample.tags) - set(SPLIT_TAGS)) | {tag})
+        counts[tag] += 1
+
+    print("[07] where each image lands:")
+    for tag in SPLIT_TAGS:
+        if counts[tag]:
+            print(f"[07]   {tag:<20}{counts[tag]:6d}")
 
 
 def near_duplicates(threshold: float) -> int:
@@ -215,11 +336,20 @@ def launch(port: int) -> int:
         print(f"[07] {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
         return 1
     dataset = fo.load_dataset(REVIEW_DATASET)
-    print(f"[07] {len(dataset)} images. Open http://localhost:{port}")
+    # Opens on what is still undecided. An image already thrown out does not
+    # need looking at again, and leaving it in the grid means every later pass
+    # over a different class re-reads the same rejects.
+    queue = dataset.match_tags(REJECT_TAG, bool=False)
+    decided = len(dataset) - len(queue)
+    print(f"[07] {len(queue)} images to review, {decided} already rejected and hidden")
+    print(f"[07] Open http://localhost:{port}")
     print(f"[07] select samples, Ctrl+T, tag them `{REJECT_TAG}`, then run --apply")
     # 0.0.0.0 so a browser on the Windows side of WSL can reach it.
-    session = fo.launch_app(dataset, address="0.0.0.0", port=port)
-    session.wait()
+    session = fo.launch_app(queue, address="0.0.0.0", port=port)
+    # wait(-1) blocks until the session is closed. Plain wait() returns as soon
+    # as the browser disconnects, so closing a tab mid-review kills the process
+    # and takes every tag made since the last --apply with it.
+    session.wait(-1)
     return 0
 
 
@@ -264,12 +394,155 @@ def apply() -> int:
     return 0
 
 
+def relabel() -> int:
+    """Turn class tags into ai/data/relabel.txt, then apply it to every tree.
+
+    A tag naming an EcoSort class (or an alias for one) means "the boxes in
+    this image are that class, not what the source said". The class it is
+    correcting is read off the image rather than typed: an image whose boxes
+    are all one class has exactly one answer, and one whose boxes are not gets
+    refused rather than guessed at.
+    """
+    ensure_fiftyone_env()
+    import fiftyone as fo
+
+    from ecosort.classes import load_classes
+
+    if not fo.dataset_exists(REVIEW_DATASET):
+        print(f"[07] {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
+        return 1
+
+    dataset = fo.load_dataset(REVIEW_DATASET)
+    classes = set(load_classes())
+    paths = load_paths()
+    sources = {d.parent.name for d in find_export_dirs(paths.path("data_root") / "raw")}
+    known = STRUCTURAL_TAGS | sources | classes | set(RELABEL_ALIASES)
+
+    unknown = {t: n for t, n in dataset.count_sample_tags().items() if t.strip() not in known}
+    if unknown:
+        print(f"[07] tags this script does not recognise, ignored: {unknown}")
+        print(f"[07] a relabel tag must name a class in classes.yaml, or be one of "
+              f"{sorted(RELABEL_ALIASES)}")
+
+    rules: dict[str, dict[str, str]] = {}
+    tally: dict[str, int] = {}
+    ambiguous: list[str] = []
+    skipped_reject = 0
+
+    for sample in dataset.select_fields(["filepath", "tags", "ground_truth"]).iter_samples():
+        tags = {t.strip() for t in sample.tags}
+        targets = {RELABEL_ALIASES.get(t, t) for t in tags if RELABEL_ALIASES.get(t, t) in classes}
+        if not targets:
+            continue
+        if REJECT_TAG in tags:
+            # Being removed anyway; correcting it first would be noise in the
+            # record and would never reach a dataset.
+            skipped_reject += 1
+            continue
+        name = Path(sample.filepath).name
+        if len(targets) > 1:
+            ambiguous.append(f"{name}: tagged {sorted(targets)}")
+            continue
+
+        target = targets.pop()
+        present = {d.label for d in (sample.ground_truth.detections if sample.ground_truth else [])}
+        present.discard(target)
+        if not present:
+            continue  # nothing to correct: already that class, or no boxes
+        if len(present) > 1:
+            ambiguous.append(
+                f"{name}: holds {sorted(present)}, so which of them is {target} is not stated"
+            )
+            continue
+
+        source_class = present.pop()
+        rules[sha256_of(Path(sample.filepath))] = {source_class: target}
+        tally[f"{source_class} -> {target}"] = tally.get(f"{source_class} -> {target}", 0) + 1
+
+    if ambiguous:
+        print(f"[07] {len(ambiguous)} image(s) cannot be read as a single correction:",
+              file=sys.stderr)
+        for line in ambiguous[:15]:
+            print(f"[07]   {line}", file=sys.stderr)
+        print("[07] Split them by box instead, or drop the extra tag. Nothing written.",
+              file=sys.stderr)
+        return 1
+    if skipped_reject:
+        print(f"[07] {skipped_reject} image(s) carry both a class tag and `{REJECT_TAG}`; "
+              f"left to the rejection")
+    if not rules:
+        print("[07] no class tags to record")
+        return 0
+
+    header = [
+        "# Corrections to a class a source got wrong, decided by looking.",
+        "#",
+        "# Format: <image sha256>  <wrong class>=<right class>",
+        "#",
+        "# THE HASH IS OF THE raw/ IMAGE, after import -- NOT the zoo/ hash that",
+        "# roboflow_verdicts.txt and roboflow_novelty.txt use. Mixing the two",
+        "# spaces misses every lookup without raising.",
+        "#",
+        "# These exist because two source classes are broader than the EcoSort",
+        "# class they were mapped to, and no name-level table can fix that:",
+        "# hf_garbage's `Plastic` is a material and covers containers and bags",
+        "# as well as bottles, and openimages' `Box` is the shape-labelled",
+        "# mapping 0002 has always flagged.",
+        "#",
+        "# Applied by rewriting label files in raw/ and in the held-out tree.",
+        "# Nothing fingerprints a label file, so this disturbs no exclusion list,",
+        "# manifest or coverage stamp. Re-running a fetcher discards the rewrite",
+        "# and this file is how it comes back.",
+        "#",
+        "# Regenerate with `review.py --relabel`; do not hand-edit.",
+        "#",
+    ]
+    for line, n in sorted(tally.items()):
+        header.append(f"#   {line:<44}{n:>5} image(s)")
+    header.append("")
+
+    lines = [f"{digest}  {src}={tgt}"
+             for digest in sorted(rules)
+             for src, tgt in sorted(rules[digest].items())]
+    RELABEL_PATH.write_text("\n".join(header + lines) + "\n", encoding="utf-8", newline="\n")
+    print(f"[07] {len(rules)} correction(s) -> {RELABEL_PATH}")
+    for line, n in sorted(tally.items()):
+        print(f"[07]   {line:<44}{n:>5}")
+
+    # Apply to every tree that holds label files: the sources, and the held-out
+    # copy carve made of them.
+    table = read_relabels()
+    trees = find_export_dirs(paths.path("data_root") / "raw")
+    test_root = paths.path("test_images")
+    if (test_root / "images").is_dir():
+        trees.append(test_root)
+
+    print("[07] applying:")
+    total_i = total_b = 0
+    for tree in trees:
+        imgs, boxes, per_rule = apply_relabels(collect_pairs(tree), table)
+        total_i += imgs
+        total_b += boxes
+        if imgs:
+            detail = ", ".join(f"{r} {n}" for r, n in sorted(per_rule.items()))
+            print(f"[07]   {tree.parent.name if tree != test_root else 'held-out':<16}"
+                  f"{imgs:5d} image(s), {boxes:4d} box(es)   {detail}")
+    print(f"[07] rewrote {total_b} box(es) across {total_i} image(s)")
+    print(f"[07] commit {RELABEL_PATH.name}, then re-run 07_merge_split.py")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--build", action="store_true", help="rebuild the review dataset")
     g.add_argument("--launch", action="store_true", help="open the FiftyOne app")
+    g.add_argument(
+        "--relabel",
+        action="store_true",
+        help="turn class tags into ai/data/relabel.txt and apply it to raw/ and the held-out tree",
+    )
     g.add_argument(
         "--apply",
         action="store_true",
@@ -295,6 +568,8 @@ def main() -> int:
         return near_duplicates(args.threshold)
     if args.launch:
         return launch(args.port)
+    if args.relabel:
+        return relabel()
     return apply()
 
 

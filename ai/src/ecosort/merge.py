@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from ecosort.classes import load_classes
+from ecosort.classes import class_to_id, load_classes
 from ecosort.integrity import (
     IMAGE_SUFFIXES,
     MANIFEST_PATH,
@@ -176,6 +177,64 @@ def validate_labels(pairs: list[Pair], num_classes: int) -> None:
                         f"{pair.label}:{lineno} coordinate {value} is outside "
                         f"[0,1]; the annotation is not normalized"
                     )
+
+
+def apply_relabels(
+    pairs: list[Pair], relabels: dict[str, dict[str, str]]
+) -> tuple[int, int, Counter]:
+    """Rewrite label files in place per a relabel table. Returns (images, boxes, per rule).
+
+    Operates on the tree it is given, so the same call corrects raw/ and the
+    held-out copy. Everything downstream inherits it: the merge hard-links
+    label files rather than generating them, and the eval reads the held-out
+    tree directly.
+
+    Idempotent by construction -- a rule rewrites the `from` class, so once
+    that class is gone from an image the rule matches nothing. Running it twice
+    is safe; running it after a re-fetch is how the correction comes back.
+
+    Only the class id changes. Coordinates are copied through untouched, and a
+    file with nothing to change is not rewritten at all, so mtimes stay honest
+    about what was actually corrected.
+    """
+    to_id = class_to_id()
+    changed_images = changed_boxes = 0
+    per_rule: Counter = Counter()
+
+    for pair in pairs:
+        if pair.label is None:
+            continue
+        rules = relabels.get(sha256_of(pair.image))
+        if not rules:
+            continue
+        by_id = {}
+        for source, target in rules.items():
+            if source not in to_id or target not in to_id:
+                raise ValueError(
+                    f"relabel rule {source}={target} names a class that is not "
+                    f"in classes.yaml, for {pair.image.name}"
+                )
+            by_id[to_id[source]] = (to_id[target], f"{source}={target}")
+
+        out, hits = [], 0
+        for line in pair.label.read_text(encoding="utf-8").splitlines():
+            parts = line.split()
+            if not parts:
+                continue
+            cid = int(parts[0])
+            if cid in by_id:
+                new_id, rule = by_id[cid]
+                parts[0] = str(new_id)
+                per_rule[rule] += 1
+                hits += 1
+            out.append(" ".join(parts))
+
+        if hits:
+            pair.label.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+            changed_images += 1
+            changed_boxes += hits
+
+    return changed_images, changed_boxes, per_rule
 
 
 def materialize(splits: dict[str, list[Pair]], dataset_dir: Path) -> None:
@@ -367,6 +426,19 @@ def build(
     # held-out hashes sat in that file. A guard that cannot fail is not a guard,
     # and this one was silently in that state through every run so far.
     held_out = read_manifest(manifest) if manifest.exists() else set()
+
+    # Held-out images that have since been excluded by hand or by the duplicate
+    # pass. This merge is unaffected -- the exclusion step above already took
+    # them out of the training candidates -- but the held-out tree is a COPY
+    # that nothing here writes to, so those images are still on disk and the
+    # eval still scores them. A rejection made after the carve therefore does
+    # nothing at all to the number it was meant to clean up.
+    #
+    # It was silent until this line existed: the only visible symptom was
+    # held_out_removed coming out lower than the manifest, which reads as a
+    # smaller held-out set rather than as a contradiction.
+    excluded_held_out = sorted(held_out & excluded)
+
     before_held = len(unique)
     if held_out:
         unique = [(h, p) for h, p in unique if h not in held_out]
@@ -398,6 +470,7 @@ def build(
         "excluded_duplicates": excluded_duplicates,
         "excluded_manual": excluded_manual,
         "held_out_removed": held_out_removed,
+        "excluded_held_out": excluded_held_out,
         "train": len(splits["train"]),
         "val": len(splits["val"]),
         "capped": capped_report,

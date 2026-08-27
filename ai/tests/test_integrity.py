@@ -23,6 +23,7 @@ from ecosort.integrity import (
     read_coverage,
     read_raw_fingerprint,
     read_novelty,
+    read_relabels,
     read_verdicts,
     source_fingerprints,
     read_excluded_manual,
@@ -652,6 +653,104 @@ def test_malformed_lines_raise(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# Relabels
+#
+# Corrections where a source class is broader than the EcoSort class it was
+# mapped to -- hf_garbage's `Plastic` covers containers and bags as well as
+# bottles. Applied by rewriting label files, so the test that matters is
+# `test_applying_twice_changes_nothing`: the correction has to survive being
+# run again after a re-fetch without corrupting anything.
+
+
+def _pair(tmp_path, name, lines):
+    img = tmp_path / "images" / f"{name}.jpg"
+    lbl = tmp_path / "labels" / f"{name}.txt"
+    img.parent.mkdir(parents=True, exist_ok=True)
+    lbl.parent.mkdir(parents=True, exist_ok=True)
+    img.write_bytes(name.encode())
+    lbl.write_text("".join(f"{c} 0.5 0.5 0.2 0.2\n" for c in lines), encoding="utf-8")
+    from ecosort.merge import Pair
+
+    return Pair(image=img, label=lbl)
+
+
+def test_relabels_parse(tmp_path):
+    f = tmp_path / "relabel.txt"
+    a = "a" * 64
+    f.write_text(f"# note\n{a}  plastic_bottle=plastic_bag\n", encoding="utf-8")
+
+    assert read_relabels(f) == {a: {"plastic_bottle": "plastic_bag"}}
+
+
+def test_applying_rewrites_only_the_named_class(tmp_path):
+    from ecosort.merge import apply_relabels
+
+    ids = class_to_id()
+    pair = _pair(tmp_path, "x", [ids["plastic_bottle"], ids["aluminum_can"]])
+    table = {sha256_of(pair.image): {"plastic_bottle": "plastic_food_container"}}
+
+    imgs, boxes, per_rule = apply_relabels([pair], table)
+
+    assert (imgs, boxes) == (1, 1)
+    got = [int(line.split()[0]) for line in pair.label.read_text().splitlines()]
+    assert got == [ids["plastic_food_container"], ids["aluminum_can"]]
+    assert per_rule["plastic_bottle=plastic_food_container"] == 1
+
+
+def test_applying_leaves_coordinates_alone(tmp_path):
+    from ecosort.merge import apply_relabels
+
+    ids = class_to_id()
+    pair = _pair(tmp_path, "x", [ids["plastic_bottle"]])
+    pair.label.write_text(f"{ids['plastic_bottle']} 0.1 0.2 0.3 0.4\n", encoding="utf-8")
+
+    apply_relabels([pair], {sha256_of(pair.image): {"plastic_bottle": "plastic_bag"}})
+
+    assert pair.label.read_text().split()[1:] == ["0.1", "0.2", "0.3", "0.4"]
+
+
+def test_applying_twice_changes_nothing(tmp_path):
+    """Idempotence is what makes this safe to re-run after a fetcher wipes the
+    tree. The second pass finds no box of the `from` class and does nothing."""
+    from ecosort.merge import apply_relabels
+
+    ids = class_to_id()
+    pair = _pair(tmp_path, "x", [ids["plastic_bottle"]])
+    table = {sha256_of(pair.image): {"plastic_bottle": "plastic_bag"}}
+
+    apply_relabels([pair], table)
+    first = pair.label.read_text()
+    imgs, boxes, _ = apply_relabels([pair], table)
+
+    assert (imgs, boxes) == (0, 0)
+    assert pair.label.read_text() == first
+
+
+def test_an_untouched_image_is_left_alone(tmp_path):
+    from ecosort.merge import apply_relabels
+
+    ids = class_to_id()
+    pair = _pair(tmp_path, "x", [ids["plastic_bottle"]])
+    before = pair.label.read_text()
+
+    imgs, boxes, _ = apply_relabels([pair], {"b" * 64: {"plastic_bottle": "plastic_bag"}})
+
+    assert (imgs, boxes) == (0, 0)
+    assert pair.label.read_text() == before
+
+
+def test_a_rule_naming_an_unknown_class_raises(tmp_path):
+    """A typo in the target would otherwise write a class id that does not
+    exist, and validate_labels only catches it if the id lands out of range."""
+    from ecosort.merge import apply_relabels
+
+    pair = _pair(tmp_path, "x", [class_to_id()["plastic_bottle"]])
+
+    with pytest.raises(ValueError, match="not.*in classes.yaml"):
+        apply_relabels([pair], {sha256_of(pair.image): {"plastic_bottle": "nonsense"}})
+
+
+# --------------------------------------------------------------------------
 # Novelty verdicts
 #
 # Which Roboflow source images carry anything new. Separate from the
@@ -729,6 +828,51 @@ def test_merge_skips_excluded_images(tmp_path, monkeypatch):
     assert len(pairs) == 4
     assert len(kept) == 3
     assert all(p.image.name != "2.jpg" for p in kept)
+
+
+def test_merge_reports_held_out_images_that_were_later_excluded(tmp_path, monkeypatch):
+    """A rejection made after the carve reaches the training set and nothing
+    else. The held-out tree is a copy the merge never writes to, so the image
+    stays on disk and the eval keeps scoring it.
+
+    This was silent: the exclusion step runs before the held-out step, so the
+    only symptom was held_out_removed counting lower than the manifest, which
+    reads as a smaller set rather than as a contradiction.
+    """
+    import ecosort.merge as merge
+
+    raw = tmp_path / "raw" / "src" / "train"
+    (raw / "images" / "val").mkdir(parents=True)
+    (raw / "labels" / "val").mkdir(parents=True)
+    images = []
+    for i in range(40):
+        img = raw / "images" / "val" / f"{i}.jpg"
+        img.write_bytes(f"image-{i}".encode())
+        (raw / "labels" / "val" / f"{i}.txt").write_text(
+            "0 0.5 0.5 0.2 0.2\n", encoding="utf-8"
+        )
+        images.append(img)
+
+    manifest = tmp_path / "test_manifest.txt"
+    write_manifest(images[:6], manifest)
+    # Two of the six held-out images are rejected afterwards.
+    doomed = {sha256_of(images[0]), sha256_of(images[1])}
+    monkeypatch.setattr(merge, "read_excluded_manual", lambda: doomed)
+    monkeypatch.setattr(merge, "read_excluded_duplicates", set)
+    monkeypatch.setattr(merge, "read_raw_fingerprint", lambda *a, **k: None)
+
+    stats = merge.build(
+        raw_dirs=[raw],
+        dataset_dir=tmp_path / "dataset",
+        test_images=None,
+        manifest=manifest,
+        val_frac=0.5,
+    )
+
+    assert set(stats["excluded_held_out"]) == doomed
+    # And the count that used to be the only clue still under-reports, which is
+    # exactly why the explicit list is needed.
+    assert stats["held_out_removed"] == 4
 
 
 # --------------------------------------------------------------------------

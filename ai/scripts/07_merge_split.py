@@ -90,6 +90,25 @@ def main() -> int:
             "sources, or restore the tree the judgements were made against."
         )
 
+    stale = stats.get("excluded_held_out", [])
+    if stale:
+        print(
+            f"[03] WARNING: {len(stale)} held-out image(s) are in an exclusion "
+            f"list, and this merge cannot act on that."
+        )
+        print(
+            "[03] The held-out tree is a copy carved before those judgements "
+            "existed, and nothing here writes to it -- so those images are "
+            "still under <data_root>/test and 09_eval_heldout.py will still "
+            "score them."
+        )
+        print(
+            "[03] Re-carve once the review is finished (`make carve`), which "
+            "draws a fresh set from the cleaned library. Patching test/ by hand "
+            "works too, but shrinks the set and can push a class under the "
+            "measurable threshold."
+        )
+
     for name, (was, now) in sorted(stats.get("capped", {}).items()):
         print(f"[03] capped {name}: {was} -> {now} boxes")
     print(f"[03] dataset.yaml -> {dataset_dir / 'dataset.yaml'}")

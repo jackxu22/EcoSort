@@ -66,6 +66,30 @@ VERDICTS_PATH = DATA_DIR / "roboflow_verdicts.txt"
 # should never have held those images.
 NOVELTY_PATH = DATA_DIR / "roboflow_novelty.txt"
 
+# Corrections to a class a source got wrong, decided by looking at the image.
+#
+# THIS ONE IS KEYED ON THE raw/ HASH, unlike VERDICTS_PATH and NOVELTY_PATH
+# above -- the images are already imported, and the raw/ bytes are what every
+# downstream tree copies. Keying it on the zoo hash instead would miss every
+# lookup in silence and the corrections would evaporate.
+#
+# Needed because two source classes are broader than the EcoSort class they
+# were mapped to, and no name-level table can fix that:
+#
+#   hf_garbage `Plastic`  -> plastic_bottle, but `Plastic` is a material and
+#                            covers containers and bags as well as bottles
+#   openimages `Box`      -> cardboard_box, the case 0002 has always flagged
+#
+# Applied by rewriting the label files in place, in raw/ and in the held-out
+# tree. Nothing fingerprints a label file -- source_fingerprints and the
+# coverage stamp both hash images only -- so a correction does not disturb the
+# exclusion lists, the manifest or the duplicate coverage. It is idempotent:
+# once the `from` class is gone from an image, re-applying does nothing.
+#
+# The file is the record, the rewrite is the effect. Re-running a fetcher
+# discards the rewrite and this file is how it comes back.
+RELABEL_PATH = DATA_DIR / "relabel.txt"
+
 # The one verdict that means "import this". Everything else is a redundancy
 # finding: a byte-identical twin elsewhere in the library, an augmented copy
 # from inside the source, or an image shared with another dataset.
@@ -390,6 +414,19 @@ def read_verdicts(path: Path = VERDICTS_PATH) -> dict[str, dict[str, str]]:
             )
         existing[source] = target
     return verdicts
+
+
+def read_relabels(path: Path = RELABEL_PATH) -> dict[str, dict[str, str]]:
+    """image hash -> {wrong class: right class}, from a relabel file.
+
+    Same on-disk format as read_verdicts and the same parser, but a different
+    hash space and a different meaning, so it is a separate function rather
+    than a default argument: these hashes are of the raw/ image, AFTER import,
+    and a verdict file's are of the zoo/ source before it. See RELABEL_PATH.
+
+    An absent file returns {}, which means "no corrections", and is normal.
+    """
+    return read_verdicts(path)
 
 
 def read_novelty(path: Path = NOVELTY_PATH) -> dict[str, str]:
