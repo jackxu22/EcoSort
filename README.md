@@ -4,17 +4,17 @@ On-device AI waste-sorting app for Android. Monash FIT3161 capstone, 4 people,
 one 12-week semester — the proposal says 8 months, and the semester is the
 constraint the work actually has to fit.
 
-- **AI side**: YOLO26-n object detection, **13 classes** in 5 material families
+- **AI side**: YOLO26-n object detection, **15 classes** in 5 material families
   (see `ai/configs/classes.yaml`), trained on WSL2 + RTX 5060, exported to
   LiteRT `.tflite`
 - **Android side**: Kotlin + Jetpack Compose + CameraX + LiteRT, live detection
   with 2D box overlay
 - **Comparison**: RF-DETR-Nano as an ablation (not on the critical path)
 - All training data comes from public datasets — **Open Images V7, TACO,
-  Hugging Face garbage detection, and Kaggle Drinking Waste**. COCO is mapped
-  but disabled, and Objects365 is unused; see
-  [0002-label-mapping](docs/decisions/0002-label-mapping.md) for why.
-  Self-collected data is not allowed.
+  Hugging Face garbage detection, Kaggle Drinking Waste, and a Roboflow
+  Universe set (CC BY 4.0)**. COCO is mapped but disabled, and Objects365 is
+  unused; see [0002-label-mapping](docs/decisions/0002-label-mapping.md) for
+  why. Self-collected data is not allowed.
 
 ---
 
@@ -101,52 +101,89 @@ Export (in the export venv):
 
 ```bash
 make setup-export
-make export WEIGHTS=~/ecosort-runs/yolo26n_320_c13_nodup/weights/best.pt VERSION=0.1.0
+make export WEIGHTS=~/ecosort-runs/<run>/weights/best.pt VERSION=0.1.0
 ```
 
 ---
 
 ## Where the model stands
 
-Run `yolo26n_320_c13_nodup`, exported as `models/0.1.0/` with the one-to-many
-head and fused NMS ([0004](docs/decisions/0004-inference-head.md)). Held-out set
-carved by `06_carve_heldout.py`: 908 images, 1708 instances, out of a library the
-near-duplicate pass had already reduced to one image per cluster. Reproduce with:
+Run `yolo26n_320-3`, exported as `models/0.1.0/` with the one-to-many head and
+fused NMS ([0004](docs/decisions/0004-inference-head.md)). Held-out set carved
+by `06_carve_heldout.py` on 2026-08-27: 934 images, from a library the
+near-duplicate pass had reduced to one image per cluster and a manual review had
+then cut by 662 images. Reproduce with:
 
 ```bash
-make eval WEIGHTS=~/ecosort-runs/yolo26n_320_c13_nodup/weights/best.pt VERSION=0.1.0
+make eval WEIGHTS=~/ecosort-runs/yolo26n_320-3/weights/best.pt VERSION=0.1.0
 ```
 
-| class | mAP50 | mAP50-95 | train boxes | held-out instances |
-|---|---|---|---|---|
-| `aluminum_can` | 0.859 | 0.635 | 267 | 54 |
-| `food_can` | 0.763 | 0.627 | 2118 | 253 |
-| `paper_sheet` | 0.696 | 0.621 | 370 | 74 |
-| `plastic_bottle` | 0.681 | 0.585 | 929 | 181 |
-| `glass_bottle` | 0.668 | 0.540 | 967 | 199 |
-| `fruit` | 0.526 | 0.365 | 1363 | 259 |
-| `food_waste` | 0.519 | 0.326 | 1376 | 250 |
-| `plastic_bag` | 0.427 | 0.283 | 799 | 163 |
-| `cardboard_box` | 0.414 | 0.295 | 3924 | 253 |
-| *`foam_food_container`* | *0.516* | *0.498* | 5 | **3** |
-| *`paper_cup`* | *0.510* | *0.184* | 28 | **9** |
-| *`plastic_cup`* | *0.058* | *0.041* | 27 | **7** |
-| *`beverage_carton`* | *0.048* | *0.031* | 15 | **3** |
+| class | mAP50 | mAP50-95 | precision | recall | train boxes | held-out |
+|---|---|---|---|---|---|---|
+| `snack_bag` | 0.965 | 0.826 | 0.960 | 0.970 | 170 | 33 |
+| `aluminum_can` | 0.811 | 0.594 | 0.802 | 0.735 | 460 | 98 |
+| `plastic_food_container` | 0.790 | 0.662 | 0.646 | 0.761 | 240 | 46 |
+| `glass_bottle` | 0.755 | 0.623 | 0.852 | 0.675 | 946 | 194 |
+| `paper_sheet` | 0.720 | 0.572 | 0.763 | 0.632 | 518 | 102 |
+| `plastic_bottle` | 0.684 | 0.570 | 0.758 | 0.588 | 823 | 160 |
+| `food_can` | 0.643 | 0.493 | 0.644 | 0.692 | 2246 | 260 |
+| `cardboard_box` | 0.548 | 0.364 | 0.609 | 0.550 | 3786 | 251 |
+| `fruit` | 0.504 | 0.325 | 0.524 | 0.482 | 1412 | 257 |
+| `food_waste` | 0.470 | 0.311 | 0.511 | 0.494 | 1363 | 251 |
+| `plastic_bag` | 0.401 | 0.251 | 0.555 | 0.416 | 732 | 153 |
+| `plastic_cup` | 0.075 | 0.055 | 0.314 | 0.053 | 201 | 38 |
+| *`plastic_cutlery`* | *0.699* | *0.571* | *1.000* | *0.484* | 50 | **10** |
+| *`plastic_bottle_cap`* | *0.145* | *0.145* | *0.631* | *0.143* | 25 | **7** |
+| *`straw`* | *0.102* | *0.020* | *1.000* | *0.000* | 29 | **5** |
 
-**Quote 0.617, the mean of the nine measurable classes.** That is what
-`09_eval_heldout.py` prints and what `models/0.1.0/model_card.json` records as
-`heldout_map50`. The four italicised rows are excluded: they hold 3 to 9
-held-out instances each, and a class scored on 3 images is not a measurement —
-`foam_food_container` reads 0.516 purely by chance. Averaging them back in gives
-0.514, which the tool still reports and the card still records as
-`heldout_map50_all_classes`, labelled and second. Both scripts take the
-threshold from `ecosort.measurement`, so the carve and the evaluation can no
-longer disagree about which classes count.
+**Quote 0.614, the mean of the twelve measurable classes.** That is what
+`09_eval_heldout.py` prints and what `model_card.json` records as
+`heldout_map50`. The three italicised rows are excluded: 5 to 10 held-out
+instances each, and a class scored on 5 images is not a measurement. Averaging
+them back in gives 0.554, recorded as `heldout_map50_all_classes`, labelled and
+second. Both scripts take the threshold from `ecosort.measurement`, so the carve
+and the evaluation cannot disagree about which classes count.
 
-### These numbers are not comparable to anything measured before 2026-08-24
+Two figures in that table are the live work:
 
-The ruler has changed twice, for different reasons, and neither time did the
-model get worse.
+- **`plastic_cup` at 0.075**, precision 0.314 and recall 0.053, having gone
+  *down* from 0.202 on a round that cleaned its data and corrected 50
+  mislabelled boxes out of it. `label_map.yaml` records the standing suspicion:
+  67 of its boxes are cup lids, and only 30% of those lids sit inside a cup.
+  Pulling them and retraining is an hour's work and has not been done.
+- **`cardboard_box` at 0.548 on 3,786 boxes**, 29% of the training set and
+  more than double the next class.
+  [0002](docs/decisions/0002-label-mapping.md) has the full case; the short
+  version is that adding clean data and rejecting 482 boxes by hand both failed
+  to move it, and the recarve that made its held-out set match its training
+  distribution sent it down rather than up.
+
+**Versioning is suspended.** `models/0.1.0/` is overwritten on every retrain
+while the class list is still moving, so the version string no longer
+distinguishes builds — an installed APK cannot tell it is behind. That is
+acceptable while nothing is released and every build stages the model fresh.
+Start versioning again the moment an APK goes to anyone.
+
+### The ruler has moved four times, so almost nothing is comparable
+
+Every number above is measured against a held-out set that has been rebuilt
+four times since 2026-08-22. Two of those rebuilds fixed a real fault and are
+worth reading; the later two were routine and are noted for the dates alone.
+
+**Comparing across any of them is wrong**, and the per-class figures more so
+than the overall: a carve samples the pool, so when the pool's composition
+changes the class is measured on different *kinds* of image, not just different
+ones. The clearest case is `cardboard_box`, whose held-out set went from 5%
+Open Images to 92% between the last two carves.
+
+| date | held-out | what changed |
+|---|---|---|
+| 2026-08-22 | 1194 | near-duplicates of the training set removed from it |
+| 2026-08-24 | 908 | the whole library clustered first, then carved |
+| 2026-08-26 | 1031 | the class list went 13 -> 18, so it was recarved |
+| 2026-08-27 | 934 | recarved from the library a manual review had cleaned |
+
+The first two are below. The last two changed no method, only the pool.
 
 **2026-08-24 — the training set stopped containing the held-out set's twins.**
 Near-duplicate exclusion had only ever covered the sources someone had run it
@@ -233,87 +270,121 @@ either means re-exporting.
 
 ## Open items
 
-- [x] **The 13 labels resolve on the Android side.** `WasteCategory` carries
-      the fine-class → material-family mapping, and `WasteCategoryTest` checks
-      it against the very `labels.txt` the build ships, so a class added to
-      `classes.yaml` now fails the Android unit tests instead of rendering as
-      `UNKNOWN`. The five coarse names stay resolvable alongside the thirteen:
-      every `scan_records` row written before the LiteRT swap holds one.
-      One call is worth arguing with — `beverage_carton` maps to `PAPER`,
-      which is the right material bucket and the wrong disposal advice, since
-      Malaysian mills reject aseptic cartons. The mapping says so in place;
-      anything that renders advice must key off the label, not the family.
-- [x] **`fruit` and `food_waste` are measured now.** The held-out set holds
-      259 and 250 instances of them, against zero before the 2026-08-23 carve,
-      so the 2739 training boxes behind them finally have a number: 0.526 and
-      0.519. Middling rather than good, but no longer unquotable.
-- [ ] **Two classes are still too small to have been learned**: `plastic_cup`
-      (27 training boxes, 7 held-out instances) and `paper_cup` (28 / 9).
-      Deduplicating the library took both further down, which is the honest
-      direction and not a helpful one.
-      `glass_jar` was the third and was merged into `glass_bottle` in
-      classes.yaml 0.3.0 — glass is one disposal stream whatever its shape, so
-      the split cost a class slot and bought nothing.
-      **Whether the cups can merge the same way is an open question, not the
-      settled no this entry used to record.** The old reasoning was that paper
-      and plastic go to different streams, which is true generally; the
-      Malaysian research says both disposable cups go to Sisa Baki locally,
-      which would make `disposable_cup` the `glass_jar` case exactly. Confirm
-      that against the local scheme before acting on it either way.
-      Failing a merge they need a source, and neither Open Images nor TACO has
-      one — see `label_map.yaml`.
-- [ ] **These classes cannot be measured, let alone fixed.** They now hold 3
-      to 9 held-out instances between them, and the noise is plain in the
-      record: `paper_cup` has read 0.036, 0.220, 0.258 and 0.510 across four
-      runs, and `plastic_cup` fell 0.220 → 0.058 on a rebuild that was supposed
-      to help it. None of those movements mean anything.
-      `09_eval_heldout.py` keeps anything under 30 instances out of the headline
-      mAP, which makes the gap visible rather than closing it. Extending the
-      held-out set still has to come before adding training data for them, or
-      there is no way to tell whether a fix worked.
-- [ ] **`plastic_bag` is a hard class rather than a starved one**, at 0.427 on
-      799 training boxes and 163 held-out instances — measured properly, and
-      simply difficult. A crumpled bag has no stable shape.
-      It is no longer the weakest measurable class; `cardboard_box` is. And the
-      0.101 this entry once recorded is not comparable to 0.427: the Open Images
-      `Plastic bag` ingest, a re-carve and a deduplication all landed between
-      them, so the gain cannot be attributed to any one of the three.
-- [ ] **`cardboard_box` is the largest class and now the weakest measurable
-      one**, at 0.414 on 3924 training boxes. Deduplication is what exposed it:
-      its held-out count did not move at all, 253 both times, so the fall from
-      0.570 came entirely from removing near-duplicate training boxes — 136 of
-      them, 3%, for 0.156 of mAP. Most of that class's apparent size was the
-      same boxes counted again.
-      This is the outcome [0002-label-mapping](docs/decisions/0002-label-mapping.md)
-      argued for: suspect the `Box` mapping, which drags in wooden and plastic
-      crates, before the sample count. Adding more `Box` data would make the
-      number worse, not better.
-- [ ] **Nothing measured before 2026-08-24 can be re-run.** The held-out set
-      that produced every earlier number was replaced, and 737 of the current
-      908 images were available to those training runs, so the old weights
-      cannot honestly be scored against the new set either. The old sets are
-      kept outside the repo at `~/ecosort-data/test.bak` and `test.bak.2026-08-22`
-      if a comparison is ever needed; the manifests are in git history. This is
-      the cost of fixing the ruler and was paid deliberately, but it means
-      `models/0.1.0` is the only model with a number anyone can reproduce.
-- [ ] **On-device latency has never been measured.** Desktop CPU is 7.32 → 8.38
-      ms, one2many+nms costing 14% over the NMS-free head, and that is not a
-      budget for a phone. `connectedDebugAndroidTest` on the target device is
-      the cheapest way to get a real number, since it already loads the shipped
-      model and runs it over a frame.
-- [x] **The manifest describes the split on disk again.** ultralytics repairs
-      corrupt JPEGs in place — it prints `corrupt JPEG restored and saved` —
-      and did so to two Drinking Waste frames during a training run, changing
-      their content hashes out from under `ai/data/test_manifest.txt`. The
-      2026-08-24 carve dropped both, and the manifest was re-stamped with it, so
-      all 908 hashes match. Expect this to recur: any run that rescans a corrupt
-      JPEG can do it again, and `07_merge_split.py --rebuild-test-manifest` is
-      the fix.
-- [x] **The held-out set exists**: 908 images, 1708 instances, hashes in
+- [ ] **`plastic_cup` is the live failure.** 0.075 at precision 0.314 and
+      recall 0.053 — the worst measurable class on both axes, and it went
+      *down* from 0.202 on the round that cleaned its data. 67 of its 289
+      source boxes are cup lids, and measurement says only 30% of those lids
+      sit inside a cup box: 54% overlap one by under a tenth, and 23 of 60 lid
+      images hold no cup at all. `label_map.yaml` records the condition in
+      place — "if it still does not learn after the retrain, the lids are the
+      first thing to pull, not the last" — and it has now failed to learn
+      twice. Pulling `plastic_cup_lid` and retraining is about an hour and has
+      not been done.
+- [ ] **`cardboard_box` is the structural one.** 0.548 on 3,786 training boxes,
+      29% of the whole set. Three things have been tried and none moved it:
+      122 boxes of material-named cardboard from Roboflow, a hand review that
+      rejected 482 boxes as product photography, and a recarve that finally
+      made its held-out set the same kind of image as its training set — which
+      sent the score *down*, 0.643 to 0.548. Failing on its own distribution is
+      the hardest of those to explain away.
+      92% of its training data is Open Images `Box`, the one shape-labelled
+      mapping left in the dataset.
+      [0002](docs/decisions/0002-label-mapping.md) says to narrow or drop it,
+      and that is now the only untried option.
+- [ ] **Four classes have unmapped data sitting in TACO.** The "deliberately
+      NOT mapped" block in `label_map.yaml` was written when the class list was
+      smaller, and four of its refusals now describe classes that exist:
+
+      | class | training boxes | unmapped in TACO |
+      |---|---|---|
+      | `plastic_bottle_cap` | 25 | **209** |
+      | `straw` | 29 | **157** |
+      | `snack_bag` | 170 | 39 |
+      | `plastic_food_container` | 240 | 57 |
+
+      The first two would multiply their class by eight and by five, and both
+      are unmeasurable today. Marked SUPERSEDED in place with what to check
+      first: whether TACO's caps survive `min_box_area` (that block asserts
+      most will not, and it has never been measured), and whether TACO's
+      `Plastic straw` is the same object as Roboflow's `straw`.
+- [ ] **Three classes cannot be measured, let alone fixed.**
+      `plastic_bottle_cap` (7 held-out instances), `plastic_cutlery` (10) and
+      `straw` (5). The noise is plain in the record: `plastic_cutlery` read
+      0.927 on 11 instances one round and 0.699 on 10 the next.
+      They exist so the annotation stays honest rather than to be scored — a
+      cap left unlabelled in a bottle photograph teaches the detector that caps
+      are background — and `09_eval_heldout.py` keeps them out of the headline
+      mAP. Extending their held-out coverage has to come before adding training
+      data, or there is no way to tell whether a fix worked. The TACO entry
+      above is the cheapest route to both.
+- [ ] **`plastic_bag` is hard rather than starved**, 0.401 on 732 training
+      boxes and 153 held-out instances. A crumpled bag has no stable shape.
+      `label_map.yaml` carries the older diagnosis, that 711 of its 973
+      annotations were film and wrappers rather than bags, which is still what
+      the class is made of.
+- [ ] **The `class_caps` ceiling no longer does what it was set for.** 1500 was
+      chosen to put `fruit` and `food_waste` level with `plastic_bottle`,
+      `glass_bottle` and `plastic_bag`. Those are 823, 946 and 732 now, so the
+      two capped classes sit at roughly twice what they were meant to match and
+      are second and third largest in the set. It wants lowering to about 800;
+      not done in the same round as a data review, because it moves every
+      class's share at once.
+- [ ] **53 held-out rejections never took effect, and the next recarve is how
+      they will.** A rejection made after a carve reaches training and nothing
+      else: the held-out tree is a copy the merge never writes to. The merge
+      warns on every run. The fix is to finish reviewing and then carve once,
+      which is the order the 2026-08-27 carve used and why it produced no
+      warning.
+- [ ] **On-device latency still has no number for this model.** ADR 0004's
+      7.32 → 8.38 ms is a desktop CPU through XNNPACK.
+      `docs/hardware-requirements.md` now names the reference device (POCO F6,
+      Snapdragon 8s Gen 3) and records inference at ~15 FPS against NFR2 — met,
+      with no margin — but the preview rate is unmeasured, no sustained run has
+      been done, and that measurement predates this model.
+      `connectedDebugAndroidTest` is the cheapest way to get a real number,
+      since it already loads the shipped model and runs it over a frame.
+- [ ] **Nothing measured before 2026-08-27 can be re-run.** Each carve replaced
+      the set that produced every earlier number, and images an old set held
+      back were available to later training runs, so old weights cannot honestly
+      be scored against the new set either. The previous sets are kept outside
+      the repo as `~/ecosort-data/test.bak` and `test.bak.2026-08-22`, `-23` and
+      `-26`; the manifests are in git history.
+- [x] **The 15 labels resolve on the Android side.** `WasteCategory` carries the
+      fine-class → material-family mapping and `WasteCategoryTest` checks it
+      against the very `labels.txt` the build ships, so a class added to
+      `classes.yaml` fails the Android unit tests rather than rendering as
+      `UNKNOWN`. The five coarse names stay resolvable alongside them: every
+      `scan_records` row written before the LiteRT swap holds one. Labels
+      deleted in 0.6.0 degrade to `UNKNOWN` rather than crashing, pinned by a
+      test, because an installed build and old History rows both still carry
+      them.
+      One call is worth arguing with: `straw` maps to `PLASTIC` on the strength
+      of where the class came from, and paper straws are common in the target
+      market. It is commented as a guess.
+- [x] **`fruit` and `food_waste` are measured.** 257 and 251 held-out instances
+      against zero before the 2026-08-23 carve, so the training boxes behind
+      them finally have a number: 0.504 and 0.470. Middling rather than good,
+      but no longer unquotable.
+- [x] **Three classes that never had data were deleted.** `paper_cup`,
+      `beverage_carton` and `foam_food_container`, at 27, 13 and 5 training
+      boxes, in `classes.yaml` 0.6.0 — with every label file in `raw/` and the
+      held-out tree renumbered, and each kept class verified to hold the same
+      box count before and after. `glass_jar` went the same way in 0.3.0, into
+      `glass_bottle`.
+      **Whether `plastic_cup` should have joined them is open.** It is
+      measurable now and scores 0.075, which is a worse position than being
+      unmeasurable: it is being counted, and it is wrong. Settle the lid
+      question first.
+- [x] **The manifest describes the split on disk.** ultralytics repairs corrupt
+      JPEGs in place — it prints `corrupt JPEG restored and saved` — and did so
+      to two Drinking Waste frames mid-run, changing their content hashes out
+      from under `ai/data/test_manifest.txt`. Expect it to recur on any run that
+      rescans one; `07_merge_split.py --rebuild-test-manifest` is the fix.
+- [x] **The held-out set exists**: 934 images, hashes in
       `ai/data/test_manifest.txt`, stamped with the `classes.yaml` version they
       were labelled under. `07_merge_split.py` refuses a set built for a
       different class list — added after a stale one silently scored the model
-      at mAP50 0.008.
+      at mAP50 0.008, and it fired again for real during the 0.6.0 migration.
 - [x] `android/` runs the shipped model over live camera frames: MVVM
       (Compose + ViewModel + StateFlow), Room, bottom-tab navigation, a CameraX
       preview with an analysis stream, and `LiteRtWasteDetector` behind the
