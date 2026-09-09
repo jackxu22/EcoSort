@@ -37,13 +37,21 @@ class WasteImageAnalyzer(
     private val detector: WasteDetector,
     private val scope: CoroutineScope,
     private val onDetections: (List<Detection>, Int, Int) -> Unit,
+    /**
+     * The rate CameraX delivers frames at, once a second. Reported separately
+     * from [onDetections] rather than folded into it: the two rates are
+     * measured at opposite ends of this class, and a frame that gets sampled
+     * out never reaches [onDetections] at all -- which is exactly the frame the
+     * preview rate is there to count.
+     */
+    onPreviewFps: (Int) -> Unit = {},
     analyseEveryNthFrame: Int = DEFAULT_EVERY_NTH_FRAME,
 ) : ImageAnalysis.Analyzer {
 
     private val converter = CameraFrameConverter()
     private val sampler = FrameSampler(analyseEveryNthFrame)
 
-    private val frameRateLogger = FrameRateLogger()
+    private val frameRateLogger = FrameRateLogger(onSample = onPreviewFps)
     private val busy = AtomicBoolean(false)
 
     override fun analyze(image: ImageProxy) {

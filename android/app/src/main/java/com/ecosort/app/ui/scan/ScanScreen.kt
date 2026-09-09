@@ -118,6 +118,7 @@ fun ScanScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(MaterialTheme.shapes.extraLarge),
+                    onPreviewFps = viewModel::onPreviewFps,
                 )
                 DetectionOverlay(
                     detections = uiState.detections,
@@ -144,6 +145,7 @@ fun ScanScreen(
                         .padding(12.dp),
                 )
                 ScanStatusRow(
+                    previewFps = uiState.previewFps,
                     inferenceFps = uiState.inferenceFps,
                     detectionCount = uiState.detectionCount,
                     modifier = Modifier
@@ -152,7 +154,8 @@ fun ScanScreen(
                 )
             }
 
-            uiState.detections.forEach { detection ->
+            uiState.detections.forEach { tracked ->
+                val detection = tracked.asDetection()
                 DetectionCard(
                     detection = detection,
                     autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
@@ -203,18 +206,22 @@ fun ScanScreen(
 }
 
 /**
- * Inference rate and how many boxes are on screen, over the preview.
+ * Both frame rates and how many boxes are on screen, over the preview.
  *
- * These are instruments, not decoration. Between them they separate the two
- * failures that look identical from the viewfinder: the detector finding
- * nothing (count 0), and the detector finding things the overlay fails to draw
- * (count above 0, no boxes). The rate is the >=15 FPS half of NFR2.
+ * These are instruments, not decoration. Between them they separate three
+ * failures that look identical from the viewfinder: the camera itself running
+ * slow (CAM below 30), the model failing to keep up with it (AI below 15), and
+ * the detector finding things the overlay fails to draw (count above 0, no
+ * boxes). The two rates are the whole of NFR2, and SCRUM-49 deliberately
+ * decouples them -- reading either alone cannot tell a slow model apart from a
+ * slow camera, which is the entire reason both are here rather than one.
  *
- * Both readouts are monospaced with a floor on their width, so a value crossing
- * 9 to 10 does not shift what sits beside it.
+ * All three readouts are monospaced with a floor on their width, so a value
+ * crossing 9 to 10 does not shift what sits beside it.
  */
 @Composable
 private fun ScanStatusRow(
+    previewFps: Int,
     inferenceFps: Int,
     detectionCount: Int,
     modifier: Modifier = Modifier,
@@ -224,6 +231,7 @@ private fun ScanStatusRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        StatusPill(text = stringResource(R.string.scan_preview_fps, previewFps), minWidth = 62.dp)
         StatusPill(text = stringResource(R.string.scan_inference_fps, inferenceFps), minWidth = 62.dp)
         StatusPill(text = stringResource(R.string.scan_detection_count, detectionCount), minWidth = 62.dp)
     }

@@ -17,8 +17,12 @@
     <string name="scan_camera_placeholder">Starting the camera…</string>
     <!-- Overlay chip on a detection box: category, then confidence. -->
     <string name="scan_box_label">%1$s %2$d%%</string>
-    <!-- Scan instrumentation (SCRUM-34). Inference rate is the >=15 FPS half of
-         NFR2; the preview rate is measured in the analyzer and is not this. -->
+    <!-- Scan instrumentation (SCRUM-34, SCRUM-49). The two halves of NFR2, kept
+         apart on purpose: CAM is the camera's own delivery rate (>=30 FPS),
+         measured before frame sampling drops anything; AI is how often the
+         model actually produced a result (>=15 FPS). Either can fail while the
+         other reads as healthy. -->
+    <string name="scan_preview_fps">CAM %1$d fps</string>
     <string name="scan_inference_fps">AI %1$d fps</string>
     <string name="scan_detection_count">%1$d in view</string>
     <string name="scan_mode_quick">Quick</string>

@@ -12,11 +12,11 @@ import com.ecosort.app.ml.WasteDetector
 import com.ecosort.app.model.Detection
 import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.ScanRecord
+import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.model.WasteCategory
 import java.time.Clock
 import java.time.Instant
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -38,19 +38,29 @@ import kotlinx.coroutines.launch
 enum class ScanMode { QUICK, LEARN }
 
 data class ScanUiState(
-    val detections: List<Detection> = emptyList(),
+    val detections: List<TrackedDetection> = emptyList(),
     val lastSaved: ScanRecord? = null,
     /** Total number of scan records persisted to the local database. */
     val savedCount: Int = 0,
     val mode: ScanMode = ScanMode.QUICK,
     /**
      * How often the detector actually produced a result, averaged over the last
-     * second. This is the **inference** half of NFR2 (>=15 FPS); the preview
-     * half is measured further up, in the analyzer, and is not this number.
+     * second. This is the **inference** half of NFR2 (>=15 FPS).
      *
      * Zero until a full window has elapsed.
      */
     val inferenceFps: Int = 0,
+    /**
+     * How fast CameraX delivers frames, averaged over the last second and
+     * measured before sampling drops any of them. This is the **preview** half
+     * of NFR2 (>=30 FPS), and it is a different number from [inferenceFps] by
+     * design -- SCRUM-49 decouples the two, so each can fail while the other
+     * looks healthy. Reading only one of them cannot tell "the model is slow"
+     * apart from "the camera is slow".
+     *
+     * Zero until a full window has elapsed.
+     */
+    val previewFps: Int = 0,
     /**
      * Size of the analysed camera frame the current [detections] were measured
      * in. Zero until the first frame arrives, which is also how the Scan screen
@@ -69,17 +79,22 @@ class ScanViewModel(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemUTC(),
     private val cooldown: Duration = DEFAULT_COOLDOWN,
-    private val detectionHold: Duration = DEFAULT_DETECTION_HOLD,
+    private val tracker: BoxTracker = BoxTracker(),
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ScanUiState())
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
 
-    /** Label -> epoch millis of the last auto-persisted record; drives de-duplication. */
+    /**
+     * Label -> epoch millis of the last auto-persisted record.
+     *
+     * A wall-clock window keyed by *label*, which is a stand-in and a poor one:
+     * it cannot tell one bottle held for ten seconds from two bottles a second
+     * apart, so it both over- and under-suppresses. SCRUM-100 replaces it with
+     * a lock on [TrackedDetection.trackId], which is the identity that actually
+     * distinguishes those two cases and is now available here.
+     */
     private val lastAutoSavedAt = mutableMapOf<String, Long>()
-
-    /** Epoch millis of the last frame that found anything; 0 before the first. */
-    private var lastSightingAt = 0L
 
     // Inference rate is counted over a whole second rather than from the gap
     // between two results. The gap swings far too much to read: sampling, the
@@ -107,15 +122,16 @@ class ScanViewModel(
      * known size alone rather than overwriting it -- [simulateDetection] has no
      * frame, and must not make the screen forget it has a camera.
      *
-     * A frame that finds **nothing** does not immediately clear the boxes. The
-     * model is run over every second frame ([FrameSampler]) and misses the odd
-     * one in between, so clearing on the first empty result makes a perfectly
-     * steady object flicker. Instead the last sighting is held for
-     * [detectionHold], which is short enough that boxes still disappear when
-     * the camera is pointed away, and long enough to bridge a miss or two.
+     * Everything passes through [BoxTracker] on the way in, so what reaches the
+     * UI is *objects* rather than sightings. That is also why a frame finding
+     * **nothing** does not immediately clear the boxes: the model runs over
+     * every second frame ([FrameSampler]) and misses the odd one in between, so
+     * the tracker coasts each unmatched box along its last velocity for a few
+     * frames before dropping it. Clearing on the first empty result would make
+     * a perfectly steady object flicker.
      *
-     * Auto-save deliberately does not get the same treatment: held boxes are a
-     * drawing decision, and persisting a record for a frame that detected
+     * Auto-save deliberately does not get the same treatment: coasted boxes are
+     * a drawing decision, and persisting a record for a frame that detected
      * nothing would be inventing data.
      */
     fun onDetections(
@@ -128,21 +144,31 @@ class ScanViewModel(
         // towards the rate -- simulateDetection() would otherwise report a
         // frame rate for a button press.
         val measuredFps = if (frameWidth > 0) recordInferenceTick(now) else null
-        if (detections.isNotEmpty()) lastSightingAt = now
-        val holdingLastSighting = detections.isEmpty() &&
-            now - lastSightingAt < detectionHold.inWholeMilliseconds
+        val tracked = tracker.track(detections)
 
         _uiState.update {
             it.copy(
-                detections = if (holdingLastSighting) it.detections else detections,
+                detections = tracked,
                 frameWidth = if (frameWidth > 0) frameWidth else it.frameWidth,
                 frameHeight = if (frameHeight > 0) frameHeight else it.frameHeight,
                 inferenceFps = measuredFps ?: it.inferenceFps,
             )
         }
-        detections
+        tracked
+            .filterNot { it.isHeld }
             .filter { it.confidence >= CONFIDENCE_THRESHOLD }
-            .forEach { autoSave(it) }
+            .forEach { autoSave(it.asDetection()) }
+    }
+
+    /**
+     * The camera's own delivery rate, reported once a second by the analyzer.
+     *
+     * Called on the CameraX analyzer thread rather than the main one, which is
+     * safe here only because a [MutableStateFlow] update is atomic; do not grow
+     * this into anything that reads state and then writes it.
+     */
+    fun onPreviewFps(fps: Int) {
+        _uiState.update { it.copy(previewFps = fps) }
     }
 
     fun setMode(mode: ScanMode) {
@@ -243,13 +269,6 @@ class ScanViewModel(
 
         /** Per-label window during which repeat detections are not re-persisted. */
         val DEFAULT_COOLDOWN: Duration = 4.seconds
-
-        /**
-         * How long the overlay keeps drawing the last sighting after a frame
-         * that found nothing. Bridges the gaps that frame sampling opens up,
-         * without letting a box sit on empty space long enough to be a lie.
-         */
-        val DEFAULT_DETECTION_HOLD: Duration = 600.milliseconds
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

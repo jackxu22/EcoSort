@@ -175,16 +175,18 @@ class ScanViewModelTest {
      * The model runs over every second frame and misses the odd one between,
      * so an empty frame is usually a gap rather than news. Clearing on the
      * first one makes a steady object flicker.
+     *
+     * The hold is counted in frames rather than milliseconds, because the gap
+     * being bridged is a sampling gap -- see [BoxTracker].
      */
     @Test
-    fun emptyFrameWithinHold_keepsTheLastBoxes() = runTest {
+    fun aMissedFrameKeepsTheLastBoxes() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
-        clock.now = clock.now.plusMillis(100)
         viewModel.onDetections(emptyList(), 640, 480)
 
         assertEquals(listOf("glass"), viewModel.uiState.value.detections.map { it.label })
@@ -192,34 +194,59 @@ class ScanViewModelTest {
 
     /** Held, not pinned: point the camera away and the boxes have to go. */
     @Test
-    fun emptyFrameAfterHold_clearsTheBoxes() = runTest {
+    fun enoughMissedFramesClearTheBoxes() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
-        clock.now = clock.now.plusMillis(
-            ScanViewModel.DEFAULT_DETECTION_HOLD.inWholeMilliseconds + 1
-        )
-        viewModel.onDetections(emptyList(), 640, 480)
+        repeat(BoxTracker.DEFAULT_MAX_MISSED_FRAMES + 1) {
+            viewModel.onDetections(emptyList(), 640, 480)
+        }
 
         assertEquals(emptyList<String>(), viewModel.uiState.value.detections.map { it.label })
     }
 
+    /**
+     * The tracker is what the Scan screen now draws from, so the id has to
+     * reach the UI and stay put while the object does.
+     */
     @Test
-    fun aNewSightingReplacesTheHeldBoxesImmediately() = runTest {
+    fun aSteadyObjectKeepsOneTrackIdAcrossFrames() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
-        clock.now = clock.now.plusMillis(100)
+        val first = viewModel.uiState.value.detections.single().trackId
+        repeat(10) {
+            viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
+        }
+
+        assertEquals(1, viewModel.uiState.value.detections.size)
+        assertEquals(first, viewModel.uiState.value.detections.single().trackId)
+    }
+
+    /**
+     * Same position, new label: the model changed its mind about one object
+     * rather than the object being swapped, so the box is relabelled in place.
+     */
+    @Test
+    fun aNewLabelInTheSamePlaceRelabelsTheTrack() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
+        val trackId = viewModel.uiState.value.detections.single().trackId
         viewModel.onDetections(emptyList(), 640, 480)
         viewModel.onDetections(listOf(detection("metal", confidence = 0.5f)), 640, 480)
 
         assertEquals(listOf("metal"), viewModel.uiState.value.detections.map { it.label })
+        assertEquals(trackId, viewModel.uiState.value.detections.single().trackId)
     }
 
     /**
@@ -277,6 +304,42 @@ class ScanViewModelTest {
         clock.now = clock.now.plusMillis(ScanViewModel.FPS_WINDOW_MILLIS)
         viewModel.onDetections(emptyList(), 640, 480)
 
+        assertEquals(16, viewModel.uiState.value.inferenceFps)
+    }
+
+    /**
+     * The preview rate is the >=30 FPS half of NFR2 and is measured in the
+     * analyzer, before sampling drops anything. It has to reach the UI as its
+     * own number: folded into [ScanUiState.inferenceFps] there would be no way
+     * to tell a slow camera apart from a slow model.
+     */
+    @Test
+    fun previewRate_isReportedSeparatelyFromTheInferenceRate() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onPreviewFps(30)
+
+        assertEquals(30, viewModel.uiState.value.previewFps)
+        assertEquals(0, viewModel.uiState.value.inferenceFps)
+    }
+
+    /** Analysed frames move the inference rate and must leave the camera's alone. */
+    @Test
+    fun analysedFrames_doNotChangeThePreviewRate() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onPreviewFps(30)
+        repeat(15) { viewModel.onDetections(emptyList(), 640, 480) }
+        clock.now = clock.now.plusMillis(ScanViewModel.FPS_WINDOW_MILLIS)
+        viewModel.onDetections(emptyList(), 640, 480)
+
+        assertEquals(30, viewModel.uiState.value.previewFps)
         assertEquals(16, viewModel.uiState.value.inferenceFps)
     }
 

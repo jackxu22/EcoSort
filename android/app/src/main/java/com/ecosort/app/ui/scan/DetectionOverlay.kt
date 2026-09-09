@@ -16,7 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ecosort.app.R
-import com.ecosort.app.model.Detection
+import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
 import kotlin.math.roundToInt
@@ -28,10 +28,17 @@ import kotlin.math.roundToInt
  * that frame sits inside the view -- see [PreviewFit], and the `FIT_CENTER`
  * note in [CameraPreview]. Overlay this on the preview at exactly the same
  * size, or the two coordinate systems stop agreeing.
+ *
+ * These are tracked boxes, so what is drawn is the smoothed position rather
+ * than the detector's raw one, and a box the detector missed this frame is
+ * still drawn from its coasted position. Both are why the overlay no longer
+ * blinks between analysed frames. A coasted box is drawn identically to an
+ * observed one on purpose: alternating any visual state with the detector's
+ * hit-and-miss pattern would put the flicker straight back in.
  */
 @Composable
 fun DetectionOverlay(
-    detections: List<Detection>,
+    detections: List<TrackedDetection>,
     frameWidth: Int,
     frameHeight: Int,
     modifier: Modifier = Modifier,
