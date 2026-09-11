@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    // Runs after Android's resource merge step and rewrites values.xml with the
+    // project id / api key from app/google-services.json. Must be applied in the
+    // module that owns the JSON file.
+    alias(libs.plugins.google.services)
 }
 
 // The model release this build ships. `models/<version>/` is the handoff
@@ -25,7 +29,10 @@ android {
     defaultConfig {
         applicationId = "com.ecosort.app"
         minSdk = 26
-        targetSdk = 36
+        // Keep targetSdk aligned with compileSdk (API 37) so the app opts into
+        // the latest platform behaviors instead of running under the
+        // compatibility modes Android applies to lower targetSdk values.
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
@@ -173,4 +180,12 @@ dependencies {
 
     // LiteRT: on-device inference for WasteDetector once the model swap lands (see ml/WasteDetector.kt).
     implementation(libs.litert)
+
+    // Firebase: the BoM pins every firebase-* artifact to a single tested
+    // combination, so auth/firestore are declared without an explicit version.
+    // google-services plugin (applied above) turns app/google-services.json into
+    // the string resources FirebaseApp.initializeApp() consumes at startup.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
 }

@@ -5,9 +5,12 @@ import android.util.Log
 import com.ecosort.app.data.RoomScanHistoryRepository
 import com.ecosort.app.data.ScanHistoryRepository
 import com.ecosort.app.data.local.EcoSortDatabase
+import com.ecosort.app.data.remote.FirebaseProvider
 import com.ecosort.app.ml.LiteRtWasteDetector
 import com.ecosort.app.ml.StubWasteDetector
 import com.ecosort.app.ml.WasteDetector
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 
 /**
  * Hand-rolled dependency container; ViewModels reach it through
@@ -16,6 +19,14 @@ import com.ecosort.app.ml.WasteDetector
 interface AppContainer {
     val scanHistoryRepository: ScanHistoryRepository
     val wasteDetector: WasteDetector
+
+    /**
+     * Firebase clients are surfaced here rather than imported directly by
+     * feature code, so a ViewModel only ever sees the AppContainer seam and
+     * tests can swap the cloud half without stubbing Firebase statically.
+     */
+    val auth: FirebaseAuth
+    val firestore: FirebaseFirestore
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
@@ -49,6 +60,12 @@ class DefaultAppContainer(context: Context) : AppContainer {
             StubWasteDetector()
         }
     }
+
+    // FirebaseProvider is itself lazy, so this only binds the container's
+    // surface to the singleton -- no FirebaseApp access happens until a
+    // caller actually reads `container.auth` / `container.firestore`.
+    override val auth: FirebaseAuth by lazy { FirebaseProvider.auth }
+    override val firestore: FirebaseFirestore by lazy { FirebaseProvider.firestore }
 
     private companion object {
         const val TAG = "EcoSort"
