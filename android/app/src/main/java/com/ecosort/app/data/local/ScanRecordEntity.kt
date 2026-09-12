@@ -4,6 +4,13 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+/**
+ * One saved detection as Room stores it.
+ *
+ * [isSynced] is the outbound half of the sync ledger: a row is written with it
+ * `false` and only flipped once the Firestore batch carrying it has committed,
+ * so a sync that dies halfway re-sends the same rows instead of losing them.
+ */
 @Entity(tableName = "scan_records")
 data class ScanRecordEntity(
     @PrimaryKey(autoGenerate = true)
@@ -16,4 +23,7 @@ data class ScanRecordEntity(
     val modelVersion: String,
     /** Learn Mode guess outcome; NULL column for Quick Mode auto-scans. */
     val correctness: Boolean? = null,
+    /** `false` until the row has been uploaded to Firestore. */
+    @ColumnInfo(name = "is_synced", defaultValue = "0")
+    val isSynced: Boolean = false,
 )

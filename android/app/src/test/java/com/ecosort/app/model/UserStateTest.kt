@@ -1,0 +1,290 @@
+package com.ecosort.app.model
+
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The progression rules (SCRUM-52): XP, level, lifetime impact and the streak,
+ * plus the conflict resolution the sync engine relies on.
+ *
+ * Pinned to Asia/Kuala_Lumpur -- the app's target market, UTC+8 with no DST --
+ * so a day boundary means the same thing on every machine that runs the suite.
+ * `ZoneId.systemDefault()` would make the streak tests pass or fail depending on
+ * where CI happens to be.
+ */
+class UserStateTest {
+
+    private val zone = ZoneId.of("Asia/Kuala_Lumpur")
+
+    private fun at(day: Int, hour: Int = 12, minute: Int = 0): Long =
+        ZonedDateTime.of(2026, 3, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+
+    private fun state(
+        streak: Int = 0,
+        longest: Int = 0,
+        xp: Int = 0,
+        lastActive: Long = 0L,
+    ) = UserState(
+        userId = USER,
+        currentStreak = streak,
+        longestStreak = longest,
+        accumulatedXp = xp,
+        currentLevel = UserState.levelFor(xp),
+        lastActiveTimestamp = lastActive,
+    )
+
+    // --- streak --------------------------------------------------------------
+
+    @Test
+    fun `first ever scan starts a streak of one`() {
+        val after = state().afterScan(WasteCategory.PLASTIC, correctness = null, nowEpochMs = at(10), zone)
+
+        assertEquals(1, after.currentStreak)
+        assertEquals(1, after.longestStreak)
+    }
+
+    @Test
+    fun `a second scan the same day keeps the streak`() {
+        val after = state(streak = 4, longest = 7, lastActive = at(10, hour = 9))
+            .afterScan(WasteCategory.GLASS, correctness = null, nowEpochMs = at(10, hour = 18), zone)
+
+        assertEquals(4, after.currentStreak)
+        assertEquals(7, after.longestStreak)
+    }
+
+    @Test
+    fun `a scan on the next calendar day extends the streak`() {
+        val after = state(streak = 4, longest = 4, lastActive = at(10))
+            .afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = at(11), zone)
+
+        assertEquals(5, after.currentStreak)
+        assertEquals(5, after.longestStreak)
+    }
+
+    /**
+     * Twenty minutes apart, but on either side of local midnight -- the case a
+     * "24 hours since last scan" rule gets wrong.
+     */
+    @Test
+    fun `scans either side of midnight are consecutive days`() {
+        val after = state(streak = 2, longest = 2, lastActive = at(10, hour = 23, minute = 50))
+            .afterScan(WasteCategory.PAPER, correctness = null, nowEpochMs = at(11, hour = 0, minute = 10), zone)
+
+        assertEquals(3, after.currentStreak)
+    }
+
+    @Test
+    fun `a skipped day resets the streak but keeps the longest`() {
+        val after = state(streak = 6, longest = 9, lastActive = at(10))
+            .afterScan(WasteCategory.ORGANIC, correctness = null, nowEpochMs = at(12), zone)
+
+        assertEquals(1, after.currentStreak)
+        assertEquals(9, after.longestStreak)
+    }
+
+    /** A device clock corrected backwards must not punish the user for it. */
+    @Test
+    fun `a timestamp in the future does not break the streak`() {
+        val after = state(streak = 3, longest = 5, lastActive = at(12))
+            .afterScan(WasteCategory.PLASTIC, correctness = null, nowEpochMs = at(11), zone)
+
+        assertEquals(3, after.currentStreak)
+        assertEquals(5, after.longestStreak)
+    }
+
+    // --- xp and level --------------------------------------------------------
+
+    @Test
+    fun `a quick mode scan earns the scan xp only`() {
+        val after = state().afterScan(WasteCategory.PLASTIC, correctness = null, nowEpochMs = at(10), zone)
+
+        assertEquals(UserState.XP_PER_SCAN, after.accumulatedXp)
+    }
+
+    @Test
+    fun `a correct learn mode answer earns the bonus on top of the scan xp`() {
+        val after = state().afterScan(WasteCategory.PLASTIC, correctness = true, nowEpochMs = at(10), zone)
+
+        assertEquals(UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER, after.accumulatedXp)
+    }
+
+    @Test
+    fun `an incorrect learn mode answer earns no bonus`() {
+        val after = state().afterScan(WasteCategory.PLASTIC, correctness = false, nowEpochMs = at(10), zone)
+
+        assertEquals(UserState.XP_PER_SCAN, after.accumulatedXp)
+    }
+
+    @Test
+    fun `the level rolls over once xp reaches the threshold`() {
+        val oneShort = state(xp = UserState.XP_PER_LEVEL - UserState.XP_PER_SCAN - 1)
+            .afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = at(10), zone)
+        val exactlyAt = state(xp = UserState.XP_PER_LEVEL - UserState.XP_PER_SCAN)
+            .afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = at(10), zone)
+
+        assertEquals(UserState.XP_PER_LEVEL - 1, oneShort.accumulatedXp)
+        assertEquals(1, oneShort.currentLevel)
+        assertEquals(UserState.XP_PER_LEVEL, exactlyAt.accumulatedXp)
+        assertEquals(2, exactlyAt.currentLevel)
+    }
+
+    @Test
+    fun `xp progress reports the remainder inside the current level`() {
+        val after = state(xp = UserState.XP_PER_LEVEL)
+            .afterScan(WasteCategory.METAL, correctness = true, nowEpochMs = at(10), zone)
+
+        assertEquals(2, after.currentLevel)
+        assertEquals(UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER, after.xpIntoCurrentLevel)
+        assertEquals(
+            UserState.XP_PER_LEVEL - UserState.XP_PER_SCAN - UserState.XP_PER_CORRECT_ANSWER,
+            after.xpToNextLevel,
+        )
+    }
+
+    // --- impact --------------------------------------------------------------
+
+    @Test
+    fun `lifetime impact accumulates per category`() {
+        var after = state().afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = at(10), zone)
+        after = after.afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = at(10, hour = 13), zone)
+        after = after.afterScan(WasteCategory.PLASTIC, correctness = null, nowEpochMs = at(10, hour = 14), zone)
+
+        assertEquals(
+            2 * ImpactFactors.co2Kg(WasteCategory.METAL) + ImpactFactors.co2Kg(WasteCategory.PLASTIC),
+            after.totalCo2Saved,
+            TOLERANCE,
+        )
+        assertEquals(
+            2 * ImpactFactors.waterLitres(WasteCategory.METAL) + ImpactFactors.waterLitres(WasteCategory.PLASTIC),
+            after.totalWaterSaved,
+            TOLERANCE,
+        )
+    }
+
+    /** An item the model could not place still earns XP, but diverts nothing. */
+    @Test
+    fun `an unknown label adds no impact`() {
+        val after = state().afterScan(WasteCategory.UNKNOWN, correctness = null, nowEpochMs = at(10), zone)
+
+        assertEquals(UserState.XP_PER_SCAN, after.accumulatedXp)
+        assertEquals(0.0, after.totalCo2Saved, TOLERANCE)
+        assertEquals(0.0, after.totalWaterSaved, TOLERANCE)
+    }
+
+    @Test
+    fun `last active timestamp follows the scan`() {
+        val now = at(10, hour = 15)
+
+        val after = state(lastActive = at(9)).afterScan(WasteCategory.GLASS, null, now, zone)
+
+        assertEquals(now, after.lastActiveTimestamp)
+    }
+
+    // --- conflict resolution (SCRUM-98) --------------------------------------
+
+    @Test
+    fun `merge takes the larger of every cumulative field`() {
+        val local = UserState(
+            userId = USER,
+            currentStreak = 2,
+            longestStreak = 8,
+            accumulatedXp = 900,
+            currentLevel = 2,
+            totalCo2Saved = 4.0,
+            totalWaterSaved = 30.0,
+            lastActiveTimestamp = 2_000L,
+        )
+        val remote = UserState(
+            userId = USER,
+            currentStreak = 5,
+            longestStreak = 6,
+            accumulatedXp = 1_200,
+            currentLevel = 3,
+            totalCo2Saved = 1.5,
+            totalWaterSaved = 60.0,
+            lastActiveTimestamp = 5_000L,
+        )
+
+        val merged = local.mergedWith(remote)
+
+        assertEquals(5, merged.currentStreak)
+        assertEquals(8, merged.longestStreak)
+        assertEquals(1_200, merged.accumulatedXp)
+        assertEquals(4.0, merged.totalCo2Saved, TOLERANCE)
+        assertEquals(60.0, merged.totalWaterSaved, TOLERANCE)
+        assertEquals(5_000L, merged.lastActiveTimestamp)
+    }
+
+    @Test
+    fun `merge recomputes the level so it can never disagree with xp`() {
+        val local = UserState(userId = USER, accumulatedXp = 400, currentLevel = 1)
+        val remote = UserState(userId = USER, accumulatedXp = 1_100, currentLevel = 99)
+
+        val merged = local.mergedWith(remote)
+
+        assertEquals(1_100, merged.accumulatedXp)
+        assertEquals(UserState.levelFor(1_100), merged.currentLevel)
+        assertEquals(3, merged.currentLevel)
+    }
+
+    @Test
+    fun `merge keeps the longest streak either device reached`() {
+        val local = UserState(userId = USER, currentStreak = 1, longestStreak = 3)
+        val remote = UserState(userId = USER, currentStreak = 7, longestStreak = 7)
+
+        assertEquals(7, local.mergedWith(remote).longestStreak)
+    }
+
+    /**
+     * Whichever device syncs second must reach the same answer, otherwise the
+     * profile depends on the order two phones happened to find a network.
+     */
+    @Test
+    fun `merge does not depend on which side is local`() {
+        val a = UserState(
+            userId = USER,
+            currentStreak = 2,
+            longestStreak = 8,
+            accumulatedXp = 900,
+            currentLevel = 2,
+            totalCo2Saved = 4.0,
+            totalWaterSaved = 30.0,
+            lastActiveTimestamp = 2_000L,
+        )
+        val b = UserState(
+            userId = USER,
+            currentStreak = 5,
+            longestStreak = 6,
+            accumulatedXp = 1_200,
+            currentLevel = 3,
+            totalCo2Saved = 1.5,
+            totalWaterSaved = 60.0,
+            lastActiveTimestamp = 5_000L,
+        )
+
+        assertEquals(a.mergedWith(b), b.mergedWith(a))
+    }
+
+    /**
+     * Merging is idempotent: re-running a sync against the same cloud copy must
+     * not grow any number, which is what makes an at-least-once worker safe.
+     */
+    @Test
+    fun `merge is idempotent`() {
+        val local = UserState(userId = USER, currentStreak = 3, longestStreak = 4, accumulatedXp = 250)
+        val remote = UserState(userId = USER, currentStreak = 1, longestStreak = 9, accumulatedXp = 100)
+
+        val once = local.mergedWith(remote)
+
+        assertEquals(once, once.mergedWith(remote))
+        assertTrue(once.accumulatedXp >= local.accumulatedXp)
+    }
+
+    private companion object {
+        const val USER = "uid-1"
+        const val TOLERANCE = 1e-9
+    }
+}

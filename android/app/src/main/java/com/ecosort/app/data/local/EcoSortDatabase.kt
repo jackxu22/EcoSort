@@ -7,15 +7,79 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [ScanRecordEntity::class], version = 2, exportSchema = true)
+@Database(
+    entities = [ScanRecordEntity::class, DailyStatsEntity::class, UserStateEntity::class],
+    version = 3,
+    exportSchema = true,
+)
 abstract class EcoSortDatabase : RoomDatabase() {
     abstract fun scanRecordDao(): ScanRecordDao
+    abstract fun dailyStatsDao(): DailyStatsDao
+    abstract fun userStateDao(): UserStateDao
 
     companion object {
         /** Adds the nullable `correctness` column introduced in schema v2. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE scan_records ADD COLUMN correctness INTEGER")
+            }
+        }
+
+        /**
+         * Schema v3: the offline-first sync ledger (SCRUM-52).
+         *
+         * Three changes, all additive, so nobody loses a scan they already made:
+         *
+         * 1. `scan_records.is_synced` -- `NOT NULL DEFAULT 0` rather than
+         *    nullable. Every pre-existing row has definitely *not* been
+         *    uploaded, and a default means SQLite fills that in for the rows
+         *    already on disk; a nullable column would leave the sync query
+         *    guessing what `NULL` was supposed to mean.
+         * 2. `daily_stats` -- per-day aggregates, keyed by the local ISO date.
+         * 3. `user_state` -- the gamification profile, keyed by user id.
+         *
+         * The DDL below must stay character-for-character compatible with the
+         * tables Room generates for a fresh v3 install, because Room validates
+         * the migrated schema against `app/schemas/.../3.json` on every open.
+         * `MigrationTestHelper.runMigrationsAndValidate` in
+         * `Migration2To3Test` is what fails first if the two drift apart.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE scan_records ADD COLUMN is_synced INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_stats` (
+                        `date` TEXT NOT NULL,
+                        `plastic_count` INTEGER NOT NULL,
+                        `paper_count` INTEGER NOT NULL,
+                        `metal_count` INTEGER NOT NULL,
+                        `glass_count` INTEGER NOT NULL,
+                        `organic_count` INTEGER NOT NULL,
+                        `total_scans` INTEGER NOT NULL,
+                        `correct_count` INTEGER NOT NULL,
+                        `incorrect_count` INTEGER NOT NULL,
+                        PRIMARY KEY(`date`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `user_state` (
+                        `user_id` TEXT NOT NULL,
+                        `current_streak` INTEGER NOT NULL,
+                        `longest_streak` INTEGER NOT NULL,
+                        `accumulated_xp` INTEGER NOT NULL,
+                        `current_level` INTEGER NOT NULL,
+                        `total_co2_saved` REAL NOT NULL,
+                        `total_water_saved` REAL NOT NULL,
+                        `last_active_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`user_id`)
+                    )
+                    """.trimIndent()
+                )
             }
         }
 
@@ -30,7 +94,7 @@ abstract class EcoSortDatabase : RoomDatabase() {
                     EcoSortDatabase::class.java,
                     "ecosort.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

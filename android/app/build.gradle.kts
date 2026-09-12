@@ -141,12 +141,31 @@ androidComponents {
 }
 
 // Committed schema history under app/schemas/ is what makes Room migrations
-// reviewable; keep it in git.
+// reviewable; keep it in git. The Room Gradle plugin also copies this directory
+// into the androidTest APK's assets (task `copyRoomSchemasToAndroidTestAssets`),
+// which is where `MigrationTestHelper` reads the v1/v2 schemas from when
+// `Migration2To3Test` validates the upgrade path -- so no separate
+// `sourceSets { androidTest.assets }` entry is needed, and adding one would pack
+// every schema into the test APK twice.
 room {
     schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
+    // Declared on the app itself, not just on androidTest, and that is the point:
+    // AGP resolves debugAndroidTestRuntimeClasspath under "consistent resolution",
+    // which copies whatever debugRuntimeClasspath picked into the test classpath as
+    // a *strict* constraint. room-migration 2.8.5 (reached through room-testing)
+    // parses app/schemas/*.json with serialization-json 1.8.1, while savedstate and
+    // lifecycle-viewmodel-savedstate drag serialization-core in at 1.7.3 -- so the
+    // strict constraint pinned core to 1.7.3 under a 1.8.1 json, and
+    // MigrationTestHelper died with AbstractMethodError on
+    // GeneratedSerializer.typeParametersSerializers() before reaching any SQL.
+    // A per-configuration force loses that fight, because the strict constraint is
+    // applied after it; aligning the BOM here lifts the whole graph to 1.8.1, so
+    // the version that gets copied down is the one room-migration was built with.
+    implementation(platform(libs.kotlinx.serialization.bom))
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -161,6 +180,11 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
+
+    // WorkManager drives the cloud sync engine (SCRUM-98): CoroutineWorker and
+    // the scheduling policies live in work-runtime itself since 2.9.0.
+    implementation(libs.androidx.work.runtime)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -188,4 +212,6 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
     implementation(libs.firebase.firestore)
+    // Bridges Firestore's Task<T> into suspend functions used by the sync engine.
+    implementation(libs.kotlinx.coroutines.play.services)
 }

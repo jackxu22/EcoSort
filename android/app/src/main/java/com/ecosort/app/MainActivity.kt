@@ -6,10 +6,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.ecosort.app.data.remote.FirebaseProvider
+import com.ecosort.app.di.AppContainer
 import com.ecosort.app.ui.EcoSortApp
 import com.ecosort.app.ui.theme.EcoSortTheme
 
 class MainActivity : ComponentActivity() {
+
+    private val container: AppContainer
+        get() = (application as EcoSortApplication).container
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         logFirebaseStatus()
@@ -19,6 +24,22 @@ class MainActivity : ComponentActivity() {
                 EcoSortApp()
             }
         }
+    }
+
+    /**
+     * Foreground sync trigger (SCRUM-98).
+     *
+     * Saving a scan already asks for an upload; this catches everything else --
+     * a backlog built up while offline, a run cancelled by process death, a
+     * profile that was merged from another device and never pushed back.
+     *
+     * `onStart` rather than `onResume`: once per time the app comes to the front,
+     * not once per permission dialog dismissed. Enqueueing is unique work with
+     * an append policy, so even a rapid rotate cannot build up a queue.
+     */
+    override fun onStart() {
+        super.onStart()
+        container.syncScheduler.requestSync()
     }
 
     /**

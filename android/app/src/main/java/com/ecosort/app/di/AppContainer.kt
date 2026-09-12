@@ -2,10 +2,27 @@ package com.ecosort.app.di
 
 import android.content.Context
 import android.util.Log
+import androidx.work.WorkManager
 import com.ecosort.app.data.RoomScanHistoryRepository
+import com.ecosort.app.data.RoomScanLedger
+import com.ecosort.app.data.RoomStatsRepository
+import com.ecosort.app.data.RoomUserRepository
 import com.ecosort.app.data.ScanHistoryRepository
+import com.ecosort.app.data.ScanLedger
+import com.ecosort.app.data.StatsRepository
+import com.ecosort.app.data.UserRepository
 import com.ecosort.app.data.local.EcoSortDatabase
 import com.ecosort.app.data.remote.FirebaseProvider
+import com.ecosort.app.data.remote.FirebaseUserIdentityProvider
+import com.ecosort.app.data.remote.FirestoreSyncApi
+import com.ecosort.app.data.remote.GuestIdentityStore
+import com.ecosort.app.data.sync.DefaultSyncEngine
+import com.ecosort.app.data.sync.NoOpSyncScheduler
+import com.ecosort.app.data.sync.SyncApi
+import com.ecosort.app.data.sync.SyncEngine
+import com.ecosort.app.data.sync.SyncScheduler
+import com.ecosort.app.data.sync.UserIdentityProvider
+import com.ecosort.app.data.sync.WorkManagerSyncScheduler
 import com.ecosort.app.ml.LiteRtWasteDetector
 import com.ecosort.app.ml.StubWasteDetector
 import com.ecosort.app.ml.WasteDetector
@@ -18,7 +35,17 @@ import com.google.firebase.firestore.FirebaseFirestore
  */
 interface AppContainer {
     val scanHistoryRepository: ScanHistoryRepository
+    val statsRepository: StatsRepository
+    val userRepository: UserRepository
     val wasteDetector: WasteDetector
+
+    /**
+     * The sync engine and its scheduler are separate because they have separate
+     * callers: [SyncWorker] runs the engine, while the repository and the
+     * activity only ever ask the scheduler to enqueue one.
+     */
+    val syncEngine: SyncEngine
+    val syncScheduler: SyncScheduler
 
     /**
      * Firebase clients are surfaced here rather than imported directly by
@@ -35,8 +62,69 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     private val database: EcoSortDatabase by lazy { EcoSortDatabase.getInstance(appContext) }
 
+    /**
+     * One identity for the whole app: the ledger attributes writes with it, the
+     * repositories read the profile behind it, and the sync engine uses it to
+     * decide whether a cloud path exists at all. A fresh instance per caller
+     * would risk two components disagreeing about who is signed in mid-session.
+     */
+    private val userIdentityProvider: UserIdentityProvider by lazy {
+        FirebaseUserIdentityProvider(FirebaseProvider.auth, GuestIdentityStore(appContext))
+    }
+
+    private val syncApi: SyncApi by lazy { FirestoreSyncApi(FirebaseProvider.firestore) }
+
+    private val scanLedger: ScanLedger by lazy {
+        RoomScanLedger(
+            database = database,
+            scanRecordDao = database.scanRecordDao(),
+            dailyStatsDao = database.dailyStatsDao(),
+            userStateDao = database.userStateDao(),
+            identityProvider = userIdentityProvider,
+        )
+    }
+
     override val scanHistoryRepository: ScanHistoryRepository by lazy {
-        RoomScanHistoryRepository(database.scanRecordDao())
+        RoomScanHistoryRepository(
+            dao = database.scanRecordDao(),
+            ledger = scanLedger,
+            syncScheduler = syncScheduler,
+        )
+    }
+
+    override val statsRepository: StatsRepository by lazy {
+        RoomStatsRepository(database.dailyStatsDao())
+    }
+
+    override val userRepository: UserRepository by lazy {
+        RoomUserRepository(database.userStateDao(), userIdentityProvider)
+    }
+
+    override val syncEngine: SyncEngine by lazy {
+        DefaultSyncEngine(
+            identityProvider = userIdentityProvider,
+            syncApi = syncApi,
+            scanRecordDao = database.scanRecordDao(),
+            dailyStatsDao = database.dailyStatsDao(),
+            userStateDao = database.userStateDao(),
+        )
+    }
+
+    /**
+     * Degrades to [NoOpSyncScheduler] instead of throwing.
+     *
+     * The scheduler sits on the scan write path, so a WorkManager that cannot be
+     * reached -- an instrumented test, a device where the initializer was
+     * disabled -- must cost the app its uploads and nothing else. Scans keep
+     * being saved, and every row stays flagged unsynced for whenever a scheduler
+     * does exist.
+     */
+    override val syncScheduler: SyncScheduler by lazy {
+        runCatching { WorkManagerSyncScheduler(WorkManager.getInstance(appContext)) }
+            .getOrElse { error ->
+                Log.w(TAG, "WorkManager unavailable; cloud sync scheduling disabled", error)
+                NoOpSyncScheduler
+            }
     }
 
     /**
