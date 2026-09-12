@@ -12,7 +12,20 @@
           "package_name": "com.ecosort.app"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "575877811382-uv7ahffhef6ksg980ckisql5pr9ansel.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ecosort.app",
+            "certificate_hash": "93620e27e40d165953b9bb9fe29d061273206f0b"
+          }
+        },
+        {
+          "client_id": "575877811382-5h1p66dmvflq2kle5l9o401m6eusbkng.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCZm4dkFZDYcHMXb7qpAR-I5ZnJIgIGn9o"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "575877811382-5h1p66dmvflq2kle5l9o401m6eusbkng.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

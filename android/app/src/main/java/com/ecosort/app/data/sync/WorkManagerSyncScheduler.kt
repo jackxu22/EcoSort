@@ -64,6 +64,19 @@ class WorkManagerSyncScheduler(private val workManager: WorkManager) : SyncSched
         )
     }
 
+    /**
+     * Cancels the immediate sync chain only.
+     *
+     * The periodic work is deliberately left scheduled: it resolves the
+     * identity on every run and short-circuits to [SyncOutcome.SkippedSignedOut]
+     * when nobody is signed in, so it costs nothing while signed out and
+     * resumes uploading the moment a new session appears -- without the app
+     * having to re-register it.
+     */
+    override fun cancelSync() {
+        workManager.cancelUniqueWork(IMMEDIATE_WORK_NAME)
+    }
+
     private fun networkOnly(): Constraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()

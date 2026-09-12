@@ -214,4 +214,12 @@ dependencies {
     implementation(libs.firebase.firestore)
     // Bridges Firestore's Task<T> into suspend functions used by the sync engine.
     implementation(libs.kotlinx.coroutines.play.services)
+
+    // Android Credential Manager: modern Google Sign-In without the legacy
+    // play-services-auth SDK. credentials-play-services-auth provides the
+    // GetGoogleIdOption provider on devices without the native Credential
+    // Manager system service (API < 34).
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 }

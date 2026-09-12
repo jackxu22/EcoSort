@@ -26,6 +26,17 @@ interface SyncScheduler {
      * process died -- is picked up on this cadence without anyone asking.
      */
     fun ensurePeriodicSync()
+
+    /**
+     * Cancels any pending or in-flight immediate sync work.
+     *
+     * Called on sign-out so a worker that was enqueued for the previous user
+     * cannot run against the new (or absent) identity. The periodic catch-up
+     * is left alone: it is a no-op when nobody is signed in
+     * ([SyncOutcome.SkippedSignedOut]) and must survive a sign-out/sign-in
+     * cycle without being re-registered.
+     */
+    fun cancelSync()
 }
 
 /**
@@ -38,4 +49,5 @@ interface SyncScheduler {
 object NoOpSyncScheduler : SyncScheduler {
     override fun requestSync() = Unit
     override fun ensurePeriodicSync() = Unit
+    override fun cancelSync() = Unit
 }

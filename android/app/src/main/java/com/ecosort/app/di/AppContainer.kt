@@ -3,6 +3,8 @@ package com.ecosort.app.di
 import android.content.Context
 import android.util.Log
 import androidx.work.WorkManager
+import com.ecosort.app.data.AuthRepository
+import com.ecosort.app.data.FirebaseAuthRepository
 import com.ecosort.app.data.RoomScanHistoryRepository
 import com.ecosort.app.data.RoomScanLedger
 import com.ecosort.app.data.RoomStatsRepository
@@ -38,6 +40,13 @@ interface AppContainer {
     val statsRepository: StatsRepository
     val userRepository: UserRepository
     val wasteDetector: WasteDetector
+
+    /**
+     * Session management. The UI collects [AuthRepository.authState] to gate
+     * the profile header and the sign-in prompt; the data layer reads
+     * [AuthRepository.currentUser] to resolve the active UID.
+     */
+    val authRepository: AuthRepository
 
     /**
      * The sync engine and its scheduler are separate because they have separate
@@ -98,6 +107,21 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val userRepository: UserRepository by lazy {
         RoomUserRepository(database.userStateDao(), userIdentityProvider)
+    }
+
+    /**
+     * Created before [syncScheduler] is first read, because the repository
+     * registers a `FirebaseAuth.AuthStateListener` in its `init` block that
+     * calls [SyncScheduler.requestSync] and [SyncScheduler.cancelSync] on
+     * session transitions. Both are lazy, so the order of first *access*
+     * decides the order of construction -- and the listener must not fire
+     * into a scheduler that does not exist yet.
+     */
+    override val authRepository: AuthRepository by lazy {
+        FirebaseAuthRepository(
+            auth = FirebaseProvider.auth,
+            syncScheduler = syncScheduler,
+        )
     }
 
     override val syncEngine: SyncEngine by lazy {

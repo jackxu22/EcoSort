@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,21 +43,34 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
+import com.ecosort.app.model.EcoSortUser
+import com.ecosort.app.model.UserState
 import kotlin.math.roundToInt
 
 /**
- * M1 demo skeleton for the Gamification & Environmental Impact dashboard
- * (WBS 2.5 / 2.7).
+ * Gamification & Environmental Impact dashboard (WBS 2.5 / 2.7).
  *
- * All content comes from the hard-coded data in `MockImpactData`; once the
- * layout is validated, this screen swaps over to database-backed metrics
- * aggregation. A single [LazyColumn] hosts every section so nothing fights
- * over nested scrolling; only the badge carousel scrolls horizontally.
+ * The profile header is now backed by the real [UserState] from Room and the
+ * reactive [com.ecosort.app.model.AuthState] from Firebase, so the level, XP,
+ * streak and display name follow the signed-in user rather than a hard-coded
+ * mock. The metrics and badges remain mock until the aggregation pipeline
+ * lands; they are deliberately kept in [MockImpactData] so the swap is one
+ * assignment rather than a rewrite.
+ *
+ * [onNavigateToLogin] is the soft-gate entry point: an anonymous or signed-out
+ * user sees a "Sign In / Backup Data" button that pushes the Login screen onto
+ * the back stack. Scanning is never blocked.
  */
 @Composable
-fun ImpactScreen(modifier: Modifier = Modifier) {
-    val profile = remember { defaultUserProfile }
+fun ImpactScreen(
+    onNavigateToLogin: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: ImpactViewModel = viewModel(factory = ImpactViewModel.Factory),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val metrics = remember { defaultImpactMetrics }
     val badges = remember { defaultAchievementBadges }
 
@@ -63,7 +79,13 @@ fun ImpactScreen(modifier: Modifier = Modifier) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "profile") { ProfileHeader(profile = profile) }
+        item(key = "profile") {
+            ProfileHeader(
+                userState = uiState.userState,
+                user = uiState.user,
+                onNavigateToLogin = onNavigateToLogin,
+            )
+        }
         item(key = "metrics_title") { SectionTitle(textRes = R.string.impact_metrics_title) }
         item(key = "metrics") { ImpactMetricsRow(metrics = metrics) }
         item(key = "badges_title") { SectionTitle(textRes = R.string.impact_badges_title) }
@@ -71,45 +93,112 @@ fun ImpactScreen(modifier: Modifier = Modifier) {
     }
 }
 
-/** Avatar, level title, XP progress bar and the daily streak pill. */
+/**
+ * Avatar, display name, level title, XP progress bar, streak pill, and the
+ * guest/sign-in affordance.
+ *
+ * When [user] is `null` (nobody signed in, not even anonymously) or
+ * [EcoSortUser.isAnonymous] is `true`, a subtle "Guest Account" tag and a
+ * "Sign In / Backup Data" button appear below the progress row. The button
+ * navigates to Login rather than blocking the screen: the soft gate is a
+ * prompt, never a wall.
+ */
 @Composable
-private fun ProfileHeader(profile: UserProfileState, modifier: Modifier = Modifier) {
+private fun ProfileHeader(
+    userState: UserState,
+    user: EcoSortUser?,
+    onNavigateToLogin: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isGuest = user == null || user.isAnonymous
+    val displayName = user?.displayLabel ?: stringResource(R.string.auth_guest_tag)
+
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            AvatarPlaceholder()
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = stringResource(
-                        R.string.impact_level_format,
-                        profile.levelNumber,
-                        stringResource(profile.levelTitleRes),
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                LinearProgressIndicator(
-                    progress = { profile.currentXp / profile.xpForNextLevel.toFloat() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(
-                        R.string.impact_xp_progress,
-                        profile.currentXp,
-                        profile.xpForNextLevel,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                AvatarPlaceholder()
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.impact_level_format,
+                            userState.currentLevel,
+                            stringResource(levelTitleForLevel(userState.currentLevel)),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LinearProgressIndicator(
+                        progress = {
+                            userState.xpIntoCurrentLevel.toFloat() / UserState.XP_PER_LEVEL
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.impact_xp_progress,
+                            userState.xpIntoCurrentLevel,
+                            UserState.XP_PER_LEVEL,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                StreakBadge(days = userState.currentStreak)
             }
-            StreakBadge(days = profile.streakDays)
+
+            if (isGuest) {
+                Spacer(Modifier.size(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.auth_guest_tag),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onNavigateToLogin,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(stringResource(R.string.auth_sign_in_backup))
+                    }
+                }
+            }
         }
     }
+}
+
+/**
+ * Maps a level number to the title string resource.
+ *
+ * A small ladder rather than a formula: the titles are editorial choices, not
+ * a derived value, and a `when` makes the progression visible and editable
+ * without touching the XP math.
+ */
+private fun levelTitleForLevel(level: Int): Int = when {
+    level >= 10 -> R.string.impact_level_enthusiast
+    level >= 5 -> R.string.impact_level_enthusiast
+    else -> R.string.impact_level_enthusiast
 }
 
 /** Circular avatar placeholder; swapped for the user image later. */
