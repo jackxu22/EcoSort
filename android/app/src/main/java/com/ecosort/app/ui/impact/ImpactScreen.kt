@@ -53,12 +53,15 @@ import kotlin.math.roundToInt
 /**
  * Gamification & Environmental Impact dashboard (WBS 2.5 / 2.7).
  *
- * The profile header is now backed by the real [UserState] from Room and the
- * reactive [com.ecosort.app.model.AuthState] from Firebase, so the level, XP,
- * streak and display name follow the signed-in user rather than a hard-coded
- * mock. The metrics and badges remain mock until the aggregation pipeline
- * lands; they are deliberately kept in [MockImpactData] so the swap is one
- * assignment rather than a rewrite.
+ * Everything above the badge carousel is real: the profile header reads the
+ * [UserState] row Room keeps for whoever is signed in, the three EPA metrics are
+ * [ImpactUiState.metrics] derived from that same row, and the streak pill shows
+ * [ImpactUiState.streakDays] -- the read-time check, so a run the user has
+ * already lost does not stay on screen. Saving a scan moves all of them on the
+ * next emission; nothing here is recomputed on a timer or on recomposition.
+ *
+ * Only [defaultAchievementBadges] is still mock: a badge needs a rule evaluated
+ * against history, which is a separate ticket from the metrics.
  *
  * [onNavigateToLogin] is the soft-gate entry point: an anonymous or signed-out
  * user sees a "Sign In / Backup Data" button that pushes the Login screen onto
@@ -71,7 +74,6 @@ fun ImpactScreen(
     viewModel: ImpactViewModel = viewModel(factory = ImpactViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val metrics = remember { defaultImpactMetrics }
     val badges = remember { defaultAchievementBadges }
 
     LazyColumn(
@@ -82,12 +84,13 @@ fun ImpactScreen(
         item(key = "profile") {
             ProfileHeader(
                 userState = uiState.userState,
+                streakDays = uiState.streakDays,
                 user = uiState.user,
                 onNavigateToLogin = onNavigateToLogin,
             )
         }
         item(key = "metrics_title") { SectionTitle(textRes = R.string.impact_metrics_title) }
-        item(key = "metrics") { ImpactMetricsRow(metrics = metrics) }
+        item(key = "metrics") { ImpactMetricsRow(metrics = uiState.metrics) }
         item(key = "badges_title") { SectionTitle(textRes = R.string.impact_badges_title) }
         item(key = "badges") { BadgeCarousel(badges = badges) }
     }
@@ -96,6 +99,12 @@ fun ImpactScreen(
 /**
  * Avatar, display name, level title, XP progress bar, streak pill, and the
  * guest/sign-in affordance.
+ *
+ * The level line and the bar both come from [UserState.tier] rather than from a
+ * fixed XP-per-level constant: the ladder is five named rungs of different
+ * width, so the denominator is the tier's own span and the title is the tier's
+ * own string. At the top rung the countdown is replaced with "max level"
+ * instead of reporting `0 XP to go`.
  *
  * When [user] is `null` (nobody signed in, not even anonymously) or
  * [EcoSortUser.isAnonymous] is `true`, a subtle "Guest Account" tag and a
@@ -106,12 +115,14 @@ fun ImpactScreen(
 @Composable
 private fun ProfileHeader(
     userState: UserState,
+    streakDays: Int,
     user: EcoSortUser?,
     onNavigateToLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isGuest = user == null || user.isAnonymous
     val displayName = user?.displayLabel ?: stringResource(R.string.auth_guest_tag)
+    val tier = userState.tier
 
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -133,29 +144,31 @@ private fun ProfileHeader(
                     Text(
                         text = stringResource(
                             R.string.impact_level_format,
-                            userState.currentLevel,
-                            stringResource(levelTitleForLevel(userState.currentLevel)),
+                            tier.level,
+                            stringResource(tier.titleRes),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     LinearProgressIndicator(
-                        progress = {
-                            userState.xpIntoCurrentLevel.toFloat() / UserState.XP_PER_LEVEL
-                        },
+                        progress = { userState.levelProgress },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        text = stringResource(
-                            R.string.impact_xp_progress,
-                            userState.xpIntoCurrentLevel,
-                            UserState.XP_PER_LEVEL,
-                        ),
+                        text = if (userState.isMaxLevel) {
+                            stringResource(R.string.impact_xp_maxed)
+                        } else {
+                            stringResource(
+                                R.string.impact_xp_progress,
+                                userState.xpIntoCurrentLevel,
+                                tier.xpSpan,
+                            )
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                StreakBadge(days = userState.currentStreak)
+                StreakBadge(days = streakDays)
             }
 
             if (isGuest) {
@@ -188,19 +201,6 @@ private fun ProfileHeader(
     }
 }
 
-/**
- * Maps a level number to the title string resource.
- *
- * A small ladder rather than a formula: the titles are editorial choices, not
- * a derived value, and a `when` makes the progression visible and editable
- * without touching the XP math.
- */
-private fun levelTitleForLevel(level: Int): Int = when {
-    level >= 10 -> R.string.impact_level_enthusiast
-    level >= 5 -> R.string.impact_level_enthusiast
-    else -> R.string.impact_level_enthusiast
-}
-
 /** Circular avatar placeholder; swapped for the user image later. */
 @Composable
 private fun AvatarPlaceholder(modifier: Modifier = Modifier) {
@@ -220,7 +220,14 @@ private fun AvatarPlaceholder(modifier: Modifier = Modifier) {
     }
 }
 
-/** Prominent flame pill for the consecutive-day scan streak. */
+/**
+ * Prominent flame pill for the consecutive-day scan streak.
+ *
+ * [days] is the *effective* streak, so `0` is a real state rather than a
+ * missing one: it means the grace period ran out and the next scan starts a new
+ * run. Printing "0 Days Streak" there would read like a rendering bug, so the
+ * pill says what the user can do about it instead.
+ */
 @Composable
 private fun StreakBadge(days: Int, modifier: Modifier = Modifier) {
     val color = StreakColor
@@ -241,7 +248,11 @@ private fun StreakBadge(days: Int, modifier: Modifier = Modifier) {
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = stringResource(R.string.impact_streak, days),
+                text = if (days > 0) {
+                    stringResource(R.string.impact_streak, days)
+                } else {
+                    stringResource(R.string.impact_streak_none)
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = color,
             )
@@ -249,7 +260,7 @@ private fun StreakBadge(days: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** Three side-by-side EPA impact metric cards. */
+/** Three side-by-side EPA impact metric cards, fed from the Room profile. */
 @Composable
 private fun ImpactMetricsRow(metrics: ImpactMetrics, modifier: Modifier = Modifier) {
     Row(

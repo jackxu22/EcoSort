@@ -1,5 +1,7 @@
 package com.ecosort.app.ui.scan
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -29,9 +33,12 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +49,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
 import com.ecosort.app.model.Detection
+import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
@@ -79,12 +88,28 @@ fun ScanScreen(
 
     val permissionState = rememberCameraPermissionState()
 
+    // The tier just reached, or null while nothing is being celebrated. Held in
+    // the composition rather than in the ViewModel so dismissing the dialog is a
+    // local state change and cannot re-enter the event channel.
+    var celebratedTier by remember { mutableStateOf<GamificationTier?>(null) }
+
+    // Collected before the permission gate below: an event that arrives while
+    // the fallback is showing still has to be waiting when the user grants
+    // access, and a collector placed after an early `return` would never start.
+    LaunchedEffect(Unit) {
+        viewModel.levelUpEvents.collect { tier -> celebratedTier = tier }
+    }
+
     // Ask once per cold launch, not on every recomposition — LaunchedEffect(Unit) runs a single
     // time and re-runs only if ScanScreen itself leaves and re-enters composition.
     LaunchedEffect(Unit) {
         if (permissionState.status == CameraPermissionStatus.UNKNOWN) {
             permissionState.request()
         }
+    }
+
+    celebratedTier?.let { tier ->
+        LevelUpDialog(tier = tier, onDismiss = { celebratedTier = null })
     }
 
     // Bail out before building any camera-dependent UI. CameraPreview binds the
@@ -412,6 +437,119 @@ private fun DetectionCard(
                     Text(stringResource(R.string.scan_save))
                 }
             }
+        }
+    }
+}
+
+/**
+ * The level-up celebration (SCRUM-62).
+ *
+ * A modal rather than a snackbar: crossing a tier is the payoff the whole ladder
+ * exists to deliver, and a snackbar sliding in under the bottom bar while the
+ * camera keeps running is easy to miss -- the one thing a reward must not be. It
+ * is also the only dialog on the Scan tab, so it never competes for attention.
+ *
+ * The trophy scales in instead of arriving with the dialog's default fade,
+ * because the movement is what reads as a celebration.
+ */
+@Composable
+private fun LevelUpDialog(
+    tier: GamificationTier,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var settled by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (settled) 1f else 0.4f,
+        animationSpec = tween(durationMillis = 360),
+        label = "levelUpTrophyScale",
+    )
+    // Flipped from an effect rather than at composition so the first frame is
+    // drawn at the small value; setting it inline would leave nothing to animate.
+    LaunchedEffect(tier) { settled = true }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = modifier,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.EmojiEvents,
+                    contentDescription = stringResource(R.string.level_up_icon_desc),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        },
+        title = {
+            Text(
+                text = stringResource(R.string.level_up_title),
+                style = MaterialTheme.typography.headlineSmall,
+                textAlign = TextAlign.Center,
+            )
+        },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(
+                        R.string.level_up_body,
+                        tier.level,
+                        stringResource(tier.titleRes),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(12.dp))
+                TierLadder(reachedLevel = tier.level)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.level_up_confirm))
+            }
+        },
+    )
+}
+
+/**
+ * The five rungs as dots, lit up to [reachedLevel].
+ *
+ * Says where on the ladder the user landed, not only that they moved -- showing
+ * the two rungs still dark is what makes the next promotion worth chasing.
+ */
+@Composable
+private fun TierLadder(reachedLevel: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GamificationTier.entries.forEach { entry ->
+            Box(
+                modifier = Modifier
+                    // The rung just reached is the largest, so the row has a
+                    // single obvious focus instead of five equal marks.
+                    .size(if (entry.level == reachedLevel) 12.dp else 8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (entry.level <= reachedLevel) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                    ),
+            )
         }
     }
 }

@@ -59,14 +59,17 @@
     <string name="history_time_today">Today, %1$s</string>
     <string name="history_time_yesterday">Yesterday, %1$s</string>
 
-    <!-- Gamification & Environmental Impact dashboard (M1 mock skeleton, ui/impact/) -->
+    <!-- Gamification & Environmental Impact dashboard (ui/impact/, SCRUM-53/62/63) -->
     <string name="impact_metrics_title">Your environmental impact</string>
     <string name="impact_badges_title">Achievements</string>
     <string name="impact_avatar_desc">User avatar</string>
     <string name="impact_level_format">Level %1$d: %2$s</string>
-    <string name="impact_level_enthusiast">Eco Enthusiast</string>
     <string name="impact_xp_progress">%1$d / %2$d XP</string>
+    <!-- Top tier has no next rung, so the countdown is replaced rather than printed as 0. -->
+    <string name="impact_xp_maxed">Max level reached</string>
     <string name="impact_streak">%1$d Days Streak</string>
+    <!-- Read-time streak check expired (UserState.effectiveStreak); the run is gone until the next scan. -->
+    <string name="impact_streak_none">No Streak</string>
     <string name="impact_metric_co2_title">CO₂ Avoided</string>
     <string name="impact_metric_co2_value">%1$s kg CO₂e</string>
     <string name="impact_metric_water_title">Water Preserved</string>
@@ -84,6 +87,21 @@
     <string name="impact_badge_master_of_glass_desc">Sort 20 glass items</string>
     <string name="impact_badge_zero_waste_hero_title">Zero Waste Hero</string>
     <string name="impact_badge_zero_waste_hero_desc">Reach 100 sorted items</string>
+
+    <!-- Progression ladder titles (model/GamificationTier.kt, SCRUM-62). One per
+         tier, referenced by GamificationTier.titleRes so the Impact header and
+         the celebration dialog cannot name the same rung differently. -->
+    <string name="tier_eco_novice">Eco Novice</string>
+    <string name="tier_recycling_scout">Recycling Scout</string>
+    <string name="tier_waste_warrior">Waste Warrior</string>
+    <string name="tier_sustainability_champion">Sustainability Champion</string>
+    <string name="tier_green_master">Green Master</string>
+
+    <!-- Level-up celebration modal (ui/scan/ScanScreen.kt, SCRUM-62) -->
+    <string name="level_up_title">Level up!</string>
+    <string name="level_up_body">You reached Level %1$d \u2014 %2$s. Keep sorting to climb higher.</string>
+    <string name="level_up_confirm">Keep sorting</string>
+    <string name="level_up_icon_desc">Trophy for reaching a new level</string>
 
     <string name="stats_total">Total scans</string>
     <string name="stats_by_category">By category</string>

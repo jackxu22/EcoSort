@@ -3,6 +3,7 @@ package com.ecosort.app.model
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,30 +119,49 @@ class UserStateTest {
         assertEquals(UserState.XP_PER_SCAN, after.accumulatedXp)
     }
 
+    /**
+     * Tier 1 ends at 100 XP, so the scan that lands on 101 is the one that
+     * promotes -- the boundary belongs to the tier table, not to a fixed span.
+     */
     @Test
-    fun `the level rolls over once xp reaches the threshold`() {
-        val oneShort = state(xp = UserState.XP_PER_LEVEL - UserState.XP_PER_SCAN - 1)
+    fun `the level rolls over once xp crosses a tier boundary`() {
+        val oneShort = state(xp = GamificationTier.ECO_NOVICE.maxXp - UserState.XP_PER_SCAN)
             .afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = at(10), zone)
-        val exactlyAt = state(xp = UserState.XP_PER_LEVEL - UserState.XP_PER_SCAN)
+        val exactlyOver = state(xp = GamificationTier.ECO_NOVICE.maxXp - UserState.XP_PER_SCAN + 1)
             .afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = at(10), zone)
 
-        assertEquals(UserState.XP_PER_LEVEL - 1, oneShort.accumulatedXp)
+        assertEquals(GamificationTier.ECO_NOVICE.maxXp, oneShort.accumulatedXp)
+        assertEquals(GamificationTier.ECO_NOVICE, oneShort.tier)
         assertEquals(1, oneShort.currentLevel)
-        assertEquals(UserState.XP_PER_LEVEL, exactlyAt.accumulatedXp)
-        assertEquals(2, exactlyAt.currentLevel)
+        assertEquals(GamificationTier.RECYCLING_SCOUT.minXp, exactlyOver.accumulatedXp)
+        assertEquals(GamificationTier.RECYCLING_SCOUT, exactlyOver.tier)
+        assertEquals(2, exactlyOver.currentLevel)
     }
 
     @Test
-    fun `xp progress reports the remainder inside the current level`() {
-        val after = state(xp = UserState.XP_PER_LEVEL)
+    fun `xp progress reports the position inside the current tier`() {
+        val after = state(xp = GamificationTier.RECYCLING_SCOUT.minXp)
             .afterScan(WasteCategory.METAL, correctness = true, nowEpochMs = at(10), zone)
 
         assertEquals(2, after.currentLevel)
         assertEquals(UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER, after.xpIntoCurrentLevel)
         assertEquals(
-            UserState.XP_PER_LEVEL - UserState.XP_PER_SCAN - UserState.XP_PER_CORRECT_ANSWER,
+            GamificationTier.RECYCLING_SCOUT.maxXp + 1 - after.accumulatedXp,
             after.xpToNextLevel,
         )
+        assertFalse(after.isMaxLevel)
+    }
+
+    /** The top rung has no next level, so it must not promise one. */
+    @Test
+    fun `the top tier reports no xp left to earn`() {
+        val master = state(xp = GamificationTier.GREEN_MASTER.minXp)
+
+        assertEquals(GamificationTier.GREEN_MASTER, master.tier)
+        assertEquals(5, master.currentLevel)
+        assertEquals(0, master.xpToNextLevel)
+        assertEquals(1f, master.levelProgress, 0f)
+        assertTrue(master.isMaxLevel)
     }
 
     // --- impact --------------------------------------------------------------
@@ -227,7 +247,7 @@ class UserStateTest {
 
         assertEquals(1_100, merged.accumulatedXp)
         assertEquals(UserState.levelFor(1_100), merged.currentLevel)
-        assertEquals(3, merged.currentLevel)
+        assertEquals(GamificationTier.SUSTAINABILITY_CHAMPION.level, merged.currentLevel)
     }
 
     @Test

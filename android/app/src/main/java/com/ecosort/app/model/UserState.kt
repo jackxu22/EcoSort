@@ -2,6 +2,7 @@ package com.ecosort.app.model
 
 import java.time.Instant
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * The gamification + impact profile for one user, mirrored locally in
@@ -12,6 +13,13 @@ import java.time.ZoneId
  * field here is a **lifetime cumulative** value: cumulative values can be
  * reconciled with `max` ([mergedWith]) without either device having to know
  * what the other already counted, which a delta-based field could never do.
+ *
+ * The columns are the eight the schema stores. Everything a screen renders on
+ * top of them -- the tier title, the progress-bar fill, the tree-seedling
+ * equivalent, whether the streak is still alive *today* -- is derived here as a
+ * pure function, so a rule has one home and a retune cannot leave a stored copy
+ * behind. Nothing derived is persisted, which is what keeps the schema at v3
+ * while the gamification rules move underneath it.
  */
 data class UserState(
     /** Firebase UID when signed in, or the device-local guest id. */
@@ -27,11 +35,41 @@ data class UserState(
     val lastActiveTimestamp: Long = 0L,
 ) {
 
-    /** XP already earned inside [currentLevel], i.e. the progress bar's fill. */
-    val xpIntoCurrentLevel: Int get() = accumulatedXp.mod(XP_PER_LEVEL)
+    /**
+     * The rung [accumulatedXp] currently sits on.
+     *
+     * Derived from XP rather than read from [currentLevel]: the stored column is
+     * only rewritten when a scan or a sync lands, so a profile persisted under an
+     * older ladder would keep its stale number forever if the UI trusted it.
+     * Going through XP makes the ladder self-healing on read.
+     */
+    val tier: GamificationTier get() = GamificationTier.forXp(accumulatedXp)
 
-    /** XP still missing before the level rolls over. Never `0`. */
-    val xpToNextLevel: Int get() = XP_PER_LEVEL - xpIntoCurrentLevel
+    /** XP already earned inside [tier], i.e. the progress bar's numerator. */
+    val xpIntoCurrentLevel: Int get() = tier.xpInto(accumulatedXp)
+
+    /**
+     * XP still missing before the next tier. `0` at [GamificationTier.GREEN_MASTER],
+     * where it means "there is no next rung" rather than "one scan away" --
+     * callers check [isMaxLevel] before printing it as a countdown.
+     */
+    val xpToNextLevel: Int get() = tier.xpToNextTier(accumulatedXp)
+
+    /** Progress-bar fill for [tier] in `0f..1f`; always `1f` at the top tier. */
+    val levelProgress: Float get() = tier.progress(accumulatedXp)
+
+    /** True once the ladder runs out, so the UI can stop promising a next level. */
+    val isMaxLevel: Boolean get() = tier.isMaxTier
+
+    /**
+     * Lifetime tree-seedling equivalent of [totalCo2Saved] (EPA 2023: one
+     * seedling grown ten years sequesters 60 kg CO2e).
+     *
+     * Not a column. It is a pure function of a number that *is* stored, so
+     * persisting it too would be a second copy free to disagree with the first
+     * -- and would have needed a schema migration to add.
+     */
+    val totalTreesSaved: Double get() = ImpactFactors.treeSeedlings(totalCo2Saved)
 
     /**
      * Folds one saved scan into the profile: XP, level, lifetime impact and the
@@ -90,27 +128,76 @@ data class UserState(
         )
     }
 
+    /**
+     * The streak as it should be shown *right now*, which is not always the
+     * stored [currentStreak] (SCRUM-53).
+     *
+     * The column is only rewritten when a scan lands, so a profile untouched
+     * for a week still carries the run it ended on. Printing that number would
+     * be a claim the user can check against a calendar and find false. This is
+     * the read-time half of the grace period: activity today or yesterday keeps
+     * the streak on screen, and from the second calendar day without a scan the
+     * badge reads `0` -- one day of grace for somebody who has not opened the
+     * app yet this evening, then honest.
+     *
+     * It does not write anything. The stored run survives until the next scan,
+     * where [streakAfter] decides whether that scan continues it or starts a
+     * fresh one; showing `0` here and `1` there is the same rule read from the
+     * two ends.
+     *
+     * A timestamp in the future (a clock corrected backwards after a long
+     * flight) reports the stored run rather than zeroing it, matching the
+     * write-time rule's refusal to punish a user for their own device.
+     */
+    fun effectiveStreak(nowEpochMs: Long, zone: ZoneId): Int {
+        if (lastActiveTimestamp <= 0L) return currentStreak
+        val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
+        val lastActiveDay = Instant.ofEpochMilli(lastActiveTimestamp).atZone(zone).toLocalDate()
+        // Calendar days, not elapsed hours: a scan at 23:59 and one at 00:01 are
+        // one day apart however few minutes separate them, and in [zone] rather
+        // than UTC so the boundary is the user's own midnight.
+        val daysInactive = ChronoUnit.DAYS.between(lastActiveDay, today)
+        return if (daysInactive > STREAK_GRACE_DAYS) 0 else currentStreak
+    }
+
     companion object {
 
         /** XP for saving any scan, Quick or Learn Mode. */
         const val XP_PER_SCAN = 10
 
-        /** Bonus XP for a correct Learn Mode answer, on top of [XP_PER_SCAN]. */
-        const val XP_PER_CORRECT_ANSWER = 15
+        /**
+         * Bonus XP for a correct Learn Mode answer, on top of [XP_PER_SCAN], so
+         * a correct quiz scan is worth `10 + 20 = 30`.
+         *
+         * Weighted double the scan because a guess is an act of recall and a
+         * detection is an act of pointing: the mode that teaches has to be the
+         * mode that pays better, or the tab nobody visits is the one worth more.
+         */
+        const val XP_PER_CORRECT_ANSWER = 20
 
-        /** XP span of one level; level 1 covers `0 until XP_PER_LEVEL`. */
-        const val XP_PER_LEVEL = 500
+        /**
+         * Calendar days of inactivity the streak survives on screen before
+         * [effectiveStreak] reports it as gone. One day, so a user who scanned
+         * yesterday evening has until midnight tonight to keep the run.
+         */
+        const val STREAK_GRACE_DAYS = 1L
 
         fun empty(userId: String): UserState = UserState(userId = userId)
 
-        /** Level for a lifetime XP total. Monotonic, which [mergedWith] relies on. */
-        fun levelFor(accumulatedXp: Int): Int = accumulatedXp / XP_PER_LEVEL + 1
+        /**
+         * Level for a lifetime XP total, from the [GamificationTier] ladder.
+         * Monotonic, which [mergedWith] relies on when it recomputes the level
+         * from the merged XP instead of maxing the two stored ones.
+         */
+        fun levelFor(accumulatedXp: Int): Int = GamificationTier.forXp(accumulatedXp).level
     }
 }
 
 /**
- * The streak rule, isolated so the day-boundary cases can be tested without a
- * database in the way.
+ * The write-time streak rule, isolated so the day-boundary cases can be tested
+ * without a database in the way. [UserState.effectiveStreak] is its read-time
+ * counterpart: this decides what a scan *earns*, that one decides what a screen
+ * may still *claim*.
  *
  * - first ever activity, or a gap of two days or more: the streak starts at 1;
  * - activity yesterday: the streak continues, `+1`;
@@ -121,8 +208,11 @@ data class UserState(
  *   punishing a user for their own clock is not a behaviour worth designing in.
  *
  * Comparing calendar dates in [zone] rather than subtracting 24 hours is the
- * point: a scan at 23:50 and one at 00:10 are consecutive days even though they
- * are twenty minutes apart.
+ * point, and it is what makes the rule survive a timezone jump: a scan at 23:50
+ * and one at 00:10 are consecutive days even though they are twenty minutes
+ * apart, and a traveller who flies GMT+8 to GMT-5 mid-streak is measured
+ * against the midnight they are actually living under, so the run neither breaks
+ * nor double-counts on the day they land.
  */
 internal fun streakAfter(
     lastActiveTimestamp: Long,

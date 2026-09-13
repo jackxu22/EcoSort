@@ -26,7 +26,7 @@ di/AppContainer   ── hand-rolled DI, owned by EcoSortApplication
 
 | Package | Contents |
 |---|---|
-| `model/` | Plain Kotlin models shared by all layers: `ScanRecord`, `Detection`, `WasteCategory`, plus `DailyStats`, `UserState` and `ImpactFactors`, which hold the aggregation, XP/streak and impact rules as pure functions |
+| `model/` | Plain Kotlin models shared by all layers: `ScanRecord`, `Detection`, `WasteCategory`, plus `DailyStats`, `UserState`, `GamificationTier` and `ImpactFactors`, which hold the aggregation, XP/streak, level-ladder and impact rules as pure functions |
 | `ml/` | `WasteDetector` interface + `StubWasteDetector`. The LiteRT implementation replaces the stub in `DefaultAppContainer`. |
 | `data/local/` | Room: `ScanRecordEntity` / `DailyStatsEntity` / `UserStateEntity`, their three DAOs, and `EcoSortDatabase` with `MIGRATION_1_2` and `MIGRATION_2_3` |
 | `data/` | Repository interfaces (`ScanHistoryRepository`, `StatsRepository`, `UserRepository`) and their Room-backed impls, `ScanLedger` / `RoomScanLedger`, and `LocalMappings.kt`. Entity↔model mapping lives here; entities never leave this layer. |
@@ -53,14 +53,27 @@ di/AppContainer   ── hand-rolled DI, owned by EcoSortApplication
   `withTransaction`, so History, the day's totals and the streak can never
   disagree about whether a scan happened. All three writes are dated by
   `ScanRecord.capturedAt`, not by the moment the transaction runs.
+- **One-time UI events are diffed off the Room stream, not returned from the
+  write call.** `ScanViewModel.levelUpEvents` observes
+  `UserRepository.observeCurrentUserState()` and emits only when the tier rises
+  for the *same* user id, so signing into a higher-level profile sets a baseline
+  instead of celebrating someone else's progress. The XP arithmetic still lives
+  only in the ledger; the ViewModel never recomputes it.
 - **Room is the source of truth; the cloud is a mirror.** No screen reads from
   Firestore, no write path waits on the network, and a scan saved with no signal
   is exactly as saved as one made on wifi.
 - **Rules live in `model/`, orchestration lives in `data/`.** XP, level, streak,
-  per-day aggregation and the CO2/water factors are pure functions on
-  `UserState` / `DailyStats` / `ImpactFactors`, which is why they are tested on
-  the JVM. `DefaultSyncEngine` imports neither Android nor Firebase for the same
-  reason.
+  per-day aggregation and the CO2/water/tree factors are pure functions on
+  `UserState` / `DailyStats` / `GamificationTier` / `ImpactFactors`, which is why
+  they are tested on the JVM. `DefaultSyncEngine` imports neither Android nor
+  Firebase for the same reason.
+- **Anything the rules can be recomputed from stays a derived property.**
+  `UserState.tier`, `levelProgress`, `xpIntoCurrentLevel`, `xpToNextLevel` and
+  `totalTreesSaved` are `get()`s over the stored columns, never columns
+  themselves. Retuning the tier ladder or an EPA coefficient is therefore a
+  `model/` change with no migration, and a row written under the old ladder
+  self-corrects on read — the UI derives the tier from XP rather than trusting
+  the stored `currentLevel`.
 - **The raw model label string is what gets persisted.** `WasteCategory` is
   display metadata resolved at render time via `WasteCategory.fromLabel()`,
   with `UNKNOWN` as the fallback. The class list's source of truth stays
@@ -137,12 +150,17 @@ relaunching the app does not push the next run out by another full period.
 
 ## Testing pattern
 
-- **ViewModels** — JVM tests with `FakeScanHistoryRepository` +
-  `MainDispatcherRule` (see `HistoryViewModelTest`). No Robolectric.
+- **ViewModels** — JVM tests with `FakeScanHistoryRepository`,
+  `FakeUserRepository` and `MainDispatcherRule` (see `HistoryViewModelTest`,
+  `ScanViewModelTest`). No Robolectric. Wiring `FakeUserRepository.foldScan` to
+  the history fake's `onRecorded` hook reproduces the ledger's profile write, so
+  a level-up event is assertable without a database.
 - **Domain rules** — JVM tests on the pure functions: `UserStateTest` (streak
-  day boundaries, XP, level rollover, merge) and `DailyStatsTest` (bucketing,
-  accuracy, local-day keys, merge). Both pin `Asia/Kuala_Lumpur` and a fixed
-  instant so a day boundary means the same thing on every machine.
+  day boundaries, XP, level rollover, merge), `GamificationEngineTest` (the
+  published tier boundaries, timezone jumps, the read-time streak grace window
+  and the EPA 2023 conversions) and `DailyStatsTest` (bucketing, accuracy,
+  local-day keys, merge). All three pin `Asia/Kuala_Lumpur` and a fixed instant
+  so a day boundary means the same thing on every machine.
 - **Sync engine** — `DefaultSyncEngineTest` on the JVM against `FakeSyncApi`,
   `FakeUserIdentityProvider` and the in-memory DAO fakes in `FakeRoomDaos.kt`.
   Covers the guest short-circuit, batch limits, the thirty-day window, conflict
