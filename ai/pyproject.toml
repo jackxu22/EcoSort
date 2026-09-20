@@ -1,7 +1,16 @@
 # Currently this only carries pytest config. `ecosort` is not meant to be
-# published as a package: scripts/ bootstrap sys.path, and tests use the
-# pythonpath setting below.
+# published as a package.
+#
+# Both entries below are load-bearing:
+#
+#   src      makes `import ecosort` work. At runtime the scripts get this from
+#            scripts/_bootstrap.py instead, which they import first.
+#   scripts  makes `import _bootstrap` work *inside* a script that a test has
+#            loaded by path. test_integrity.py does exactly that with
+#            11_gen_labels_txt.py, to check the models/ handoff contract, and
+#            a script loaded that way does not get its own directory on
+#            sys.path the way a script run as a file does.
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "scripts"]
 testpaths = ["tests"]
 addopts = "-q"

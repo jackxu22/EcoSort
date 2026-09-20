@@ -7,7 +7,9 @@ annotations against 736 here), and because its domain -- a single object
 photographed close up -- is nearer to how EcoSort will actually be used.
 
 Public Hugging Face parquet files download anonymously, so unlike Kaggle and
-Roboflow this needs no API key.
+Roboflow this needs no credentials and no manual download. It and
+01_fetch_openimages.py are the only two sources `make data` can reproduce on
+its own.
 
     python ai/scripts/03_fetch_hf_garbage.py --max-samples 200
     python ai/scripts/03_fetch_hf_garbage.py
@@ -15,28 +17,21 @@ Roboflow this needs no API key.
 
 from __future__ import annotations
 
-import argparse
-import sys
-from pathlib import Path
+import _bootstrap
+import _fetch_cli
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from ecosort.sources import hf_garbage
 
-from ecosort.paths import load_paths  # noqa: E402
-from ecosort.sources import hf_garbage  # noqa: E402
+TAG = _bootstrap.tag(__file__)
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--split", default="train", choices=["train", "validation"])
-    ap.add_argument("--max-samples", type=int, default=None)
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument(
-        "--out", type=Path, default=None, help="defaults to <data_root>/raw/hf_garbage"
-    )
-    args = ap.parse_args()
+    args = _fetch_cli.parser(
+        __doc__, split_choices=["train", "validation"]
+    ).parse_args()
 
-    out_dir = args.out or (load_paths().path("data_root") / "raw" / "hf_garbage")
-    print(f"[02c] {hf_garbage.REPO} -> {out_dir}")
+    out_dir = _fetch_cli.out_dir(args, hf_garbage.SOURCE)
+    print(f"{TAG} {hf_garbage.REPO} -> {out_dir}")
 
     exported = hf_garbage.fetch(
         out_dir=out_dir,
@@ -44,7 +39,7 @@ def main() -> int:
         max_samples=args.max_samples,
         seed=args.seed,
     )
-    print(f"[02c] done: {exported}")
+    print(f"{TAG} done: {exported}")
     return 0
 
 

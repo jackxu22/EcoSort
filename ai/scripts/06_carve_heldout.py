@@ -42,10 +42,10 @@ import shutil
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import _bootstrap
 
-from ecosort.classes import load_classes  # noqa: E402
-from ecosort.integrity import (  # noqa: E402
+from ecosort.classes import load_classes
+from ecosort.integrity import (
     IMAGE_SUFFIXES,
     library_fingerprint,
     read_coverage,
@@ -53,9 +53,11 @@ from ecosort.integrity import (  # noqa: E402
     sha256_of,
     write_manifest,
 )
-from ecosort.measurement import is_measurable  # noqa: E402
-from ecosort.merge import collect_pairs, find_export_dirs  # noqa: E402
-from ecosort.paths import load_paths  # noqa: E402
+from ecosort.measurement import is_measurable
+from ecosort.merge import collect_pairs, find_export_dirs
+from ecosort.paths import load_paths
+
+TAG = _bootstrap.tag(__file__)
 
 TARGET_FRAC = 0.15
 TARGET_MAX = 250
@@ -98,27 +100,27 @@ def assert_duplicates_cover(raw_root: Path) -> bool:
 
     if coverage is None:
         print(
-            "[09] REFUSING TO CARVE: ai/data/excluded_duplicates.txt has no "
-            "coverage stamp,\n[09] so nothing says which library the "
+            f"{TAG} REFUSING TO CARVE: ai/data/excluded_duplicates.txt has no "
+            f"coverage stamp,\n{TAG} so nothing says which library the "
             "near-duplicate pass looked at.",
             file=sys.stderr,
         )
     elif coverage != (len(images), fingerprint):
         covered_count, _ = coverage
         print(
-            f"[09] REFUSING TO CARVE: the near-duplicate pass covered "
-            f"{covered_count} images,\n[09] but the library now holds "
+            f"{TAG} REFUSING TO CARVE: the near-duplicate pass covered "
+            f"{covered_count} images,\n{TAG} but the library now holds "
             f"{len(images)}. Some of them have never been clustered, so a\n"
-            f"[09] held-out image carved now can share a cluster with a "
-            f"training image and\n[09] nothing downstream would notice.",
+            f"{TAG} held-out image carved now can share a cluster with a "
+            f"training image and\n{TAG} nothing downstream would notice.",
             file=sys.stderr,
         )
     else:
-        print(f"[09] near-duplicate coverage: {len(images)} images, fingerprint matches")
+        print(f"{TAG} near-duplicate coverage: {len(images)} images, fingerprint matches")
         return True
 
-    print("[09]", file=sys.stderr)
-    print("[09] Run:  python ai/scripts/review.py --near-duplicates", file=sys.stderr)
+    print(f"{TAG}", file=sys.stderr)
+    print(f"{TAG} Run:  python ai/scripts/review.py --near-duplicates", file=sys.stderr)
     return False
 
 
@@ -247,12 +249,12 @@ def main() -> int:
     # regenerate.
     if not args.dry_run and backup.exists():
         print(
-            f"[09] {backup} already exists, so a previous carve has not been "
+            f"{TAG} {backup} already exists, so a previous carve has not been "
             f"dealt with yet.",
             file=sys.stderr,
         )
         print(
-            "[09] Delete it once you are satisfied with the current held-out "
+            f"{TAG} Delete it once you are satisfied with the current held-out "
             "set, or move it somewhere safe. Refusing to overwrite it.",
             file=sys.stderr,
         )
@@ -264,9 +266,9 @@ def main() -> int:
         return 1
 
     pool, names, skipped = build_pool(raw_root)
-    print(f"[09] pool: {len(pool)} labelled images from {raw_root}")
+    print(f"{TAG} pool: {len(pool)} labelled images from {raw_root}")
     if skipped:
-        print(f"[09] {skipped} excluded image(s) left out of the pool entirely")
+        print(f"{TAG} {skipped} excluded image(s) left out of the pool entirely")
 
     # One image per near-duplicate cluster survives upstream, so every cluster
     # here is a singleton. carve() still takes clusters because that is the unit
@@ -280,8 +282,8 @@ def main() -> int:
     # representative already measures, and would only pad the denominator.
     burned = sum(len(clusters[ci]) for ci in chosen) - len(held_idx)
 
-    print(f"\n[09] held-out: {len(held_idx)} images from {len(chosen)} clusters")
-    print(f"[09] {burned} near-duplicate siblings dropped rather than counted")
+    print(f"\n{TAG} held-out: {len(held_idx)} images from {len(chosen)} clusters")
+    print(f"{TAG} {burned} near-duplicate siblings dropped rather than counted")
     print(f"\n{'class':<22}{'pool':>8}{'target':>8}{'held':>8}   status")
     print("-" * 62)
     unmeasurable = []
@@ -297,10 +299,10 @@ def main() -> int:
 
     if unmeasurable:
         print(
-            f"\n[09] {len(unmeasurable)} class(es) cannot be evaluated at any split: "
+            f"\n{TAG} {len(unmeasurable)} class(es) cannot be evaluated at any split: "
             f"{', '.join(unmeasurable)}"
         )
-        print("[09] They need more source data, not a different carve.")
+        print(f"{TAG} They need more source data, not a different carve.")
 
     if args.json:
         args.json.write_text(json.dumps({
@@ -308,15 +310,15 @@ def main() -> int:
             "per_class": {names[c]: have.get(c, 0) for c in range(len(names))},
             "unmeasurable": unmeasurable,
         }, indent=2), encoding="utf-8")
-        print(f"[09] plan -> {args.json}")
+        print(f"{TAG} plan -> {args.json}")
 
     if args.dry_run:
-        print("\n[09] dry run; nothing written")
+        print(f"\n{TAG} dry run; nothing written")
         return 0
 
     if test_dir.exists():
         shutil.move(str(test_dir), str(backup))
-        print(f"[09] previous held-out set moved to {backup}")
+        print(f"{TAG} previous held-out set moved to {backup}")
 
     (test_dir / "images").mkdir(parents=True)
     (test_dir / "labels").mkdir(parents=True)
@@ -333,8 +335,8 @@ def main() -> int:
             f"{len(library_images(raw_root))} images covered by excluded_duplicates.txt"
         ),
     )
-    print(f"[09] wrote {count} images and re-stamped the manifest")
-    print("[09] re-run `make data` so the merge sees the new split.")
+    print(f"{TAG} wrote {count} images and re-stamped the manifest")
+    print(f"{TAG} re-run `make data` so the merge sees the new split.")
     return 0
 
 

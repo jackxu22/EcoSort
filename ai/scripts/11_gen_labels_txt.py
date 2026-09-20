@@ -15,9 +15,11 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import _bootstrap
 
-from ecosort.classes import load_classes, write_labels_txt  # noqa: E402
+from ecosort.classes import load_classes, write_labels_txt
+
+TAG = _bootstrap.tag(__file__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = REPO_ROOT / "models"
@@ -167,18 +169,18 @@ def main() -> int:
     if args.verify_all:
         dirs = [d for d in sorted(MODELS_DIR.glob("*")) if d.is_dir()]
         if not dirs:
-            print("[06] no version directories under models/ yet; nothing to verify")
+            print(f"{TAG} no version directories under models/ yet; nothing to verify")
             return 0
         failed = False
         for d in dirs:
             problems = verify(d)
             if problems:
                 failed = True
-                print(f"[06] FAIL {d.name}")
+                print(f"{TAG} FAIL {d.name}")
                 for p in problems:
                     print(f"      - {p}")
             else:
-                print(f"[06] ok   {d.name}")
+                print(f"{TAG} ok   {d.name}")
         return 1 if failed else 0
 
     if args.out:
@@ -186,13 +188,13 @@ def main() -> int:
     elif args.version:
         target = MODELS_DIR / args.version / "labels.txt"
     else:
-        print("[06] need --version or --out (or --verify-all)", file=sys.stderr)
+        print(f"{TAG} need --version or --out (or --verify-all)", file=sys.stderr)
         return 1
 
     path = write_labels_txt(target)
-    print(f"[06] {path}")
+    print(f"{TAG} {path}")
     for i, name in enumerate(load_classes()):
-        print(f"[06]   {i}  {name}")
+        print(f"{TAG}   {i}  {name}")
     return 0
 
 

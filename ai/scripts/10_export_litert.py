@@ -26,9 +26,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import _bootstrap
 
-from ecosort.classes import classes_version, load_classes, write_labels_txt  # noqa: E402
+from ecosort.classes import classes_version, load_classes, write_labels_txt
+
+TAG = _bootstrap.tag(__file__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -242,7 +244,7 @@ def main() -> int:
 
     if args.imgsz % 32 != 0:
         print(
-            f"[05] imgsz={args.imgsz} is not a multiple of 32 and would be "
+            f"{TAG} imgsz={args.imgsz} is not a multiple of 32 and would be "
             f"silently rewritten",
             file=sys.stderr,
         )
@@ -265,14 +267,14 @@ def main() -> int:
             end2end=False, nms=True, conf=args.nms_conf, iou=args.nms_iou
         )
 
-    print(f"[05] exporting SavedModel: {args.weights} @ {args.imgsz}")
-    print(f"[05] head={head}" + ("" if args.end2end else
+    print(f"{TAG} exporting SavedModel: {args.weights} @ {args.imgsz}")
+    print(f"{TAG} head={head}" + ("" if args.end2end else
           f" conf={args.nms_conf} iou={args.nms_iou} (both baked in)"))
     model = YOLO(str(args.weights))
     saved_model_dir = Path(model.export(**export_kwargs))
 
     tflite_path = out_dir / "ecosort.tflite"
-    print(f"[05] converting to LiteRT (w8a32) -> {tflite_path}")
+    print(f"{TAG} converting to LiteRT (w8a32) -> {tflite_path}")
     convert(saved_model_dir, tflite_path)
 
     interp = _load_interpreter(tflite_path)
@@ -324,33 +326,33 @@ def main() -> int:
 
     labels = write_labels_txt(out_dir / "labels.txt")
 
-    print(f"[05] handoff triple written to {out_dir}")
-    print(f"[05]   input  {in_shape} {_layout(in_shape)} {inp['dtype'].__name__}")
-    print(f"[05]   output {out_shape} format={args.output_format!r}")
-    print(f"[05]   labels {labels}")
-    print(f"[05] probed on {probe.get('probe_source', 'nothing')}:")
+    print(f"{TAG} handoff triple written to {out_dir}")
+    print(f"{TAG}   input  {in_shape} {_layout(in_shape)} {inp['dtype'].__name__}")
+    print(f"{TAG}   output {out_shape} format={args.output_format!r}")
+    print(f"{TAG}   labels {labels}")
+    print(f"{TAG} probed on {probe.get('probe_source', 'nothing')}:")
     print(
-        f"[05]   coords={coords} (max |box| = "
+        f"{TAG}   coords={coords} (max |box| = "
         f"{probe.get('probe_coord_extent', '?')})"
     )
     if "nms_required" in probe:
         print(
-            f"[05]   nms_required={nms_required} (worst same-class IoU among "
+            f"{TAG}   nms_required={nms_required} (worst same-class IoU among "
             f"{probe['probe_detections']} detections = {probe['probe_worst_iou']})"
         )
     else:
         print(
-            f"[05]   nms_required={nms_required} NOT MEASURED -- the probe found "
+            f"{TAG}   nms_required={nms_required} NOT MEASURED -- the probe found "
             f"{probe.get('probe_detections', 0)} detection(s), too few to spot "
             f"duplicates. Re-run with --probe-image pointing at a frame the "
             f"model detects something in."
         )
     print(
-        "[05] NOTE: output.format is still human-supplied and is the one field "
+        f"{TAG} NOTE: output.format is still human-supplied and is the one field "
         "nothing here verifies. Walk it through with the Android side."
     )
     print(
-        "[05] NOTE: metrics are null. Run 09_eval_heldout.py --write-card "
+        f"{TAG} NOTE: metrics are null. Run 09_eval_heldout.py --write-card "
         f"{args.version} to fill them in, then commit."
     )
     return 0

@@ -38,15 +38,17 @@ import collections
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import _bootstrap
 
-from ecosort.integrity import (  # noqa: E402
+from ecosort.integrity import (
     NOVELTY_KEEP,
     NOVELTY_PATH,
     VERDICTS_PATH,
     sha256_of,
 )
-from ecosort.paths import ensure_fiftyone_env, load_paths  # noqa: E402
+from ecosort.paths import ensure_fiftyone_env, load_paths
+
+TAG = _bootstrap.tag(__file__)
 
 PROBE_DATASET = "ecosort-roboflow-probe"
 
@@ -84,8 +86,8 @@ def _dataset():
 
     if not fo.dataset_exists(PROBE_DATASET):
         print(
-            f"[rf] {PROBE_DATASET} does not exist. It is a probe built outside the\n"
-            f"[rf] pipeline; rebuild it by clustering zoo/roboflow against raw/.",
+            f"{TAG} {PROBE_DATASET} does not exist. It is a probe built outside the\n"
+            f"{TAG} pipeline; rebuild it by clustering zoo/roboflow against raw/.",
             file=sys.stderr,
         )
         return None
@@ -99,9 +101,9 @@ def launch(port: int) -> int:
     if ds is None:
         return 1
     queue = ds.match_tags("new_candidate").match_tags("reviewed", bool=False)
-    print(f"[rf] queue: {len(queue)} images, "
+    print(f"{TAG} queue: {len(queue)} images, "
           f"{queue.count('ground_truth.detections')} boxes")
-    print(f"[rf] open http://localhost:{port}")
+    print(f"{TAG} open http://localhost:{port}")
     session = fo.launch_app(queue, address="0.0.0.0", port=port)
     # wait(-1) blocks until the session is closed. Plain wait() returns as soon
     # as the browser disconnects, which closing a tab does.
@@ -119,8 +121,8 @@ def tags() -> int:
     unknown = {t: n for t, n in ds.count_sample_tags().items()
                if t.strip() not in STRUCTURAL | set(IMAGE_VERDICTS)}
     if unknown:
-        print(f"\n[rf] tags this script does not know how to read: {unknown}")
-        print("[rf] add them to IMAGE_VERDICTS before exporting, or they are ignored.")
+        print(f"\n{TAG} tags this script does not know how to read: {unknown}")
+        print(f"{TAG} add them to IMAGE_VERDICTS before exporting, or they are ignored.")
 
     queue = ds.match_tags("new_candidate").match_tags("reviewed", bool=False)
     left = collections.Counter()
@@ -159,7 +161,7 @@ def export() -> int:
             tally[f"{source} -> {target}"] += 1
 
     if not rows:
-        print("[rf] nothing tagged; refusing to write an empty record", file=sys.stderr)
+        print(f"{TAG} nothing tagged; refusing to write an empty record", file=sys.stderr)
         return 1
 
     header = _header(tally)
@@ -168,11 +170,11 @@ def export() -> int:
              for source, target in sorted(rows[digest])]
     VERDICTS_PATH.write_text("\n".join(header + lines) + "\n",
                              encoding="utf-8", newline="\n")
-    print(f"[rf] {len(lines)} verdict(s) over {len(rows)} image(s)")
+    print(f"{TAG} {len(lines)} verdict(s) over {len(rows)} image(s)")
     for line, n in sorted(tally.items()):
-        print(f"[rf]   {line:<42}{n:>5}")
-    print(f"[rf] -> {VERDICTS_PATH}")
-    print("[rf] commit it: without it every clone imports the raw source classes.")
+        print(f"{TAG}   {line:<42}{n:>5}")
+    print(f"{TAG} -> {VERDICTS_PATH}")
+    print(f"{TAG} commit it: without it every clone imports the raw source classes.")
     return 0
 
 
@@ -226,26 +228,26 @@ def export_novelty() -> int:
         tally[verdict] += 1
 
     if not rows:
-        print("[rf] no images under zoo/roboflow/ in the probe", file=sys.stderr)
+        print(f"{TAG} no images under zoo/roboflow/ in the probe", file=sys.stderr)
         return 1
 
-    print(f"[rf] {files} file(s) under zoo/roboflow/, {len(rows)} distinct by content")
+    print(f"{TAG} {files} file(s) under zoo/roboflow/, {len(rows)} distinct by content")
     if collisions:
-        print(f"[rf]   {collisions} file(s) share their bytes with another")
+        print(f"{TAG}   {collisions} file(s) share their bytes with another")
     if promoted:
         print(
-            f"[rf]   {len(promoted)} of those disagreed; kept the most novel "
+            f"{TAG}   {len(promoted)} of those disagreed; kept the most novel "
             f"verdict, e.g. {promoted[0]}"
         )
     missing_tag = files - tagged_roboflow
     if missing_tag:
         print(
-            f"[rf]   {missing_tag} have lost the `roboflow` tag; selected by path "
+            f"{TAG}   {missing_tag} have lost the `roboflow` tag; selected by path "
             f"anyway, which is why path and not tag."
         )
     if tally["unclassified"]:
         print(
-            f"[rf] WARNING: {tally['unclassified']} image(s) carry none of "
+            f"{TAG} WARNING: {tally['unclassified']} image(s) carry none of "
             f"{list(NOVELTY_TAGS)}. They are recorded as `unclassified` and the "
             f"fetcher will skip them -- re-run the clustering if that is wrong."
         )
@@ -254,12 +256,12 @@ def export_novelty() -> int:
     lines = [f"{digest}  {rows[digest]}" for digest in sorted(rows)]
     NOVELTY_PATH.write_text("\n".join(header + lines) + "\n",
                             encoding="utf-8", newline="\n")
-    print(f"[rf] {len(rows)} image(s) recorded")
+    print(f"{TAG} {len(rows)} image(s) recorded")
     for verdict, n in tally.most_common():
         mark = "  <- imported" if verdict == NOVELTY_KEEP else ""
-        print(f"[rf]   {verdict:<24}{n:>6}{mark}")
-    print(f"[rf] -> {NOVELTY_PATH}")
-    print("[rf] commit it: without it the fetcher refuses to import.")
+        print(f"{TAG}   {verdict:<24}{n:>6}{mark}")
+    print(f"{TAG} -> {NOVELTY_PATH}")
+    print(f"{TAG} commit it: without it the fetcher refuses to import.")
     return 0
 
 

@@ -29,9 +29,9 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import _bootstrap
 
-from ecosort.integrity import (  # noqa: E402
+from ecosort.integrity import (
     EXCLUDED_DUPLICATES_PATH,
     EXCLUDED_MANUAL_PATH,
     RELABEL_PATH,
@@ -43,8 +43,10 @@ from ecosort.integrity import (  # noqa: E402
     source_fingerprints,
     write_excluded_duplicates,
 )
-from ecosort.merge import apply_relabels, collect_pairs, find_export_dirs  # noqa: E402
-from ecosort.paths import ensure_fiftyone_env, load_paths  # noqa: E402
+from ecosort.merge import apply_relabels, collect_pairs, find_export_dirs
+from ecosort.paths import ensure_fiftyone_env, load_paths
+
+TAG = _bootstrap.tag(__file__)
 
 REVIEW_DATASET = "ecosort-review"
 REJECT_TAG = "reject"
@@ -109,7 +111,7 @@ def refresh_export_class_lists(exports: list[Path], classes: list[str]) -> None:
         was = len(doc.get("names") or {})
         doc["names"] = names
         path.write_text(yaml.safe_dump(doc, sort_keys=True), encoding="utf-8", newline="\n")
-        print(f"[07]   refreshed {export.parent.name}/dataset.yaml: {was} -> {len(names)} names")
+        print(f"{TAG}   refreshed {export.parent.name}/dataset.yaml: {was} -> {len(names)} names")
 
 
 def build() -> int:
@@ -120,7 +122,7 @@ def build() -> int:
     paths = load_paths()
     exports = find_export_dirs(paths.path("data_root") / "raw")
     if not exports:
-        print("[07] no exports found; run the 01/02* fetchers first", file=sys.stderr)
+        print(f"{TAG} no exports found; run the 01/02* fetchers first", file=sys.stderr)
         return 1
 
     if fo.dataset_exists(REVIEW_DATASET):
@@ -147,7 +149,7 @@ def build() -> int:
         dataset.add_samples(part)
         part.delete()
         total += n
-        print(f"[07]   {source:<16} {n:5d} images")
+        print(f"{TAG}   {source:<16} {n:5d} images")
 
     # Carry hand-made rejections over so a second review session does not have
     # to re-find what the first one already threw out. Deliberately NOT the
@@ -160,10 +162,10 @@ def build() -> int:
             if sha256_of(Path(sample.filepath)) in already:
                 sample.tags = sorted(set(sample.tags) | {REJECT_TAG})
                 marked += 1
-        print(f"[07] pre-tagged {marked} images already in {EXCLUDED_MANUAL_PATH.name}")
+        print(f"{TAG} pre-tagged {marked} images already in {EXCLUDED_MANUAL_PATH.name}")
 
     tag_splits(dataset)
-    print(f"[07] built {REVIEW_DATASET}: {len(dataset)} images from {len(exports)} sources")
+    print(f"{TAG} built {REVIEW_DATASET}: {len(dataset)} images from {len(exports)} sources")
     return 0
 
 
@@ -220,10 +222,10 @@ def tag_splits(dataset) -> None:
         sample.tags = sorted((set(sample.tags) - set(SPLIT_TAGS)) | {tag})
         counts[tag] += 1
 
-    print("[07] where each image lands:")
+    print(f"{TAG} where each image lands:")
     for tag in SPLIT_TAGS:
         if counts[tag]:
-            print(f"[07]   {tag:<20}{counts[tag]:6d}")
+            print(f"{TAG}   {tag:<20}{counts[tag]:6d}")
 
 
 def near_duplicates(threshold: float) -> int:
@@ -244,16 +246,16 @@ def near_duplicates(threshold: float) -> int:
     import fiftyone.brain as fob
 
     if not fo.dataset_exists(REVIEW_DATASET):
-        print(f"[07] {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
+        print(f"{TAG} {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
         return 1
 
     dataset = fo.load_dataset(REVIEW_DATASET)
-    print(f"[07] embedding {len(dataset)} images (first run downloads a model)")
+    print(f"{TAG} embedding {len(dataset)} images (first run downloads a model)")
     index = fob.compute_near_duplicates(dataset, threshold=threshold)
 
     dup_ids = index.duplicate_ids
     if not dup_ids:
-        print(f"[07] no near-duplicates at threshold {threshold}")
+        print(f"{TAG} no near-duplicates at threshold {threshold}")
         return 0
 
     # Report which source pairs are involved -- that is the question being
@@ -302,7 +304,7 @@ def near_duplicates(threshold: float) -> int:
     # what was looked at, because the exclusions cannot. An image missing from
     # them was either kept on purpose or never examined, and 06_carve_heldout.py
     # has to be able to tell those apart before it trusts this list.
-    print(f"[07] hashing {len(dataset)} images to stamp coverage ...", flush=True)
+    print(f"{TAG} hashing {len(dataset)} images to stamp coverage ...", flush=True)
     hash_of = {
         sample.id: sha256_of(Path(sample.filepath))
         for sample in dataset.iter_samples(progress=True)
@@ -317,14 +319,14 @@ def near_duplicates(threshold: float) -> int:
             f"cluster out."
         ),
     )
-    print(f"[07] tagged {len(keeper_ids)} keepers and {len(dup_ids)} near-duplicates across {len(keeper_ids)} groups")
-    print(f"[07] wrote {written} hashes to {EXCLUDED_DUPLICATES_PATH}")
-    print("[07] source pairs involved:")
+    print(f"{TAG} tagged {len(keeper_ids)} keepers and {len(dup_ids)} near-duplicates across {len(keeper_ids)} groups")
+    print(f"{TAG} wrote {written} hashes to {EXCLUDED_DUPLICATES_PATH}")
+    print(f"{TAG} source pairs involved:")
     for (a, b), n in sorted(pairs.items(), key=lambda kv: -kv[1]):
         marker = "  <- across sources" if a != b else ""
-        print(f"[07]   {a} / {b}: {n}{marker}")
-    print("[07] In FiftyOne: filter by tags 'keeper' and 'near_duplicate', or sort by 'dup_group'")
-    print(f"[07] to see each original image alongside its duplicates. Tag rejects as `{REJECT_TAG}`, then --apply")
+        print(f"{TAG}   {a} / {b}: {n}{marker}")
+    print(f"{TAG} In FiftyOne: filter by tags 'keeper' and 'near_duplicate', or sort by 'dup_group'")
+    print(f"{TAG} to see each original image alongside its duplicates. Tag rejects as `{REJECT_TAG}`, then --apply")
     return 0
 
 
@@ -333,7 +335,7 @@ def launch(port: int) -> int:
     import fiftyone as fo
 
     if not fo.dataset_exists(REVIEW_DATASET):
-        print(f"[07] {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
+        print(f"{TAG} {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
         return 1
     dataset = fo.load_dataset(REVIEW_DATASET)
     # Opens on what is still undecided. An image already thrown out does not
@@ -341,9 +343,9 @@ def launch(port: int) -> int:
     # over a different class re-reads the same rejects.
     queue = dataset.match_tags(REJECT_TAG, bool=False)
     decided = len(dataset) - len(queue)
-    print(f"[07] {len(queue)} images to review, {decided} already rejected and hidden")
-    print(f"[07] Open http://localhost:{port}")
-    print(f"[07] select samples, Ctrl+T, tag them `{REJECT_TAG}`, then run --apply")
+    print(f"{TAG} {len(queue)} images to review, {decided} already rejected and hidden")
+    print(f"{TAG} Open http://localhost:{port}")
+    print(f"{TAG} select samples, Ctrl+T, tag them `{REJECT_TAG}`, then run --apply")
     # 0.0.0.0 so a browser on the Windows side of WSL can reach it.
     session = fo.launch_app(queue, address="0.0.0.0", port=port)
     # wait(-1) blocks until the session is closed. Plain wait() returns as soon
@@ -358,13 +360,13 @@ def apply() -> int:
     import fiftyone as fo
 
     if not fo.dataset_exists(REVIEW_DATASET):
-        print(f"[07] {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
+        print(f"{TAG} {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
         return 1
 
     dataset = fo.load_dataset(REVIEW_DATASET)
     rejected = dataset.match_tags(REJECT_TAG)
     if not len(rejected):
-        print(f"[07] nothing tagged `{REJECT_TAG}`")
+        print(f"{TAG} nothing tagged `{REJECT_TAG}`")
         return 0
 
     by_source: dict[str, int] = {}
@@ -383,14 +385,14 @@ def apply() -> int:
     # bytes back -- without this, a judgement that stopped matching would be
     # indistinguishable from an image nobody ever looked at.
     raw_root = load_paths().path("data_root") / "raw"
-    print(f"[07] fingerprinting {raw_root} ...", flush=True)
+    print(f"{TAG} fingerprinting {raw_root} ...", flush=True)
     note += "\n" + format_raw_fingerprint(
         source_fingerprints(find_export_dirs(raw_root))
     )
     added = append_excluded_manual(hashes, note=note)
-    print(f"[07] {len(hashes)} tagged, {added} newly added to {EXCLUDED_MANUAL_PATH}")
-    print(f"[07] {note}")
-    print(f"[07] commit {EXCLUDED_MANUAL_PATH.name}, then re-run 07_merge_split.py")
+    print(f"{TAG} {len(hashes)} tagged, {added} newly added to {EXCLUDED_MANUAL_PATH}")
+    print(f"{TAG} {note}")
+    print(f"{TAG} commit {EXCLUDED_MANUAL_PATH.name}, then re-run 07_merge_split.py")
     return 0
 
 
@@ -409,7 +411,7 @@ def relabel() -> int:
     from ecosort.classes import load_classes
 
     if not fo.dataset_exists(REVIEW_DATASET):
-        print(f"[07] {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
+        print(f"{TAG} {REVIEW_DATASET} does not exist; run --build first", file=sys.stderr)
         return 1
 
     dataset = fo.load_dataset(REVIEW_DATASET)
@@ -420,8 +422,8 @@ def relabel() -> int:
 
     unknown = {t: n for t, n in dataset.count_sample_tags().items() if t.strip() not in known}
     if unknown:
-        print(f"[07] tags this script does not recognise, ignored: {unknown}")
-        print(f"[07] a relabel tag must name a class in classes.yaml, or be one of "
+        print(f"{TAG} tags this script does not recognise, ignored: {unknown}")
+        print(f"{TAG} a relabel tag must name a class in classes.yaml, or be one of "
               f"{sorted(RELABEL_ALIASES)}")
 
     rules: dict[str, dict[str, str]] = {}
@@ -460,18 +462,18 @@ def relabel() -> int:
         tally[f"{source_class} -> {target}"] = tally.get(f"{source_class} -> {target}", 0) + 1
 
     if ambiguous:
-        print(f"[07] {len(ambiguous)} image(s) cannot be read as a single correction:",
+        print(f"{TAG} {len(ambiguous)} image(s) cannot be read as a single correction:",
               file=sys.stderr)
         for line in ambiguous[:15]:
-            print(f"[07]   {line}", file=sys.stderr)
-        print("[07] Split them by box instead, or drop the extra tag. Nothing written.",
+            print(f"{TAG}   {line}", file=sys.stderr)
+        print(f"{TAG} Split them by box instead, or drop the extra tag. Nothing written.",
               file=sys.stderr)
         return 1
     if skipped_reject:
-        print(f"[07] {skipped_reject} image(s) carry both a class tag and `{REJECT_TAG}`; "
+        print(f"{TAG} {skipped_reject} image(s) carry both a class tag and `{REJECT_TAG}`; "
               f"left to the rejection")
     if not rules:
-        print("[07] no class tags to record")
+        print(f"{TAG} no class tags to record")
         return 0
 
     header = [
@@ -505,9 +507,9 @@ def relabel() -> int:
              for digest in sorted(rules)
              for src, tgt in sorted(rules[digest].items())]
     RELABEL_PATH.write_text("\n".join(header + lines) + "\n", encoding="utf-8", newline="\n")
-    print(f"[07] {len(rules)} correction(s) -> {RELABEL_PATH}")
+    print(f"{TAG} {len(rules)} correction(s) -> {RELABEL_PATH}")
     for line, n in sorted(tally.items()):
-        print(f"[07]   {line:<44}{n:>5}")
+        print(f"{TAG}   {line:<44}{n:>5}")
 
     # Apply to every tree that holds label files: the sources, and the held-out
     # copy carve made of them.
@@ -517,7 +519,7 @@ def relabel() -> int:
     if (test_root / "images").is_dir():
         trees.append(test_root)
 
-    print("[07] applying:")
+    print(f"{TAG} applying:")
     total_i = total_b = 0
     for tree in trees:
         imgs, boxes, per_rule = apply_relabels(collect_pairs(tree), table)
@@ -525,10 +527,10 @@ def relabel() -> int:
         total_b += boxes
         if imgs:
             detail = ", ".join(f"{r} {n}" for r, n in sorted(per_rule.items()))
-            print(f"[07]   {tree.parent.name if tree != test_root else 'held-out':<16}"
+            print(f"{TAG}   {tree.parent.name if tree != test_root else 'held-out':<16}"
                   f"{imgs:5d} image(s), {boxes:4d} box(es)   {detail}")
-    print(f"[07] rewrote {total_b} box(es) across {total_i} image(s)")
-    print(f"[07] commit {RELABEL_PATH.name}, then re-run 07_merge_split.py")
+    print(f"{TAG} rewrote {total_b} box(es) across {total_i} image(s)")
+    print(f"{TAG} commit {RELABEL_PATH.name}, then re-run 07_merge_split.py")
     return 0
 
 

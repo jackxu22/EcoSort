@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Import the Roboflow export into raw/, resizing on the way in.
 
-Download it first -- the zip is 16.5 GB unpacked, so it is a separate step:
+This script does not download anything. Get the export first -- 16.5 GB
+unpacked, so it is a separate step:
 
     https://universe.roboflow.com/goeys-workspace/ai-smart-recycling-assitant
     unzip it into <data_root>/zoo/roboflow/
@@ -16,42 +17,33 @@ Both are deliberate and both are explained in ecosort/sources/roboflow.py --
 in short, the archive does not fit in RAM at full size, and the resize has to
 happen in the same pass that reads the verdicts, because resizing changes the
 hash the verdicts are keyed on.
-
-Output is prefixed `[roboflow]` rather than `[05]`. The bracketed numbers in
-this directory are a fossil of an older numbering -- 10_export_litert.py still
-prints `[05]` -- so a new script taking `[05]` would collide with it.
 """
 
 from __future__ import annotations
 
-import argparse
-import sys
-from pathlib import Path
+import _bootstrap
+import _fetch_cli
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from ecosort.sources import roboflow
 
-from ecosort.paths import load_paths  # noqa: E402
-from ecosort.sources import roboflow  # noqa: E402
+TAG = _bootstrap.tag(__file__)
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--split", default="train")
-    ap.add_argument("--max-samples", type=int, default=None)
-    ap.add_argument("--seed", type=int, default=0)
+    # The export ships train/valid/test but they are imported as one set, so
+    # --split only names the output directory; the train/val cut is made later
+    # by 07_merge_split.py.
+    ap = _fetch_cli.parser(__doc__)
     ap.add_argument(
         "--dry-run",
         action="store_true",
         help="report the funnel and write nothing, to check the mapping first",
     )
-    ap.add_argument(
-        "--out", type=Path, default=None, help="defaults to <data_root>/raw/roboflow"
-    )
     args = ap.parse_args()
 
-    out_dir = args.out or (load_paths().path("data_root") / "raw" / roboflow.SOURCE)
-    print(f"[roboflow] {roboflow.WORKSPACE} -> {out_dir}")
-    print(f"[roboflow] longest edge capped at {roboflow.MAX_SIDE}px")
+    out_dir = _fetch_cli.out_dir(args, roboflow.SOURCE)
+    print(f"{TAG} {roboflow.WORKSPACE} -> {out_dir}")
+    print(f"{TAG} longest edge capped at {roboflow.MAX_SIDE}px")
 
     roboflow.fetch(
         out_dir=out_dir,

@@ -13,9 +13,11 @@ from pathlib import Path
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import _bootstrap
 
-from ecosort.paths import load_paths  # noqa: E402
+from ecosort.paths import load_paths
+
+TAG = _bootstrap.tag(__file__)
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs" / "train_yolo26n.yaml"
 
@@ -55,14 +57,14 @@ def main() -> int:
     # data / project are machine-specific absolute paths and stay out of the config
     dataset_yaml = paths.path("dataset") / "dataset.yaml"
     if not dataset_yaml.exists():
-        print(f"[04] {dataset_yaml} not found; run `make data` first", file=sys.stderr)
+        print(f"{TAG} {dataset_yaml} not found; run `make data` first", file=sys.stderr)
         return 1
     cfg["data"] = str(dataset_yaml)
     cfg["project"] = str(paths.path("runs_root"))
 
     for item in args.set:
         if "=" not in item:
-            print(f"[04] --set expects KEY=VALUE, got {item!r}", file=sys.stderr)
+            print(f"{TAG} --set expects KEY=VALUE, got {item!r}", file=sys.stderr)
             return 1
         key, value = item.split("=", 1)
         cfg[key] = _coerce(value)
@@ -72,20 +74,20 @@ def main() -> int:
         # Not pedantry: Ultralytics rounds silently, so you would believe you
         # trained at 322 when you did not.
         print(
-            f"[04] imgsz={cfg['imgsz']} is not a multiple of 32 and would be "
+            f"{TAG} imgsz={cfg['imgsz']} is not a multiple of 32 and would be "
             f"silently rewritten. See "
             f"docs/decisions/0001-model-and-quantization.md",
             file=sys.stderr,
         )
         return 1
 
-    print(f"[04] model={model_name}")
-    print(f"[04] data={cfg['data']}")
-    print(f"[04] imgsz={cfg['imgsz']} batch={cfg['batch']} cache={cfg.get('cache')}")
+    print(f"{TAG} model={model_name}")
+    print(f"{TAG} data={cfg['data']}")
+    print(f"{TAG} imgsz={cfg['imgsz']} batch={cfg['batch']} cache={cfg.get('cache')}")
 
     model = YOLO(model_name)
     results = model.train(**cfg)
-    print(f"[04] done, output in {results.save_dir}")
+    print(f"{TAG} done, output in {results.save_dir}")
     return 0
 
 

@@ -39,18 +39,20 @@ from pathlib import Path
 
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import _bootstrap
 
-from ecosort.classes import load_classes  # noqa: E402
-from ecosort.integrity import MANIFEST_PATH, assert_test_set_current  # noqa: E402
-from ecosort.measurement import (  # noqa: E402
+from ecosort.classes import load_classes
+from ecosort.integrity import MANIFEST_PATH, assert_test_set_current
+from ecosort.measurement import (
     MIN_HELDOUT_INSTANCES,
     count_instances,
     label_dir_for,
     partition,
     subset_mean,
 )
-from ecosort.paths import load_paths  # noqa: E402
+from ecosort.paths import load_paths
+
+TAG = _bootstrap.tag(__file__)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODELS_DIR = REPO_ROOT / "models"
@@ -106,7 +108,7 @@ def main() -> int:
     args = ap.parse_args()
 
     if not args.weights.exists():
-        print(f"[08] weights not found: {args.weights}", file=sys.stderr)
+        print(f"{TAG} weights not found: {args.weights}", file=sys.stderr)
         return 1
 
     # The same guard the merge uses. Evaluation is where a stale held-out set
@@ -118,7 +120,7 @@ def main() -> int:
     paths = load_paths()
     dataset_yaml = paths.path("dataset") / "dataset.yaml"
     if not dataset_yaml.exists():
-        print(f"[08] {dataset_yaml} not found; run `make data` first", file=sys.stderr)
+        print(f"{TAG} {dataset_yaml} not found; run `make data` first", file=sys.stderr)
         return 1
 
     names = load_classes()
@@ -131,7 +133,7 @@ def main() -> int:
     card = None
     if card_path is not None:
         if not card_path.exists():
-            print(f"[08] no model card at {card_path}", file=sys.stderr)
+            print(f"{TAG} no model card at {card_path}", file=sys.stderr)
             return 1
         card = json.loads(card_path.read_text(encoding="utf-8-sig"))
 
@@ -142,21 +144,21 @@ def main() -> int:
 
     from ultralytics import YOLO
 
-    print(f"[08] {args.weights}")
-    print(f"[08] held-out split of {dataset_yaml} @ imgsz={args.imgsz}")
+    print(f"{TAG} {args.weights}")
+    print(f"{TAG} held-out split of {dataset_yaml} @ imgsz={args.imgsz}")
     model = YOLO(str(args.weights))
 
     if head == "end2end":
-        print("[08] head=end2end (NMS-free); iou is not used")
+        print(f"{TAG} head=end2end (NMS-free); iou is not used")
         val_kwargs = {}
     else:
         # DetectionModel.end2end is a property whose setter propagates to the
         # detect head, and DetectValidator reads it to decide whether to run NMS.
         model.model.end2end = False
         if model.model.end2end:
-            print("[08] could not switch the head off end2end", file=sys.stderr)
+            print(f"{TAG} could not switch the head off end2end", file=sys.stderr)
             return 1
-        print(f"[08] head=one2many+nms iou={nms_iou}")
+        print(f"{TAG} head=one2many+nms iou={nms_iou}")
         val_kwargs = {"iou": nms_iou}
 
     res = model.val(
@@ -190,8 +192,8 @@ def main() -> int:
     # scoring zero and must not be reported as if it were.
     unevaluated = [n for n in names if n not in scored]
 
-    print(f"\n[08] {'class':<22}{'instances':>10}{'mAP50':>9}{'mAP50-95':>11}   status")
-    print("[08] " + "-" * 71)
+    print(f"\n{TAG} {'class':<22}{'instances':>10}{'mAP50':>9}{'mAP50-95':>11}   status")
+    print(f"{TAG} " + "-" * 71)
     for name in names:
         row = scored.get(name)
         if row is None:
@@ -205,7 +207,7 @@ def main() -> int:
             if row is not None
             else f"{'--':>9}{'--':>11}"
         )
-        print(f"[08] {name:<22}{instances[name]:>10}{cells}   {status}")
+        print(f"{TAG} {name:<22}{instances[name]:>10}{cells}   {status}")
 
     headline = {
         "map50": subset_mean(scored, measurable, "map50"),
@@ -220,27 +222,27 @@ def main() -> int:
 
     if headline["map50"] is None:
         print(
-            f"\n[08] NOTHING IS MEASURABLE: no class reached "
+            f"\n{TAG} NOTHING IS MEASURABLE: no class reached "
             f"{MIN_HELDOUT_INSTANCES} held-out instances, so there is no "
             f"figure here worth quoting. Re-carve, or get more source data."
         )
     else:
         print(
-            f"\n[08] mAP50 {headline['map50']:.3f} "
+            f"\n{TAG} mAP50 {headline['map50']:.3f} "
             f"(mAP50-95 {headline['map50_95']:.3f}) over the "
             f"{len(scored_measurable)} class(es) with at least "
             f"{MIN_HELDOUT_INSTANCES} held-out instances."
         )
-        print("[08] That is the number to quote.")
+        print(f"{TAG} That is the number to quote.")
 
     if unmeasurable:
         listed = ", ".join(f"{n} ({instances[n]})" for n in unmeasurable)
         print(
-            f"\n[08] {len(unmeasurable)} class(es) are excluded from it, with "
+            f"\n{TAG} {len(unmeasurable)} class(es) are excluded from it, with "
             f"fewer than {MIN_HELDOUT_INSTANCES} held-out instances: {listed}"
         )
         print(
-            f"[08] Averaging them in as well gives {all_classes['map50']:.3f}, "
+            f"{TAG} Averaging them in as well gives {all_classes['map50']:.3f}, "
             f"which is ultralytics' own overall. That figure does not measure "
             f"those classes -- it measures which handful of images happened to "
             f"land in the split. They need more source data, not a different "
@@ -249,7 +251,7 @@ def main() -> int:
 
     if unevaluated:
         print(
-            f"[08] {len(unevaluated)} class(es) have no held-out instances at "
+            f"{TAG} {len(unevaluated)} class(es) have no held-out instances at "
             f"all, so they are absent from every average above rather than "
             f"scored zero in one: {', '.join(unevaluated)}"
         )
@@ -279,14 +281,14 @@ def main() -> int:
         args.json.write_text(
             json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
-        print(f"[08] wrote {args.json}")
+        print(f"{TAG} wrote {args.json}")
 
     if args.write_card:
         assert card is not None and card_path is not None  # loaded above
 
         if card.get("classes") != names:
             print(
-                f"[08] {card_path} was exported for a different class list; "
+                f"{TAG} {card_path} was exported for a different class list; "
                 f"re-export before attaching metrics to it",
                 file=sys.stderr,
             )
@@ -298,7 +300,7 @@ def main() -> int:
         card_path.write_text(
             json.dumps(card, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
-        print(f"[08] metrics written into {card_path}")
+        print(f"{TAG} metrics written into {card_path}")
 
     return 0
 
