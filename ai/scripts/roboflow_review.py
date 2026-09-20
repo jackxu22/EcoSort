@@ -20,9 +20,14 @@ Tag vocabulary, all sample-level:
     (no +food, has `can`)     ... are aluminum_can, the default
     plastic_food_container    this image's `plastic_box` boxes are takeaway boxes
     +plastic_food_container   same, from a later round
-    +cup                      ... are plastic cups
-    +plastic_cultery          ... are plastic cutlery
+    +cup                      ... are plastic cups      -- DEAD since 0.7.0
+    +plastic_cultery          ... are plastic cutlery   -- DEAD since 0.7.0
     (none of the above)       ... are dropped
+
+The two marked DEAD name classes classes.yaml 0.7.0 removed. They still work
+and are still recorded; the boxes are dropped at fetch time because the target
+is not in label_map.yaml, and `--export` says so rather than leaving you to
+notice the counts never arrive.
 
     new_candidate             clustering found no library image in its cluster
     reviewed                  decided; the queue is new_candidate minus this
@@ -62,6 +67,13 @@ NOVELTY_TAGS = (
 )
 
 # Sample tag -> (source class it rules on, the EcoSort class it becomes).
+#
+# Two of these name classes that classes.yaml 0.7.0 deleted, and they are kept
+# rather than removed: a verdict records what a person saw in a photograph,
+# which is still true, and deleting them would throw the review away if a cup
+# or cutlery class ever comes back. The fetcher drops a box whose target is not
+# in label_map.yaml, which is the behaviour we want. What must not happen is
+# that happening quietly -- see _warn_about_dead_targets below.
 IMAGE_VERDICTS = {
     "+food": ("can", "food_can"),
     "plastic_food_container": ("plastic_box", "plastic_food_container"),
@@ -135,6 +147,40 @@ def tags() -> int:
     return 0
 
 
+def _warn_about_dead_targets(tally: collections.Counter) -> None:
+    """Say out loud which verdicts name a class that no longer exists.
+
+    A verdict pointing at a deleted class is not an error -- the record is
+    still an honest account of what was in the photograph, and the fetcher
+    correctly drops a box whose target is not in label_map.yaml. But the drop
+    is silent, so without this the file would keep reporting counts for classes
+    that cannot reach the model, and the next person would read them as live.
+    """
+    from ecosort.classes import load_classes
+
+    known = set(load_classes())
+    dead = {
+        line: n
+        for line, n in tally.items()
+        if line.split(" -> ", 1)[-1] not in known
+    }
+    if not dead:
+        return
+
+    total = sum(dead.values())
+    print(f"{TAG} NOTE: {total} verdict(s) name a class classes.yaml no longer has:",
+          file=sys.stderr)
+    for line, n in sorted(dead.items()):
+        print(f"{TAG}   {line:<42}{n:>5}", file=sys.stderr)
+    print(
+        f"{TAG} They are written anyway, on purpose -- a verdict records what "
+        f"was in the image. The fetcher will drop those boxes because the "
+        f"target is not in label_map.yaml. Nothing to fix unless one of those "
+        f"classes is coming back.",
+        file=sys.stderr,
+    )
+
+
 def export() -> int:
     ds = _dataset()
     if ds is None:
@@ -175,6 +221,7 @@ def export() -> int:
         print(f"{TAG}   {line:<42}{n:>5}")
     print(f"{TAG} -> {VERDICTS_PATH}")
     print(f"{TAG} commit it: without it every clone imports the raw source classes.")
+    _warn_about_dead_targets(tally)
     return 0
 
 

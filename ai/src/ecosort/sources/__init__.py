@@ -1,13 +1,22 @@
 """Fetching and normalization for each public dataset source.
 
-All data comes from public datasets -- Open Images V7, TACO, the Hugging Face
-garbage detection set, and Kaggle's Drinking Waste. COCO is mapped but disabled
-(see docs/decisions/0002-label-mapping.md). Self-collected data is not allowed.
+All data comes from public datasets. Self-collected data is not allowed.
+
+    openimages_v7    FiftyOne zoo, shape-labelled -- only `Box` and the
+                     organic classes survived 0002
+    taco             annotations from GitHub, images from Flickr URLs
+    hf_garbage       a public parquet on the Hugging Face hub
+    drinking_waste   Kaggle; must be downloaded by hand first
+    roboflow         a manual download, and the only one that does not go
+                     through FiftyOne
+    coco             mapped but `enabled: false`, kept for a per-image review
 
 Each source module does exactly one job: pull the source down, rewrite its
 native class names into EcoSort's classes per label_map.yaml, and export
 YOLOv5 format. Cross-source merging, dedupe, splitting and the leakage check
-all happen in ecosort.merge.
+all happen in ecosort.merge -- and nothing downstream of raw/ knows which of
+these produced a directory, which is what lets a source be added or retired
+without touching the merge.
 """
 
 from __future__ import annotations
@@ -124,6 +133,31 @@ def load_label_map(path: Path = CONFIG_PATH) -> LabelMap:
                 )
 
     return label_map
+
+
+def mapping_for(
+    source: str, label_map: LabelMap | None = None
+) -> tuple[LabelMap, dict[str, str]]:
+    """The label map, and this source's native-name -> EcoSort-class mapping.
+
+    Every fetcher opens with this. It raises rather than returning an empty
+    mapping, because `enabled: false` and a missing `map:` both mean "do not
+    fetch this", and a fetcher that exported nothing would otherwise look like
+    a successful run that happened to find no data.
+
+    Not bundled with ensure_fiftyone_env(), which the modules still call
+    themselves: that one has to happen before `import fiftyone`, because
+    fiftyone reads those env vars at import time, and hiding an ordering
+    constraint inside a helper is how it stops being obeyed.
+    """
+    lm = label_map or load_label_map()
+    mapping = lm.mapping(source)
+    if not mapping:
+        raise RuntimeError(
+            f"{source} is disabled or has an empty map in label_map.yaml; "
+            f"nothing to fetch"
+        )
+    return lm, mapping
 
 
 def report_stage(view, field: str, label: str):

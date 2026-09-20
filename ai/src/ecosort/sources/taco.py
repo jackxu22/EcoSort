@@ -28,7 +28,7 @@ from ecosort.sources import (
     assert_export_landed,
     assert_labels_remain,
     detections_field,
-    load_label_map,
+    mapping_for,
     prepare_export_dir,
     report_stage,
 )
@@ -156,10 +156,7 @@ def fetch(
     import fiftyone as fo
     from fiftyone import ViewField as F
 
-    lm = label_map or load_label_map()
-    mapping = lm.mapping(SOURCE)
-    if not mapping:
-        raise RuntimeError(f"{SOURCE} is disabled or has an empty map in label_map.yaml")
+    lm, mapping = mapping_for(SOURCE, label_map)
 
     cache = _cache_dir()
     doc = _fetch_annotations(cache)

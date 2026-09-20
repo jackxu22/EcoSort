@@ -36,10 +36,16 @@ from ecosort.labels import iter_label_lines
 # The figure is the one 06_carve_heldout.py has always used; the point of
 # moving it here is that there is now exactly one of it. It is not a magic
 # number either -- it is roughly where a single image stops swinging the class.
-# On 8 instances, paper_cup (since deleted) moved 0.036 -> 0.220 between two
-# runs that differed only in batch size. The classes below the line still do
-# it: plastic_cutlery read 0.927 on 11 instances one round and 0.699 on 10 the
+# Two measurements of that, both on classes since deleted: paper_cup moved
+# 0.036 -> 0.220 on 8 instances between two runs differing only in batch size,
+# and plastic_cutlery read 0.927 on 11 instances one round and 0.699 on 10 the
 # next, across a retrain that changed nothing about how cutlery was handled.
+#
+# As of classes.yaml 0.7.0 no class sits below this line -- the 15 -> 11 cut
+# removed the last three, and the smallest survivor has 33. So this threshold
+# currently excludes nothing, and that is the point: it is what stops a class
+# from quietly re-entering the headline figure the next time one is added
+# thinly, which is how every class listed above got here.
 MIN_HELDOUT_INSTANCES = 30
 
 LABEL_SUFFIX = ".txt"

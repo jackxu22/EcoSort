@@ -20,7 +20,7 @@ from ecosort.sources import (
     assert_labels_remain,
     attribute_present,
     detections_field,
-    load_label_map,
+    mapping_for,
     prepare_export_dir,
     report_stage,
 )
@@ -48,13 +48,7 @@ def fetch(
     import fiftyone.zoo as foz
     from fiftyone import ViewField as F
 
-    lm = label_map or load_label_map()
-    mapping = lm.mapping(SOURCE)
-    if not mapping:
-        raise RuntimeError(
-            f"{SOURCE} is disabled or has an empty map in label_map.yaml; "
-            f"nothing to fetch"
-        )
+    lm, mapping = mapping_for(SOURCE, label_map)
 
     dataset = foz.load_zoo_dataset(
         ZOO_NAME,

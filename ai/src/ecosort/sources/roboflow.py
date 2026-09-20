@@ -55,7 +55,7 @@ import yaml
 from ecosort.classes import class_to_id, load_classes
 from ecosort.integrity import NOVELTY_KEEP, read_novelty, read_verdicts
 from ecosort.paths import ensure_fiftyone_env
-from ecosort.sources import LabelMap, load_label_map, prepare_export_dir
+from ecosort.sources import LabelMap, mapping_for, prepare_export_dir
 
 SOURCE = "roboflow"
 WORKSPACE = "goeys-workspace/ai-smart-recycling-assitant"
@@ -352,10 +352,7 @@ def fetch(
     dry_run: bool = False,
 ) -> Path:
     """Import the Roboflow export into raw/, resizing on the way in."""
-    lm = label_map or load_label_map()
-    mapping = lm.mapping(SOURCE)
-    if not mapping:
-        raise RuntimeError(f"{SOURCE} is disabled or has an empty map in label_map.yaml")
+    lm, mapping = mapping_for(SOURCE, label_map)
 
     overlap = sorted(set(mapping) & PER_IMAGE_CLASSES)
     if overlap:

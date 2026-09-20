@@ -28,7 +28,7 @@ from ecosort.sources import (
     assert_labels_remain,
     detections_field,
     drop_duplicate_images,
-    load_label_map,
+    mapping_for,
     prepare_export_dir,
     report_stage,
 )
@@ -111,10 +111,7 @@ def fetch(
     import fiftyone as fo
     from fiftyone import ViewField as F
 
-    lm = label_map or load_label_map()
-    mapping = lm.mapping(SOURCE)
-    if not mapping:
-        raise RuntimeError(f"{SOURCE} is disabled or has an empty map in label_map.yaml")
+    lm, mapping = mapping_for(SOURCE, label_map)
 
     unknown = sorted(set(mapping) - set(CLASS_IDS.values()))
     if unknown:
