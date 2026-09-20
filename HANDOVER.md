@@ -1,13 +1,18 @@
 # EcoSort handover — 2026-09-21
 
-The class list is 15 and about to be cut. The supervisor has confirmed the
-direction: **keep only the common classes, drop the rest.** That decision is
-the next round, and it gates everything else in this document — including a
-second decision, whether the processed images get committed to this repo.
+**The class cut is done.** 15 classes became 11: plastic_cup,
+plastic_bottle_cap, plastic_cutlery and straw are gone, the whole library was
+renumbered, the model is retrained and re-shipped, and `make check` is green.
+Supervisor-confirmed direction, keep the common classes and drop the rest.
 
-**Start at "Next up: cutting the class list."** The section after it,
-"Under consideration: committing the processed images," has measurements that
-were taken on 2026-09-21 and a constraint that is easy to miss.
+**Read "What the cut actually bought" before quoting any score.** The headline
+went 0.614 → 0.667 and almost all of that is arithmetic, not learning.
+
+What is still open is the second decision: **whether the processed images get
+committed to this repo, and in what shape.** The user intends to keep adding
+public sources, and some of what is already here cannot be re-fetched. See
+"Archiving the data" — the measurements there were taken on 2026-09-21 and one
+of the constraints is easy to miss.
 
 Week 9 of 12. Week 1 was Mon 2026-07-27, so:
 
@@ -54,30 +59,32 @@ and `BoxTrackerTest.kt` (366), following objects across frames. **It edits
 `beae6e4`, which landed four days after it.** That is a three-file conflict
 that gets worse the longer it waits, on the screen the demo actually shows.
 
-### The AI side has not been touched at all
+### The AI side had not been touched at all, until this round
 
-`ai/`, `models/` and `docs/` are byte-identical to 2026-08-27. The "adding
-data" round the previous handover pointed at **never started**. `plastic_cup`
-is still 0.075 and the small classes are still small.
+Between 2026-08-27 and 2026-09-21, `ai/`, `models/` and `docs/` were
+byte-identical. The "adding data" round the previous handover pointed at
+**never started** — which turned out not to matter, because the class cut made
+its headline recommendation moot. The work in this document's next section is
+what happened on 2026-09-21 instead.
 
 ---
 
 ## Where things stand
 
 ```
-make check            102 passed + `--verify-all ok 0.1.0`   (as of 2026-08-27)
-android               testDebugUnitTest 194 passed            (re-run 2026-09-21)
-held-out mAP50        0.614 over the 12 measurable classes
+make check            102 passed + `--verify-all ok 0.1.0`   (2026-09-21)
+android               testDebugUnitTest 194 passed            (2026-09-21)
+held-out mAP50        0.667 over ALL 11 classes — no footnote any more
 ```
 
 | config | version |
 |---|---|
-| `ai/configs/classes.yaml` | 0.6.0 — 15 classes |
-| `ai/configs/label_map.yaml` | 0.8.0 — 5 sources, one per-source filter override |
-| `models/0.1.0/` | 15 classes, overwritten in place |
+| `ai/configs/classes.yaml` | 0.7.0 — 11 classes |
+| `ai/configs/label_map.yaml` | 0.9.0 — 5 sources, one per-source filter override |
+| `models/0.1.0/` | 11 classes, overwritten in place |
 
 Dataset: 18,160 images in `raw/` across five sources, 5,426 dropped as
-near-duplicates, 641 rejected by hand, 934 held out, **train 7,026 / val 767**.
+near-duplicates, 860 rejected by hand, 886 held out, **train 6,854 / val 748**.
 
 **Versioning is suspended.** `models/0.1.0` is overwritten on every retrain
 while the class list moves, so the version string does not distinguish builds.
@@ -86,100 +93,159 @@ versioning again the moment an APK goes to anyone.
 
 ---
 
-## Next up: cutting the class list
+## What the cut actually bought
 
-The supervisor has confirmed cutting to the common classes. The call on *which*
-ones is the user's; this section is the arithmetic it should be made on.
+15 classes became 11 on 2026-09-21. Gone: `plastic_cup` (id 1),
+`plastic_bottle_cap` (12), `plastic_cutlery` (13), `straw` (14).
 
-Sorted by training boxes, smallest first — the bottom of this table is what a
-cut is for:
+**The headline moved 0.614 → 0.667 and almost none of that is learning.** The
+old number averaged these same 11 classes plus `plastic_cup` at 0.075. Drop one
+0.075 from a 12-way mean and 0.614 becomes 0.663 with no retraining at all. The
+retrain then moved 0.663 → 0.667, which is noise.
 
-| class | train boxes | held-out | mAP50 | measurable? |
-|---|---|---|---|---|
-| `plastic_bottle_cap` | **25** | 7 | 0.145 | no |
-| `straw` | **29** | 5 | 0.102 | no |
-| `plastic_cutlery` | **50** | 10 | 0.699 | no |
-| `snack_bag` | 170 | 33 | 0.965 | yes |
-| `plastic_cup` | 201 | 38 | **0.075** | yes |
-| `plastic_food_container` | 240 | 46 | 0.790 | yes |
-| `aluminum_can` | 460 | 98 | 0.811 | yes |
-| `paper_sheet` | 518 | 102 | 0.720 | yes |
-| `plastic_bag` | 732 | 153 | 0.401 | yes |
-| `plastic_bottle` | 823 | 160 | 0.684 | yes |
-| `glass_bottle` | 946 | 194 | 0.755 | yes |
-| `food_waste` | 1363 | 251 | 0.470 | yes |
-| `fruit` | 1412 | 257 | 0.504 | yes |
-| `food_can` | 2246 | 260 | 0.643 | yes |
-| `cardboard_box` | 3786 | 251 | 0.548 | yes |
+| class | before | after | delta |
+|---|---|---|---|
+| `plastic_bag` | 0.401 | 0.487 | **+0.086** |
+| `paper_sheet` | 0.720 | 0.793 | +0.073 |
+| `food_can` | 0.643 | 0.690 | +0.047 |
+| `plastic_bottle` | 0.684 | 0.730 | +0.046 |
+| `cardboard_box` | 0.548 | 0.576 | +0.028 |
+| `snack_bag` | 0.965 | 0.965 | 0.000 |
+| `aluminum_can` | 0.811 | 0.779 | −0.032 |
+| `glass_bottle` | 0.755 | 0.717 | −0.038 |
+| `food_waste` | 0.470 | 0.428 | −0.042 |
+| `fruit` | 0.504 | 0.453 | −0.051 |
+| `plastic_food_container` | 0.790 | 0.717 | **−0.073** |
 
-"Measurable" means ≥30 held-out instances. The three unmeasurable classes are
-the obvious cut. `plastic_cup` is the interesting one: it has enough data to be
-measured and still scores 0.075, so it is a *quality* problem, not a volume one
-— see Open question 1, which names a one-hour experiment that has never been
-run. Cutting it and running that experiment are both defensible; doing neither
-is not.
+Six up, four down, one flat. This is the closest to like-for-like the project
+has ever had — the held-out set is 886 of the same 934 images with identical
+labels, a subtraction rather than a re-carve — but `plastic_food_container` and
+`snack_bag` still rest on 46 and 33 instances, so do not read a causal story
+into either end of that table.
 
-### The cut cancels the TACO work, so decide it first
+**What the cut did buy is structural.** Every remaining class clears the
+30-instance floor, so `heldout_map50` and `heldout_map50_all_classes` are the
+same number for the first time since 0.4.0. The headline no longer needs the
+footnote it has carried through four rounds.
 
-The previous handover's headline recommendation was to map TACO's 209
-unmapped bottle caps and 157 straws, because that would multiply
-`plastic_bottle_cap` by eight and `straw` by five for the cost of one edit.
+`nms_required` is also measured now rather than defaulted. The export probe had
+been running on an image the model returns nothing on, so the field shipped
+unverified; on a 12-can frame it reports 15 detections at a worst same-class
+IoU of 0.182, which says the graph already applies NMS and the Android side
+must not apply it again.
 
-**Those are two of the three classes most likely to be cut.** If they go, that
-work evaporates. Do not touch `label_map.yaml`'s SUPERSEDED blocks until the
-cut is decided — it is the same trap as mapping Roboflow's classes before
-measuring that 86% of them were redundant.
+### What it cost, counted before it was spent
 
-### Deleting from the middle is the expensive direction
+564 boxes left `raw/` and 60 left the held-out tree. 309 raw images held a cut
+class: 227 were left with nothing at all, and 82 keep a class that survives —
+49 of those are a plastic bottle photographed with its cap.
 
-Appending a class touches nothing. **Removing one shifts every id after it, and
-every label file in `raw/` and in the held-out tree has to be renumbered** —
-18,160 label files plus 934. It has been done once (0.6.0, 18 → 15) and the
-migration verified that every kept class held the same box count before and
-after, so the procedure exists. Budget a day's care, not an edit.
+All 309 went to `excluded_manual.txt`, not just the 227, on the rule this
+project has applied since 0.6.0: dropping a whole image is fine, stripping a
+label off a kept image is not, because an unlabelled object in a kept image
+teaches the detector that the object is background.
 
-`assert_test_set_current` will refuse the merge until the held-out labels match
-the new list, so this cannot be half-done silently.
+That cost the survivors `snack_bag` −12.1% of its boxes, `plastic_bag` −5.7%,
+`plastic_bottle` −2.8%, and everything else at or under 1.0%. Worth noting
+against the table above: snack_bag lost the most and did not move at all.
 
-### Broadening and cutting are not in conflict
+### The migration, and how it was checked
 
-The user is still weighing whether to add a new source to widen coverage. That
-does not fight the cut: **the cut decides which classes exist, a new source
-decides how much data they get.** Both serve the same goal, which is making the
-survivors learnable.
+Removal is the expensive direction — ids shift, and a stale label file is not
+out of range, so nothing raises. It was done because it could be checked:
 
-If a new source is wanted, the rules in "Adding data" below still hold
-unchanged — in particular, cluster it against the library *before* spending any
-effort on its class list.
+    ids  0 -> 0   and  2..11 -> 1..10
+    19,094 label files rewritten, 624 boxes removed, 11 classes verified equal
 
----
+Every kept class held exactly the same box count before and after. The label
+files were tarred first, to `~/ecosort-data/labels.backup-before-0.7.0.tar.gz`.
 
-## Under consideration: committing the processed images
+The held-out tree cannot be filtered by an exclusion list — the eval reads it
+directly — so its 48 were physically moved to
+`~/ecosort-data/test.rejected-0.7.0/`, and `test_manifest.txt` was re-stamped
+at 886 under classes 0.7.0.
+
+### Two things the cut falsified
+
+**TACO's 209 unmapped bottle caps and 157 straws are moot.** They were the
+previous handover's headline recommendation, worth eight and five times their
+class — and they fed two of the four classes this round deleted. Same lesson as
+the Roboflow round, one level up: **a mapping decision is worth nothing until
+the class list is settled.**
+
+**The roboflow `min_box_area` override has lost its justification.** It exists
+to save "49 of 106 plastic_bottle_cap boxes", and that class is gone. Measured
+on the migrated library it now admits 10 boxes across all surviving classes,
+0.6% of that source. Left in place deliberately: raising it changes what gets
+imported and only means anything before a re-fetch. The number is recorded in
+`label_map.yaml` beside the value.
+
+## Next up
+
+In the order that avoids rework:
+
+1. **Archive what cannot be re-fetched.** See "Archiving the data" below. The
+   first 342 MB of it is a plain `git add`, with no LFS and no tooling needed.
+2. **`class_caps`.** Still 1500 for `fruit` and `food_waste`, and the cut moved
+   the arithmetic under it again. Deliberately left alone during the cut so the
+   before/after above stayed clean. It is free to move now.
+3. **A new source, if one is wanted.** The rules in "Adding data" are unchanged,
+   and the first of them is the one this round just re-proved.
+
+Not on the AI side's plate: the Android work, including the unmerged
+`feat/scrum-49-iou-tracker` branch. The teammates own that.
+
+## Archiving the data
 
 The user wants the already-fetched, already-remapped images to live in this
-repo, so the dataset stops depending on fetchers that can rot. That is a real
-risk — TACO pulls its images from Flickr URLs, Kaggle needs OAuth, and the
-Roboflow set is a manual download — but the measurements below decide the shape
-of it, and one of them is a hard blocker.
+repo, so the dataset stops depending on fetchers that can rot, and intends to
+keep adding public sources on top. The risk is real. **Three of the five
+sources cannot be reproduced by `make data` alone:**
+
+| # | source | arrives how | reproducible? |
+|---|---|---|---|
+| 01 | Open Images V7 | FiftyOne Zoo | **yes, automatic** |
+| 02 | TACO | annotations from GitHub, images from **Flickr URLs inside them** | annotations yes, images rot |
+| 03 | HF garbage | public parquet, no auth | **yes, automatic** |
+| 04 | Drinking Waste | Kaggle; the fetcher does **not** download, it raises and tells you to run `kaggle datasets download` after `kaggle auth login` | manual step |
+| 05 | Roboflow | expects an already-unpacked export under `<zoo>/roboflow/`; **the zip was deleted and the 16 GB tree is the only copy** | manual, and fragile |
+
+**And the images are not the fragile part — the judgements are.**
+`excluded_manual.txt` (921), `relabel.txt` (61), `roboflow_verdicts.txt` (285)
+and `test_manifest.txt` (886) are all keyed on the sha256 of specific bytes,
+and re-running a fetcher is not guaranteed to reproduce the same bytes. Re-fetch
+TACO and every judgement that no longer matches goes **silently** back into the
+training set.
+
+That is already half-solved and worth knowing about before designing anything:
+`excluded_manual.txt` carries a per-source fingerprint of `raw/` in its header,
+and `compare_raw_fingerprint()` reports drift. **Git already holds the proof of
+what the data is. What it does not hold is the bytes.**
 
 ### What there actually is
 
 Measured 2026-09-21, apparent size:
 
-| tree | size | files | regenerable? |
-|---|---|---|---|
-| `raw/` | **5.34 GB** | 18,160 images + 18,160 labels | only by re-fetching |
-| `dataset/` | 1.95 GB | ~7,800 pairs | **yes**, from `raw/` in about a minute |
-| `test/` (held out) | **293 MB** | 934 | **no — nothing regenerates this** |
-| `zoo/` | 26 GB | download cache | irrelevant, never commit |
+| tree | apparent size | on-disk cost | files | regenerable? |
+|---|---|---|---|---|
+| `raw/` | **5.34 GB** | 5.34 GB | 18,160 images + 18,160 labels | only by re-fetching |
+| `dataset/` | 1.93 GB | **0** — hard links into `raw/` | 15,207 | **yes**, from `raw/` in about a minute |
+| `test/` (held out) | **215 MB** | 215 MB, a real copy | 886 pairs | **no — nothing regenerates this** |
+| `zoo/` | 26 GB | 26 GB | download cache | irrelevant, never commit |
 
 `raw/` by source: `openimages` 2.6 GB, `taco` 1.6 GB, `drinking_waste` 775 MB,
 `roboflow` 127 MB, `hf_garbage` 120 MB.
 
-`raw/` occupies 3.3 GB on disk rather than 5.34 GB because `openimages` uses
-hardlinks. Git is content-addressed, so it would also store roughly 3.3 GB of
-unique blobs — but it checks out all 5.34 GB, because git does not write
-hardlinks. **A clone would cost about 8.6 GB.**
+**`du -sh *` misreports these**, which is worth knowing before quoting a number
+from it. 15,204 of `raw/`'s files are hard-linked into `dataset/`, and du counts
+a shared inode once, under whichever sibling it walks first — alphabetically
+that is `dataset`, so `dataset` appears to hold 1.9 GB and `raw` only 3.3 GB.
+Resolved by inode, `dataset/` costs nothing and `raw/` holds all 5.34 GB.
+
+For a commit that matters twice over. Git is content-addressed, so committing
+both trees would store one blob per distinct file, roughly 5.34 GB — but git
+does not write hard links, so a **checkout would materialise 7.27 GB**. Only
+`raw/` is worth committing; `dataset/` is a build product of it.
 
 ### GitHub's limits
 
@@ -224,22 +290,93 @@ classes before measuring redundancy and most of the mapping is wasted; import
 first and dedupe after and 399 redundant images stay. **Git is the strongest
 version of "you cannot clean it up afterwards" in the whole pipeline.**
 
-### What is worth doing regardless
+### Do not zip it and push
 
-**Commit `test/` — 293 MB, 934 images.** It is the one artifact no script and
-no config can regenerate; the rest of the tree can be rebuilt from `raw/` and
-`raw/` can be re-fetched. It fits under every limit named above without LFS,
-and losing it would mean every score in this document becomes incomparable.
+The obvious move is to zip `raw/` and commit the zip. It is the worst of the
+options and it does not even reach the server:
 
-For the rest, **GitHub Releases assets** fit better than git tracking: 2 GB per
-file, free, versioned by tag, and they do not enter anyone's clone. Tar each
-source separately (`openimages` needs splitting at 2.6 GB) and attach them to a
-tag once the class list has stopped moving.
+- **100 MB per file is a hard block.** A 5.34 GB zip is rejected. It would have
+  to be split into roughly 55 parts.
+- **2 GB per push is a hard block.** Even split, the first push is rejected.
+- **JPEGs do not compress.** A zip of this saves single-digit percent.
+- **A zip is one opaque blob, which is the real cost.** Git deduplicates by
+  content, so loose files mean adding a sixth source adds only that source's
+  blobs. Inside a zip, changing one image makes the entire archive a new blob,
+  stored forever. Two more rounds of adding data is +10 GB of history that
+  cannot be pruned without every clone being rewritten.
+
+Zipping removes the only advantage git has here.
+
+### Sort by "irreplaceable × small", not by size
+
+The useful accident is that **the least reproducible piece is also the
+smallest**:
+
+| tier | what | size | reproducible? | where |
+|---|---|---|---|---|
+| 1 | the judgement files in `ai/data/` | ~1.7 MB | **never** | **already in git** |
+| 2 | `test/` held-out | **215 MB** | never | **git, loose files** |
+| 2 | `raw/roboflow` | **127 MB** | no, the zip is gone | **git, loose files** |
+| 3 | `raw/taco` + `raw/drinking_waste` | 2.4 GB | Flickr rot / Kaggle login | Release assets |
+| 4 | `raw/openimages` + `raw/hf_garbage` | 2.7 GB | **yes, one command** | do not archive |
+
+**342 MB buys both irreplaceable pieces**, needs no LFS, no split pushes and no
+tooling. That is the step worth taking first and it is a plain `git add`.
+
+Loose files rather than an archive, so that a future re-carve of `test/` adds
+only the images that actually changed — it has been rebuilt five times already
+and that difference compounds.
+
+Tier 3 belongs in **GitHub Releases**: files attached to a tag, stored by GitHub
+but not part of the repository, 2 GB per file, free, and **`git clone` does not
+fetch them**. Compare the three routes, because the middle one is the trap:
+
+| | lives where | does `clone` pull it? | history | free allowance |
+|---|---|---|---|---|
+| committed to git | in the repo | **yes, all of it** | **every version, forever** | soft: under 1 GB ideal |
+| Git LFS | pointers in git, blobs on an LFS server | **yes, by default** | every version | **1 GB storage + 1 GB/month** |
+| Release asset | only on GitHub, outside git | **no** | delete and it is gone | 2 GB per file |
+
+With four people on the team, one clone each of a 5 GB tree is 20 GB of
+transfer, against an LFS allowance of 1 GB a month. Releases keep the clone at
+a few MB. They are also the only one of the three that can be *undone* — useful
+for a dataset that is going to be experimented with.
+
+`gh` is not installed on either clone, so this is either `sudo apt install gh`
+in WSL or drag-and-drop in the browser under Releases. The repo is private, so
+assets need repo access to download, which the team has.
+
+### One boundary worth stating
+
+Keeping `raw/roboflow` (127 MB) preserves **what was imported**. It does not
+preserve **the ability to import it differently** — the verdicts are keyed on
+`zoo/roboflow` bytes, before the fetcher resizes, and that tree is 16 GB and
+archivable nowhere. The environment note about keeping it still stands.
+
+### The ordering that matters more than any of the above
+
+**Git history is permanent. Settle the class list first, then archive.** Commit
+images and then cut a class, and every image belonging to it stays in history,
+reachable by every clone, removable only by a rewrite across four checkouts.
+
+The 0.7.0 cut has now made this concrete twice over: it deleted 309 images'
+worth of relevance, and it made TACO's 366 unmapped boxes moot. Both would have
+been archived for nothing.
 
 Licensing is worth one look before anything is published: TACO's annotations
 are MIT but its images are Flickr-hosted under assorted licences, and Open
 Images carries its own terms. **This repo is private, which makes it a
 non-issue today** and a real one the moment it is not.
+
+### When a new source arrives
+
+Two habits, both cheap at the time and expensive later:
+
+1. **Cluster it against the library before mapping anything.** The rule this
+   project keeps re-learning.
+2. **Record whether it can be re-fetched automatically**, while you still
+   remember. That one fact decides whether it needs archiving at all, and it is
+   far cheaper to write down on import day than to excavate six months later.
 
 ---
 
@@ -339,29 +476,35 @@ two carves.
 
 ## Current model
 
-`models/0.1.0/`, from `~/ecosort-runs/yolo26n_320-3`. 85 epochs, early stopped
-on patience 30, 22 minutes on the RTX 5060.
+`models/0.1.0/`, from `~/ecosort-runs/yolo26n_320-4`. 100 epochs, no early
+stop, 0.42 hours on the RTX 5060. 2,498,594 parameters, 5.3 GFLOPs.
 
-**mAP50 0.614** (mAP50-95 0.470) over the 12 classes with ≥30 held-out
-instances. Averaging the other three in gives 0.554 — **do not quote that**.
+**mAP50 0.667** (mAP50-95 0.516) over **all 11 classes** — every one of them
+clears the 30-instance floor, so there is no second number to avoid quoting
+for the first time since 0.4.0.
 
-| class | mAP50 | precision | recall | train | held-out |
-|---|---|---|---|---|---|
-| `snack_bag` | **0.965** | 0.960 | 0.970 | 170 | 33 |
-| `aluminum_can` | 0.811 | 0.802 | 0.735 | 460 | 98 |
-| `plastic_food_container` | 0.790 | 0.646 | 0.761 | 240 | 46 |
-| `glass_bottle` | 0.755 | 0.852 | 0.675 | 946 | 194 |
-| `paper_sheet` | 0.720 | 0.763 | 0.632 | 518 | 102 |
-| `plastic_bottle` | 0.684 | 0.758 | 0.588 | 823 | 160 |
-| `food_can` | 0.643 | 0.644 | 0.692 | 2246 | 260 |
-| `cardboard_box` | 0.548 | 0.609 | 0.550 | 3786 | 251 |
-| `fruit` | 0.504 | 0.524 | 0.482 | 1412 | 257 |
-| `food_waste` | 0.470 | 0.511 | 0.494 | 1363 | 251 |
-| `plastic_bag` | 0.401 | 0.555 | 0.416 | 732 | 153 |
-| **`plastic_cup`** | **0.075** | 0.314 | **0.053** | 201 | 38 |
-| *`plastic_cutlery`* | *0.699* | *1.000* | *0.484* | 50 | 10 |
-| *`plastic_bottle_cap`* | *0.145* | *0.631* | *0.143* | 25 | 7 |
-| *`straw`* | *0.102* | *1.000* | *0.000* | 29 | 5 |
+| class | mAP50 | mAP50-95 | held-out instances |
+|---|---|---|---|
+| `snack_bag` | **0.965** | 0.841 | 33 |
+| `paper_sheet` | 0.793 | 0.622 | 99 |
+| `aluminum_can` | 0.779 | 0.569 | 95 |
+| `plastic_bottle` | 0.730 | 0.626 | 155 |
+| `glass_bottle` | 0.717 | 0.602 | 190 |
+| `plastic_food_container` | 0.717 | 0.625 | 46 |
+| `food_can` | 0.690 | 0.525 | 260 |
+| `cardboard_box` | 0.576 | 0.380 | 250 |
+| `plastic_bag` | 0.487 | 0.304 | 148 |
+| `fruit` | 0.453 | 0.301 | 257 |
+| **`food_waste`** | **0.428** | 0.285 | 251 |
+
+Val split for reference, which is a different and easier measurement: mAP50
+0.709, mAP50-95 0.569 over 748 images. **Do not quote the val number** — the
+held-out set is the one nothing trains on.
+
+`food_waste` and `fruit` are now the two worst, and both are capped classes
+sitting at 1500 boxes against a ceiling chosen for a class list that no longer
+exists. `cardboard_box` is third worst and remains the largest class in the
+set. See Open questions 1 and 2.
 
 ---
 
@@ -559,6 +702,10 @@ an area bound drops the box while keeping the image, which is exactly the
 "unlabelled object teaches background" failure the small classes exist to
 prevent. Kept images left holding an unlabelled object: **194 → 26**.
 
+⚠ That is history, not justification: 0.7.0 deleted `plastic_bottle_cap`. The
+override is still in place and now admits 10 boxes across all surviving
+classes, 0.6% of the source. See Open question 4 before changing it.
+
 ---
 
 ## Rebuilding
@@ -611,79 +758,87 @@ every class that goes.
 
 ## Open questions, in the order they matter
 
-### 1. `plastic_cup` at 0.075 — the lid decision is overdue, or the class goes
+### 1. `class_caps` is the cheapest experiment left, and it is now unblocked
 
-Precision 0.314, recall 0.053. The worst measurable class on both axes, and it
-went **down** from 0.202 on the round that cleaned its data and corrected 50
-mislabelled boxes out of it.
+`fruit` and `food_waste` are the two worst classes at 0.453 and 0.428, and both
+are the only capped ones. 1500 was chosen to put them level with
+`plastic_bottle`, `glass_bottle` and `plastic_bag` — which were 1135, 1082 and
+1088 at the time and are smaller now. So the two weakest classes are also the
+two being held at roughly twice the size of the classes they were meant to
+match, and they are eating capacity at that size.
 
-`label_map.yaml` records the condition in place: 67 of its 289 source boxes are
-cup lids, and measurement says only 30% of those lids sit inside a cup box —
-54% overlap one by under a tenth, and 23 of 60 lid images hold no cup at all.
-"If it still does not learn after the retrain, the lids are the first thing to
-pull, not the last." It has now failed to learn twice.
+The merge reports what it cut: `food_waste` 4235 → 1500, `fruit` 8314 → 1500.
 
-**Drop `plastic_cup_lid` from the roboflow map, re-import, re-run the dedupe
-pass, retrain.** About an hour, and a clean A/B. The class cut makes this a
-fork rather than a task: either run the experiment or cut the class, but it
-should not survive untouched a third time.
+It wanted lowering to about 800 before the cut, and the cut moved the
+arithmetic again. It was deliberately not touched during the cut so that the
+before/after in "What the cut actually bought" stayed clean. **That reason has
+now expired.** One config line, one merge, one retrain — about 30 minutes for a
+clean A/B on the two worst classes.
 
 ### 2. `cardboard_box` — the mapping is the remaining explanation
 
-0.548 on 3,786 training boxes, 29% of the whole set. Three things have been
-tried and none moved it:
+0.576, third worst, on the largest training class in the set. Four things have
+been tried and none moved it:
 
 - 122 boxes of material-named cardboard from Roboflow
 - a hand review that rejected 482 boxes as product photography
-- the recarve that finally made its held-out set the same kind of image as its
-  training set — which sent the score **down**, 0.643 to 0.548
+- the recarve that made its held-out set the same kind of image as its training
+  set, which sent the score **down**, 0.643 → 0.548
+- the 0.7.0 cut, which moved it 0.548 → 0.576, inside the noise
 
 Failing on its own distribution is the hardest of those to explain away. 92% of
 its training data is Open Images `Box`, and
-[0002](docs/decisions/0002-label-mapping.md) now says to narrow or drop it.
-It is also the largest class in the set, so a cut that reaches it changes the
-`class_caps` arithmetic for everything else.
+[0002](docs/decisions/0002-label-mapping.md) says to narrow or drop it. Any cut
+that reaches it changes the `class_caps` arithmetic for everything else, so do
+question 1 first.
 
-### 3. TACO's unmapped data — on hold until the cut is decided
+### 3. What TACO still has, now that two of the four are moot
 
-`label_map.yaml`'s "deliberately NOT mapped" block has four refusals marked
-SUPERSEDED, describing classes that now exist:
+`label_map.yaml`'s "deliberately NOT mapped" block held four entries worth
+revisiting. The 0.7.0 cut killed the two big ones — 209 bottle caps and 157
+straws fed classes that no longer exist. What is left is smaller and still
+real:
 
 | class | training boxes | unmapped in TACO |
 |---|---|---|
-| `plastic_bottle_cap` | 25 | **209** |
-| `straw` | 29 | **157** |
-| `snack_bag` | 170 | 39 |
-| `plastic_food_container` | 240 | 57 |
+| `snack_bag` | 248 | 39 |
+| `plastic_food_container` | 308 | 57 |
 
-The first two would multiply their class by eight and by five — and are the two
-classes most likely to be cut. **Do not act on this until the cut is decided.**
+Both are taxonomy calls, and both are recorded in the block: whether TACO's
+`Crisp packet` is the printed multi-layer film `snack_bag` is defined on, and
+whether its tubs are the rigid PP/PET boxes `plastic_food_container` means
+rather than foam.
 
-If they survive, the two things to check first are recorded in the block:
-whether TACO's caps survive `min_box_area` (that block asserts most will not,
-and it has never been measured), and whether TACO's `Plastic straw` is the same
-object as Roboflow's `straw`.
+Worth noting what these two classes are: 0.965 and 0.717 on 33 and 46 held-out
+instances. They are the two thinnest measurements in the model, so feeding them
+buys confidence in the number as much as accuracy.
 
-### 4. The `class_caps` ceiling has drifted, and the cut moves it again
+### 4. The roboflow `min_box_area` override outlived its reason
 
-1500 was chosen to put `fruit` and `food_waste` level with `plastic_bottle`,
-`glass_bottle` and `plastic_bag`. Those are 823, 946 and 732 now, so the capped
-classes sit at roughly twice what they were meant to match. It wanted lowering
-to about 800 already; recompute it after the cut rather than before.
+It drops from the global 0.005 to 0.000625 to save "49 of 106
+`plastic_bottle_cap` boxes", and that class is gone. On the migrated library it
+now admits **10 boxes across all surviving classes, 0.6% of that source** — 7
+`plastic_bottle`, 2 `plastic_bag`, 1 `aluminum_can`.
+
+Left in place on purpose. Raising it is a change to what gets imported and only
+means anything before a re-fetch of that source, and the sub-pixel argument in
+the comment still stands on its own. Decide it the next time roboflow is
+fetched, with that number in hand.
 
 ### 5. Smaller, still open
 
-- **53 held-out rejections never took effect.** They were made after the carve.
-  The next recarve absorbs them; the merge warns until then.
-- **`straw` → `PLASTIC` in `WasteCategory` is a guess.** The class name states
-  no material and paper straws are common in the target market. Moot if `straw`
-  is cut.
 - **`snack_bag` vs `plastic_bag`** are split on appearance and construction.
   Whether local recyclers treat them differently is NOT verified, and
-  `classes.yaml` says not to write disposal advice on it.
+  `classes.yaml` says not to write disposal advice on the strength of it. Now
+  more pointed: snack_bag is the best class at 0.965 and plastic_bag the
+  second worst at 0.487, on a distinction nobody has confirmed matters.
 - **147 images whose entire near-duplicate cluster was excluded** by the old
   `excluded.txt`, so the objects left the dataset entirely. The current
   mechanism cannot produce that any more; those 147 were never recovered.
+- **`output.format` in the model card is still human-supplied**, and the export
+  says so on every run. It is the one handoff field nothing verifies. Walk it
+  through with the Android side. `nms_required` was in the same state until
+  2026-09-21 and turned out to be correct; that is not evidence about this one.
 
 ### 6. On-device
 
@@ -695,7 +850,21 @@ a desktop CPU through XNNPACK.
 
 `connectedDebugAndroidTest` has never run. It is the cheapest route to a real
 number, since it already loads the shipped model, and with three weeks left it
-is the one thing that could still surprise the final demo.
+is the one thing that could still surprise the final demo. The Android side is
+the teammates' now, but the model it would measure is this one.
+
+### Closed on 2026-09-21
+
+- **`plastic_cup` at 0.075** — the class was cut. The lid experiment
+  `label_map.yaml` called for ("if it still does not learn after the retrain,
+  the lids are the first thing to pull") was never run, and the note is kept in
+  that file for anyone reviving a cup class.
+- **"53 held-out rejections never took effect"** — this was in the previous
+  handover and **was not true**. Checked against `HEAD~1`: the 934-hash manifest
+  had zero overlap with either exclusion list. The 2026-08-27 re-carve had
+  already absorbed them and the note outlived the problem.
+- **`straw` → `PLASTIC` in `WasteCategory` was a guess** — moot, `straw` is
+  gone.
 
 ---
 
