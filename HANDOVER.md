@@ -1,24 +1,72 @@
-# EcoSort handover — 2026-08-27
+# EcoSort handover — 2026-09-21
 
-The class list is 15, the model is retrained against it, a manual quality pass
-over the whole library is partly done, and both check suites are green.
+The class list is 15 and about to be cut. The supervisor has confirmed the
+direction: **keep only the common classes, drop the rest.** That decision is
+the next round, and it gates everything else in this document — including a
+second decision, whether the processed images get committed to this repo.
 
-**The next session is about adding data** — a new public set, more of Open
-Images, or pulling the usable part out of COCO by hand. Start at "Next up:
-adding data" below; the rest of this document is the state that work has to fit
-into without undoing any of it.
+**Start at "Next up: cutting the class list."** The section after it,
+"Under consideration: committing the processed images," has measurements that
+were taken on 2026-09-21 and a constraint that is easy to miss.
 
-The MVP demo moved to Fri 2026-09-04. The M1 thin slice was already finished
-before the original date, so that week is slack against the final deliverable
-rather than time the MVP needs.
+Week 9 of 12. Week 1 was Mon 2026-07-27, so:
+
+- **The MVP demo on Fri 2026-09-04 has passed.** Nothing in this repo records
+  how it went. Whoever picks this up should find out before planning around it.
+- **W12 = Oct 12–18 is the final deliverable and has never moved.** From today
+  that is three weeks.
+
+---
+
+## What changed since the last handover (2026-08-27)
+
+Only one person committed: **Xu Jinghao, 2026-09-11 to 09-13, four commits,
+69 files, +8,151 / −159.** All of it Android data layer and gamification,
+which is his half of the ownership table.
+
+| commit | what landed |
+|---|---|
+| `8089adc` | Firebase Auth + Firestore wired in |
+| `ee86638` | local-first Room writes, Firestore sync engine |
+| `43eda9e` | Google Sign-In, login and register screens |
+| `beae6e4` | level-up celebration, real-time impact metrics |
+
+The design holds up. `DefaultSyncEngine` imports neither Android nor Firebase,
+so it is tested on the JVM; every row is written `is_synced = 0` and flagged
+only after the `WriteBatch` commits; conflicts resolve by **per-field maximum**,
+which is commutative and idempotent, so it does not matter which phone syncs
+first. Room migration 2→3 ships with its own migration test.
+
+**Verified 2026-09-21:** `testDebugUnitTest` → **194 tests, 0 failures,
+0 skipped**, BUILD SUCCESSFUL. One warning, in test code only:
+`FakeAuthRepository.kt:156` unnecessary safe call.
+
+### Two branches are sitting unmerged
+
+| branch | author | date | state |
+|---|---|---|---|
+| `feat/scrum-49-iou-tracker` | Hiew | **2026-09-09** | ahead 1, behind 4 |
+| `feat/learn-impact-tabs` | Hiew | 2026-08-25 | ahead 1, behind 35 |
+
+The tracker branch is the one that matters: +835 lines, `BoxTracker.kt` (237)
+and `BoxTrackerTest.kt` (366), following objects across frames. **It edits
+`ScanViewModel.kt`, `ScanScreen.kt` and `strings.xml`, and so does Xu's
+`beae6e4`, which landed four days after it.** That is a three-file conflict
+that gets worse the longer it waits, on the screen the demo actually shows.
+
+### The AI side has not been touched at all
+
+`ai/`, `models/` and `docs/` are byte-identical to 2026-08-27. The "adding
+data" round the previous handover pointed at **never started**. `plastic_cup`
+is still 0.075 and the small classes are still small.
 
 ---
 
 ## Where things stand
 
 ```
-make check            102 passed + `--verify-all ok 0.1.0`
-android               assembleDebug / testDebugUnitTest / lintDebug green
+make check            102 passed + `--verify-all ok 0.1.0`   (as of 2026-08-27)
+android               testDebugUnitTest 194 passed            (re-run 2026-09-21)
 held-out mAP50        0.614 over the 12 measurable classes
 ```
 
@@ -35,6 +83,186 @@ near-duplicates, 641 rejected by hand, 934 held out, **train 7,026 / val 767**.
 while the class list moves, so the version string does not distinguish builds.
 Fine while nothing is released and every build stages the model fresh; start
 versioning again the moment an APK goes to anyone.
+
+---
+
+## Next up: cutting the class list
+
+The supervisor has confirmed cutting to the common classes. The call on *which*
+ones is the user's; this section is the arithmetic it should be made on.
+
+Sorted by training boxes, smallest first — the bottom of this table is what a
+cut is for:
+
+| class | train boxes | held-out | mAP50 | measurable? |
+|---|---|---|---|---|
+| `plastic_bottle_cap` | **25** | 7 | 0.145 | no |
+| `straw` | **29** | 5 | 0.102 | no |
+| `plastic_cutlery` | **50** | 10 | 0.699 | no |
+| `snack_bag` | 170 | 33 | 0.965 | yes |
+| `plastic_cup` | 201 | 38 | **0.075** | yes |
+| `plastic_food_container` | 240 | 46 | 0.790 | yes |
+| `aluminum_can` | 460 | 98 | 0.811 | yes |
+| `paper_sheet` | 518 | 102 | 0.720 | yes |
+| `plastic_bag` | 732 | 153 | 0.401 | yes |
+| `plastic_bottle` | 823 | 160 | 0.684 | yes |
+| `glass_bottle` | 946 | 194 | 0.755 | yes |
+| `food_waste` | 1363 | 251 | 0.470 | yes |
+| `fruit` | 1412 | 257 | 0.504 | yes |
+| `food_can` | 2246 | 260 | 0.643 | yes |
+| `cardboard_box` | 3786 | 251 | 0.548 | yes |
+
+"Measurable" means ≥30 held-out instances. The three unmeasurable classes are
+the obvious cut. `plastic_cup` is the interesting one: it has enough data to be
+measured and still scores 0.075, so it is a *quality* problem, not a volume one
+— see Open question 1, which names a one-hour experiment that has never been
+run. Cutting it and running that experiment are both defensible; doing neither
+is not.
+
+### The cut cancels the TACO work, so decide it first
+
+The previous handover's headline recommendation was to map TACO's 209
+unmapped bottle caps and 157 straws, because that would multiply
+`plastic_bottle_cap` by eight and `straw` by five for the cost of one edit.
+
+**Those are two of the three classes most likely to be cut.** If they go, that
+work evaporates. Do not touch `label_map.yaml`'s SUPERSEDED blocks until the
+cut is decided — it is the same trap as mapping Roboflow's classes before
+measuring that 86% of them were redundant.
+
+### Deleting from the middle is the expensive direction
+
+Appending a class touches nothing. **Removing one shifts every id after it, and
+every label file in `raw/` and in the held-out tree has to be renumbered** —
+18,160 label files plus 934. It has been done once (0.6.0, 18 → 15) and the
+migration verified that every kept class held the same box count before and
+after, so the procedure exists. Budget a day's care, not an edit.
+
+`assert_test_set_current` will refuse the merge until the held-out labels match
+the new list, so this cannot be half-done silently.
+
+### Broadening and cutting are not in conflict
+
+The user is still weighing whether to add a new source to widen coverage. That
+does not fight the cut: **the cut decides which classes exist, a new source
+decides how much data they get.** Both serve the same goal, which is making the
+survivors learnable.
+
+If a new source is wanted, the rules in "Adding data" below still hold
+unchanged — in particular, cluster it against the library *before* spending any
+effort on its class list.
+
+---
+
+## Under consideration: committing the processed images
+
+The user wants the already-fetched, already-remapped images to live in this
+repo, so the dataset stops depending on fetchers that can rot. That is a real
+risk — TACO pulls its images from Flickr URLs, Kaggle needs OAuth, and the
+Roboflow set is a manual download — but the measurements below decide the shape
+of it, and one of them is a hard blocker.
+
+### What there actually is
+
+Measured 2026-09-21, apparent size:
+
+| tree | size | files | regenerable? |
+|---|---|---|---|
+| `raw/` | **5.34 GB** | 18,160 images + 18,160 labels | only by re-fetching |
+| `dataset/` | 1.95 GB | ~7,800 pairs | **yes**, from `raw/` in about a minute |
+| `test/` (held out) | **293 MB** | 934 | **no — nothing regenerates this** |
+| `zoo/` | 26 GB | download cache | irrelevant, never commit |
+
+`raw/` by source: `openimages` 2.6 GB, `taco` 1.6 GB, `drinking_waste` 775 MB,
+`roboflow` 127 MB, `hf_garbage` 120 MB.
+
+`raw/` occupies 3.3 GB on disk rather than 5.34 GB because `openimages` uses
+hardlinks. Git is content-addressed, so it would also store roughly 3.3 GB of
+unique blobs — but it checks out all 5.34 GB, because git does not write
+hardlinks. **A clone would cost about 8.6 GB.**
+
+### GitHub's limits
+
+- **100 MB per file** — hard block. Images average ~290 KB. Not a problem.
+- **2 GB per push** — hard block. **3.3 GB cannot be pushed in one go.** It
+  would have to be committed and pushed source by source.
+- **Repo size** — under 1 GB is GitHub's stated ideal, under 5 GB is "strongly
+  recommended". Soft, but this lands at the edge of it.
+- **Git LFS free tier** — 1 GB storage and 1 GB/month bandwidth. 3.3 GB needs
+  paid data packs ($5/month per 50 GB), and *bandwidth* is the worse half:
+  four teammates cloning once is ~13 GB.
+
+Re-check these before relying on them; they change.
+
+### The constraint that actually blocks it
+
+**`ai/src/ecosort/paths.py` refuses any data path starting with `/mnt/`**, and
+raises with the reason: reading small images over the 9P mount is an order of
+magnitude slower than ext4. That guard was written deliberately.
+
+The repo is at `D:\Documents\EcoSort`, which is `/mnt/d/...` from WSL. Putting
+`raw/` in the repo puts 18,160 small files on exactly the mount that guard
+exists to keep them off. Training reads `dataset/`, not `raw/`, so training
+itself survives — but every merge would then read 18,160 files over 9P.
+
+And the second one, from the environment notes: **the WSL clone's copy lands on
+the `ext4.vhdx`, which is on C:, which had 58 GB free at 88% used, and which
+only ever grows.** Deleting inside WSL does not give the space back. Committing
+5.34 GB costs the WSL side ~8.6 GB that is hard to reclaim.
+
+### The ordering that matters more than any of the above
+
+**Git history is permanent. Cut the classes first, then archive.**
+
+Commit the images now and cut afterwards, and every image belonging to a
+deleted class stays in the history forever, reachable by every clone, and the
+only way out is a history rewrite across four people's checkouts.
+
+This is the third time the same shape of mistake has shown up in this project,
+and the previous two are already written down two sections apart: map the
+classes before measuring redundancy and most of the mapping is wasted; import
+first and dedupe after and 399 redundant images stay. **Git is the strongest
+version of "you cannot clean it up afterwards" in the whole pipeline.**
+
+### What is worth doing regardless
+
+**Commit `test/` — 293 MB, 934 images.** It is the one artifact no script and
+no config can regenerate; the rest of the tree can be rebuilt from `raw/` and
+`raw/` can be re-fetched. It fits under every limit named above without LFS,
+and losing it would mean every score in this document becomes incomparable.
+
+For the rest, **GitHub Releases assets** fit better than git tracking: 2 GB per
+file, free, versioned by tag, and they do not enter anyone's clone. Tar each
+source separately (`openimages` needs splitting at 2.6 GB) and attach them to a
+tag once the class list has stopped moving.
+
+Licensing is worth one look before anything is published: TACO's annotations
+are MIT but its images are Flickr-hosted under assorted licences, and Open
+Images carries its own terms. **This repo is private, which makes it a
+non-issue today** and a real one the moment it is not.
+
+---
+
+## The fetch / processing split already exists
+
+The user asked to separate fetching from image processing. It is already
+separated, and the seam is `raw/`:
+
+```
+ai/scripts/0N_fetch_*.py     52-72 lines: parse args, resolve paths, call the source
+ai/src/ecosort/sources/*.py  fetch + map + export a YOLO tree into raw/<source>/
+        ---- raw/ ----       the boundary: per-source, already remapped to EcoSort ids
+ai/src/ecosort/merge.py      reads raw/, writes dataset/  (dedupe, split, relabel, caps)
+```
+
+The decisive detail is that **`find_export_dirs` discovers sources by looking
+for an `images/` directory and never reads a per-source `dataset.yaml`.**
+Nothing downstream of `raw/` knows or cares how `raw/` was produced. Delete
+every fetcher and the merge, carve, train and export path still runs unchanged.
+
+So committing `raw/` does not require restructuring anything. The only thing
+that would actually need changing is `paths.yaml`'s `data_root` — and that runs
+straight into the `/mnt/` guard described above.
 
 ---
 
@@ -79,11 +307,8 @@ every existing label file used ids in range, `find_export_dirs` discovers
 sources by looking for an `images/` directory and never reads a per-source
 `dataset.yaml`, and `label_map.yaml` changed only by addition.
 
-Deleting is the other case. `classes.yaml` 0.6.0 removed three classes from the
-middle, which shifted every id after them, and **every label file in `raw/` and
-the held-out tree had to be renumbered**. That is doable — the migration
-verified that every kept class held the same box count before and after — but it
-is the expensive direction and appending exists to avoid it.
+Deleting is the other case, and it is the one the next round is about. See
+"Deleting from the middle is the expensive direction" above.
 
 ### 4. Growing the library makes `06_carve_heldout.py` refuse to run
 
@@ -138,18 +363,9 @@ instances. Averaging the other three in gives 0.554 — **do not quote that**.
 | *`plastic_bottle_cap`* | *0.145* | *0.631* | *0.143* | 25 | 7 |
 | *`straw`* | *0.102* | *1.000* | *0.000* | 29 | 5 |
 
-Overall precision 0.746, recall 0.577 — the model is conservative. When it
-speaks it is usually right; it misses more than four in ten of what is there.
-For a scanning app that means the user often has to hold the item up twice, and
-it is the number least visible in any per-class table.
-
 ---
 
-## Next up: adding data
-
-The work after this handover is finding more data — a new public set, more of
-Open Images, or pulling the usable part out of COCO by hand. This section is
-what the repo already knows about doing that.
+## Adding data, if a new source is still wanted
 
 ### Read this before choosing a source
 
@@ -159,31 +375,16 @@ class list.** The Roboflow set looked like 14,466 images and was 86% redundant:
 The class-mapping review happened before that was measured, and most of it was
 work on images that were never going to be imported.
 
-`ecosort-roboflow-probe` is the FiftyOne dataset that pass produced and it is
-persistent, so the method is there to copy: build a probe dataset from the
-candidate, run the same near-duplicate clustering against `raw/`, and count what
-survives before deciding anything else.
+`ecosort-roboflow-probe` is the FiftyOne dataset that pass produced. **Its build
+steps are not in the repo** — `roboflow_review.py` only loads it, and if it is
+missing the entire rebuild instruction is one line of stderr ("cluster
+zoo/roboflow against raw/"). Check it still exists before planning around it,
+and write the build down if it is going to be used again.
 
 **And do not trust the clustering to clean up after an import.** Threshold 0.2
 catches byte-identical copies completely and augmented copies only 90.4%. If a
 candidate is mostly redundant, filter at import time the way
 `05_fetch_roboflow.py` does, using a recorded verdict file — not afterwards.
-
-### The cheapest data available is already in the repo
-
-Before looking outside, four classes have unmapped data sitting in TACO, which
-is already fetched, already licensed, and already in `label_map.yaml`:
-
-| class | training boxes | unmapped in TACO |
-|---|---|---|
-| `plastic_bottle_cap` | 25 | **209** |
-| `straw` | 29 | **157** |
-| `snack_bag` | 170 | 39 |
-| `plastic_food_container` | 240 | 57 |
-
-The block that refuses them is marked SUPERSEDED with what to check first. This
-costs one edit to `label_map.yaml` and a re-run of `02_fetch_taco.py`, against
-days of work for a new source.
 
 ### Four ways a source arrives, and which to copy
 
@@ -247,7 +448,7 @@ Images more than either overlaps the material-aware sources.
 6. `make carve` → `07_merge_split.py` → `make train` → export.
 
 Steps 4 and 5 in the other order is what left 53 rejections unable to take
-effect this round.
+effect in the 2026-08-27 round.
 
 ### Things that will bite
 
@@ -256,12 +457,9 @@ effect this round.
 - **Which hash space.** Read the file before the fetcher touches the image and
   it is a zoo hash; read it after and it is a raw hash. Mixing them misses every
   lookup without raising.
-- **Adding a class is cheap, deleting one is not.** Append and no existing label
-  file needs touching. Remove from the middle and every label file in `raw/` and
-  the held-out tree has to be renumbered — doable, verified once, but a day's
-  care rather than an edit.
 - **`class_caps` is due a change anyway.** 1500 was set to match classes that
-  are now 823, 946 and 732. Any new data changes that arithmetic again.
+  are now 823, 946 and 732. Any new data changes that arithmetic again, and so
+  does the class cut.
 
 ---
 
@@ -391,6 +589,7 @@ held-out set is the one artifact no script and config can regenerate.
 
 If `classes.yaml` changed, `assert_test_set_current` will refuse the merge until
 the held-out labels match the new list. Re-carve, or migrate and re-stamp.
+**The class cut will trigger this.**
 
 ### Android
 
@@ -404,11 +603,15 @@ Windows only — WSL cannot execute `.exe` here. `build.gradle.kts` stages
 `models/0.1.0/labels.txt` **directly** rather than the staged asset, so it can
 be green while the staged assets are stale; `assembleDebug` re-stages them.
 
+**The class cut changes `labels.txt`**, so the Android side has to be rebuilt
+and re-tested with it — and `WasteCategory` needs a mapping entry removed for
+every class that goes.
+
 ---
 
 ## Open questions, in the order they matter
 
-### 1. `plastic_cup` at 0.075 — the lid decision is overdue
+### 1. `plastic_cup` at 0.075 — the lid decision is overdue, or the class goes
 
 Precision 0.314, recall 0.053. The worst measurable class on both axes, and it
 went **down** from 0.202 on the round that cleaned its data and corrected 50
@@ -421,7 +624,9 @@ cup lids, and measurement says only 30% of those lids sit inside a cup box —
 pull, not the last." It has now failed to learn twice.
 
 **Drop `plastic_cup_lid` from the roboflow map, re-import, re-run the dedupe
-pass, retrain.** About an hour, and a clean A/B.
+pass, retrain.** About an hour, and a clean A/B. The class cut makes this a
+fork rather than a task: either run the experiment or cut the class, but it
+should not survive untouched a third time.
 
 ### 2. `cardboard_box` — the mapping is the remaining explanation
 
@@ -436,11 +641,13 @@ tried and none moved it:
 Failing on its own distribution is the hardest of those to explain away. 92% of
 its training data is Open Images `Box`, and
 [0002](docs/decisions/0002-label-mapping.md) now says to narrow or drop it.
+It is also the largest class in the set, so a cut that reaches it changes the
+`class_caps` arithmetic for everything else.
 
-### 3. Four classes have unmapped data sitting in TACO
+### 3. TACO's unmapped data — on hold until the cut is decided
 
-`label_map.yaml`'s "deliberately NOT mapped" block was written when the class
-list was smaller, and four of its refusals describe classes that now exist:
+`label_map.yaml`'s "deliberately NOT mapped" block has four refusals marked
+SUPERSEDED, describing classes that now exist:
 
 | class | training boxes | unmapped in TACO |
 |---|---|---|
@@ -449,36 +656,34 @@ list was smaller, and four of its refusals describe classes that now exist:
 | `snack_bag` | 170 | 39 |
 | `plastic_food_container` | 240 | 57 |
 
-The first two would multiply their class by eight and by five, and both are
-unmeasurable today. Marked SUPERSEDED in place with what to check first:
+The first two would multiply their class by eight and by five — and are the two
+classes most likely to be cut. **Do not act on this until the cut is decided.**
+
+If they survive, the two things to check first are recorded in the block:
 whether TACO's caps survive `min_box_area` (that block asserts most will not,
 and it has never been measured), and whether TACO's `Plastic straw` is the same
 object as Roboflow's `straw`.
 
-### 4. The `class_caps` ceiling has drifted
+### 4. The `class_caps` ceiling has drifted, and the cut moves it again
 
 1500 was chosen to put `fruit` and `food_waste` level with `plastic_bottle`,
 `glass_bottle` and `plastic_bag`. Those are 823, 946 and 732 now, so the capped
-classes sit at roughly twice what they were meant to match. It wants lowering
-to about 800; not done in the same round as a data review because it moves
-every class's share at once.
+classes sit at roughly twice what they were meant to match. It wanted lowering
+to about 800 already; recompute it after the cut rather than before.
 
 ### 5. Smaller, still open
 
 - **53 held-out rejections never took effect.** They were made after the carve.
   The next recarve absorbs them; the merge warns until then.
 - **`straw` → `PLASTIC` in `WasteCategory` is a guess.** The class name states
-  no material and paper straws are common in the target market. Commented as a
-  guess. Low blast radius at 0.102 on 5 instances.
+  no material and paper straws are common in the target market. Moot if `straw`
+  is cut.
 - **`snack_bag` vs `plastic_bag`** are split on appearance and construction.
   Whether local recyclers treat them differently is NOT verified, and
   `classes.yaml` says not to write disposal advice on it.
 - **147 images whose entire near-duplicate cluster was excluded** by the old
   `excluded.txt`, so the objects left the dataset entirely. The current
   mechanism cannot produce that any more; those 147 were never recovered.
-- **Merging `paper_cup` into a `disposable_cup`** is moot — `paper_cup` was
-  deleted in 0.6.0. If `plastic_cup` cannot be fixed, deletion is the question
-  to ask about it too.
 
 ### 6. On-device
 
@@ -489,7 +694,8 @@ throttling, and a latency figure for *this* model. ADR 0004's 7.32 → 8.38 ms i
 a desktop CPU through XNNPACK.
 
 `connectedDebugAndroidTest` has never run. It is the cheapest route to a real
-number, since it already loads the shipped model.
+number, since it already loads the shipped model, and with three weeks left it
+is the one thing that could still surprise the final demo.
 
 ---
 
@@ -501,6 +707,9 @@ number, since it already loads the shipped model.
 - `batch: 128`, `workers: 4`. Do not add `compile`.
 - Launch the FiftyOne app with `session.wait(-1)`; plain `wait()` exits when a
   browser tab closes.
+- **`paths.py` rejects any data path under `/mnt/`.** Reading small images over
+  the 9P mount is an order of magnitude slower than ext4. This is the guard the
+  "commit the images" plan has to get past.
 - **WSL disk lives on C:.** `df` inside WSL reports the virtual disk's maximum,
   not real space. The store is `ext4.vhdx` (~83 GB) and C: had 58 GB free. The
   vhdx only grows — deleting inside WSL frees space *within* it and returns
