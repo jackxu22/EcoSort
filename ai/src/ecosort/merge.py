@@ -14,6 +14,7 @@ Two rules this module exists to enforce:
 from __future__ import annotations
 
 import os
+import random
 import shutil
 from collections import Counter
 from dataclasses import dataclass
@@ -273,8 +274,9 @@ def apply_class_caps(
     knows what the others contributed, so a class fed by a generous source can
     quietly come to dominate. Enabling two Open Images categories took `fruit`
     and `food_waste` from 1870 boxes to 14845 -- 58% of the entire training set,
-    for two classes that have no held-out instances and, in the target market,
-    no separate household collection to sort into.
+    for two classes that have, in the target market, no separate household
+    collection to sort into. (They do have held-out instances now -- the carve
+    balances by class -- so read that clause as about disposal, not coverage.)
 
     Why whole images, and never label-stripping: an object left unlabelled in a
     kept image is not neutral, it teaches the detector that this object is
@@ -288,8 +290,6 @@ def apply_class_caps(
 
     Returns the surviving pairs and {class: (before, after)} for the ones capped.
     """
-    import random
-
     if not caps:
         return unique, {}
 
@@ -370,7 +370,10 @@ def build(
     for raw in raw_dirs:
         found = collect_pairs(Path(raw))
         if not found:
-            raise RuntimeError(f"{raw} contains no images; run 01/02 first")
+            raise RuntimeError(
+                f"{raw} contains no images -- run the fetcher for that source "
+                f"first, or drop the directory"
+            )
         pairs.extend(found)
 
     unique, dropped = dedupe(pairs)
@@ -388,7 +391,9 @@ def build(
     manual_hashes = read_excluded_manual()
     present = {h for h, _ in unique}
     excluded_duplicates = len(present & duplicate_hashes)
-    excluded_manual = len(present & manual_hashes - duplicate_hashes)
+    # Parenthesised because `-` binds tighter than `&`, and the whole point
+    # of this line is that the two counts do not overlap.
+    excluded_manual = len(present & (manual_hashes - duplicate_hashes))
 
     # Have the bytes moved under the hand-made judgements since they were
     # made? Reported rather than raised: a drifted source is not necessarily

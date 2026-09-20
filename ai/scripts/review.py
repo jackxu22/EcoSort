@@ -5,10 +5,17 @@ The automated filters in label_map.yaml work on whole categories. This is for
 the judgements only a person can make: a mislabelled object, a box around the
 wrong thing, a photo that looks nothing like how the app will be used.
 
+In the order a round actually runs:
+
     python ai/scripts/review.py --build            # one dataset, all sources
-    python ai/scripts/review.py --near-duplicates  # flag near-copies
+    python ai/scripts/review.py --near-duplicates  # flag near-copies (GPU)
     python ai/scripts/review.py --launch           # open it in the browser
-    python ai/scripts/review.py --apply            # record what you tagged
+    python ai/scripts/review.py --relabel          # class tags -> relabel.txt
+    python ai/scripts/review.py --apply            # record what you rejected
+
+Review before you carve, never after. The held-out tree is a copy the merge
+never writes to, so a rejection made after a carve reaches the training set and
+nothing else, and the eval keeps scoring the image it was meant to remove.
 
 In the app, select samples and press Ctrl+T to tag them `reject`. --apply then
 writes their content hashes to ai/data/excluded_manual.txt, which is committed
@@ -122,7 +129,11 @@ def build() -> int:
     paths = load_paths()
     exports = find_export_dirs(paths.path("data_root") / "raw")
     if not exports:
-        print(f"{TAG} no exports found; run the 01/02* fetchers first", file=sys.stderr)
+        print(
+            f"{TAG} no exports found under <data_root>/raw; run `make data`, "
+            f"or a single fetcher 01-05, first",
+            file=sys.stderr,
+        )
         return 1
 
     if fo.dataset_exists(REVIEW_DATASET):
@@ -134,7 +145,6 @@ def build() -> int:
 
     classes = load_classes()
     refresh_export_class_lists(exports, classes)
-    total = 0
     for export in exports:
         # <data_root>/raw/<source>/<split> -> <source>
         source = export.parent.name
@@ -148,7 +158,6 @@ def build() -> int:
         n = len(part)
         dataset.add_samples(part)
         part.delete()
-        total += n
         print(f"{TAG}   {source:<16} {n:5d} images")
 
     # Carry hand-made rejections over so a second review session does not have
