@@ -46,6 +46,7 @@ from ecosort.integrity import MANIFEST_PATH, assert_test_set_current
 from ecosort.measurement import (
     MIN_HELDOUT_INSTANCES,
     count_instances,
+    unmeasurable_label,
     label_dir_for,
     partition,
     subset_mean,
@@ -199,7 +200,7 @@ def main() -> int:
         if row is None:
             status = "not evaluated"
         elif name not in measurable:
-            status = f"UNMEASURABLE -- under {MIN_HELDOUT_INSTANCES}"
+            status = unmeasurable_label()
         else:
             status = ""
         cells = (

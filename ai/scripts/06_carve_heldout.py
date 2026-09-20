@@ -53,7 +53,7 @@ from ecosort.integrity import (
     sha256_of,
     write_manifest,
 )
-from ecosort.measurement import is_measurable
+from ecosort.measurement import is_measurable, unmeasurable_label
 from ecosort.merge import collect_pairs, find_export_dirs
 from ecosort.paths import load_paths
 
@@ -291,7 +291,7 @@ def main() -> int:
         t, g, p = target.get(cid, 0), have.get(cid, 0), totals.get(cid, 0)
         status = ""
         if not is_measurable(g):
-            status = "UNMEASURABLE -- too few to score"
+            status = unmeasurable_label()
             unmeasurable.append(name)
         elif g < t:
             status = "short of target; pool exhausted"

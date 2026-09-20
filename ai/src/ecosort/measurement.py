@@ -56,6 +56,17 @@ def is_measurable(instances: int) -> bool:
     return instances >= MIN_HELDOUT_INSTANCES
 
 
+def unmeasurable_label() -> str:
+    """What the carve and the evaluation both print beside such a class.
+
+    One string for the same reason there is one threshold: the two scripts
+    used to word it differently, and only one of them named the bar, so
+    whether you learned what "unmeasurable" meant depended on which script you
+    happened to run.
+    """
+    return f"UNMEASURABLE -- under {MIN_HELDOUT_INSTANCES} held-out instances"
+
+
 def partition(instances: dict[str, int]) -> tuple[list[str], list[str]]:
     """Split class names into (measurable, unmeasurable), preserving order.
 
