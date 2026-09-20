@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Iterator
 
 # ai/src/ecosort/ -> ai/
 MANIFEST_PATH = Path(__file__).resolve().parents[2] / "data" / "test_manifest.txt"
@@ -61,7 +61,8 @@ VERDICTS_PATH = DATA_DIR / "roboflow_verdicts.txt"
 #
 # 399 stray copies inside 1,514 kept images is 26%, and inflating a class with
 # copies of its own images is exactly what left cardboard_box with more
-# training data than any other class and a score that has never reflected it. So the clustering verdict is recorded here and the
+# training data than any other class and a score that has never reflected
+# it. So the clustering verdict is recorded here and the
 # fetcher honours it, rather than being rediscovered from a raw/ tree that
 # should never have held those images.
 NOVELTY_PATH = DATA_DIR / "roboflow_novelty.txt"
@@ -231,20 +232,51 @@ def is_sha256(token: str) -> bool:
     return len(token) == 64 and all(c in _HEX for c in token)
 
 
-def _parse_hashes(path: Path) -> set[str]:
-    """One lowercase SHA256 per line; blank lines and `#` comments ignored.
+def data_lines(path: Path) -> Iterator[tuple[int, str, str]]:
+    """(line number, stripped line, raw line) for every record in a list file.
 
-    The comments matter -- without them nobody remembers when a hash file was
-    generated or against what. utf-8-sig because the team spans Windows and
-    Linux and a BOM would otherwise break the first hash.
+    Blank lines and `#` comments are skipped. The raw line comes back too
+    because every caller that raises wants to quote what it actually saw.
+
+    Every file this module reads shares one format -- one record per line, `#`
+    comments carrying the metadata -- and this is half of it. utf-8-sig
+    because the team spans Windows and Linux and a BOM would otherwise be
+    read as part of the first record.
     """
-    hashes: set[str] = set()
     for lineno, raw in enumerate(
         path.read_text(encoding="utf-8-sig").splitlines(), 1
     ):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
+        yield lineno, line, raw
+
+
+def comment_lines(path: Path) -> Iterator[str]:
+    """The body of every `#` line, with the marker and whitespace removed.
+
+    The other half of the format. Comments are not decoration in these files:
+    they carry the coverage stamp and the per-source fingerprints, which is
+    how a list can say what library it was computed against.
+
+    A stamp is only ever read from a comment. read_raw_fingerprint() used to
+    accept a bare line as well, which no writer produces and _parse_hashes
+    would reject as a malformed hash.
+    """
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            yield line.lstrip("#").strip()
+
+
+def _parse_hashes(path: Path) -> set[str]:
+    """One lowercase SHA256 per line; blank lines and `#` comments ignored.
+
+    The comments matter -- without them nobody remembers when a hash file was
+    generated or against what.
+    """
+    hashes: set[str] = set()
+    for lineno, line, raw in data_lines(path):
         # Tolerate `sha256sum` style "<hash>  <filename>"; keep the first field
         token = line.split()[0].lower()
         if not is_sha256(token):
@@ -297,11 +329,7 @@ def read_coverage(path: Path = EXCLUDED_DUPLICATES_PATH) -> tuple[int, str] | No
     """
     if not path.exists():
         return None
-    for raw in path.read_text(encoding="utf-8-sig").splitlines():
-        line = raw.strip()
-        if not line.startswith("#"):
-            continue
-        body = line.lstrip("#").strip()
+    for body in comment_lines(path):
         if not body.startswith(COVERAGE_KEY):
             continue
         parts = body[len(COVERAGE_KEY):].split()
@@ -355,11 +383,10 @@ def read_raw_fingerprint(
     if not path.exists():
         return None
     latest: dict[str, tuple[int, str]] = {}
-    for raw in path.read_text(encoding="utf-8-sig").splitlines():
-        line = raw.strip().lstrip("#").strip()
-        if not line.startswith(RAW_FINGERPRINT_KEY):
+    for body in comment_lines(path):
+        if not body.startswith(RAW_FINGERPRINT_KEY):
             continue
-        parts = line[len(RAW_FINGERPRINT_KEY):].split()
+        parts = body[len(RAW_FINGERPRINT_KEY):].split()
         if len(parts) == 3 and parts[1].isdigit():
             source, count, digest = parts[0], int(parts[1]), parts[2].lower()
             if source in latest:
@@ -402,10 +429,7 @@ def read_verdicts(path: Path = VERDICTS_PATH) -> dict[str, dict[str, str]]:
     if not path.exists():
         return {}
     verdicts: dict[str, dict[str, str]] = {}
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
+    for lineno, line, raw in data_lines(path):
         parts = line.split()
         if len(parts) != 2 or "=" not in parts[1]:
             raise ValueError(
@@ -457,10 +481,7 @@ def read_novelty(path: Path = NOVELTY_PATH) -> dict[str, str]:
     if not path.exists():
         return {}
     out: dict[str, str] = {}
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
+    for lineno, line, raw in data_lines(path):
         parts = line.split()
         if len(parts) != 2:
             raise ValueError(f"{path}:{lineno} is not `<sha256>  <verdict>`: {raw!r}")
@@ -567,10 +588,9 @@ def manifest_classes_version(manifest: Path = MANIFEST_PATH) -> str | None:
     """The classes.yaml version the manifest was written under, if stamped."""
     if not manifest.exists():
         return None
-    for raw in manifest.read_text(encoding="utf-8-sig").splitlines():
-        line = raw.strip()
-        if line.startswith("#") and CLASSES_VERSION_KEY in line:
-            return line.split(CLASSES_VERSION_KEY, 1)[1].strip()
+    for body in comment_lines(manifest):
+        if CLASSES_VERSION_KEY in body:
+            return body.split(CLASSES_VERSION_KEY, 1)[1].strip()
     return None
 
 

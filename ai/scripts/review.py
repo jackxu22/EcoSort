@@ -328,14 +328,21 @@ def near_duplicates(threshold: float) -> int:
             f"cluster out."
         ),
     )
-    print(f"{TAG} tagged {len(keeper_ids)} keepers and {len(dup_ids)} near-duplicates across {len(keeper_ids)} groups")
+    print(
+        f"{TAG} tagged {len(keeper_ids)} keepers and {len(dup_ids)} "
+        f"near-duplicates across {len(keeper_ids)} groups"
+    )
     print(f"{TAG} wrote {written} hashes to {EXCLUDED_DUPLICATES_PATH}")
     print(f"{TAG} source pairs involved:")
     for (a, b), n in sorted(pairs.items(), key=lambda kv: -kv[1]):
         marker = "  <- across sources" if a != b else ""
         print(f"{TAG}   {a} / {b}: {n}{marker}")
-    print(f"{TAG} In FiftyOne: filter by tags 'keeper' and 'near_duplicate', or sort by 'dup_group'")
-    print(f"{TAG} to see each original image alongside its duplicates. Tag rejects as `{REJECT_TAG}`, then --apply")
+    print(
+        f"{TAG} In FiftyOne: filter by tags 'keeper' and 'near_duplicate', "
+        f"or sort by 'dup_group', to see each original image alongside its "
+        f"duplicates."
+    )
+    print(f"{TAG} Tag rejects as `{REJECT_TAG}`, then run --apply.")
     return 0
 
 
