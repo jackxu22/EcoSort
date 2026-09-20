@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.8.0"
+version: "0.9.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
 # than at fetch time -- the fetchers run independently and none of them knows
@@ -111,8 +111,13 @@ sources:
       # --- Plastic ---
       Clear plastic bottle: plastic_bottle
       Other plastic bottle: plastic_bottle
-      Disposable plastic cup: plastic_cup
-      Other plastic cup: plastic_cup
+      # `Disposable plastic cup` and `Other plastic cup` pointed at plastic_cup
+      # until 0.7.0 deleted that class. Unmapped now, so the fetcher drops the
+      # boxes: an image left with nothing goes whole, an image still holding a
+      # kept class keeps the image and loses only these. That second case has
+      # NOT been counted for this source -- measure it on the next TACO import
+      # rather than assuming it is small, because it is the same unlabelled-
+      # object problem the 0.7.0 cut had to exclude 82 raw images over.
       Single-use carrier bag: plastic_bag
       Polypropylene bag: plastic_bag
       Plastic film: plastic_bag
@@ -183,9 +188,16 @@ sources:
     #   can         -> food_can                  75 images /  84 boxes
     #   can         -> aluminum_can              210 images / 286 boxes
     #   plastic_box -> plastic_food_container    201 images / 260 boxes
-    #   plastic_box -> plastic_cup                28 images /  46 boxes
-    #   plastic_box -> plastic_cutlery            10 images /  10 boxes
+    #   plastic_box -> plastic_cup                28 images /  46 boxes   DEAD
+    #   plastic_box -> plastic_cutlery            10 images /  10 boxes   DEAD
     #   plastic_box -> no verdict, dropped         81 images / 131 boxes
+    #
+    # The two marked DEAD name classes 0.7.0 deleted. The verdicts stay in
+    # roboflow_verdicts.txt rather than being edited out: they are a record of
+    # what a person saw in a photograph, which is still true, and deleting
+    # them would lose the review if a cup or cutlery class ever returns. On a
+    # re-fetch they resolve to a class that is not in `map` and the boxes drop,
+    # which is the correct behaviour and needs no change here.
     #
     # Those hashes are of the SOURCE image under zoo/, computed before the
     # fetcher resizes. Hash the resized copy instead and every lookup misses
@@ -212,6 +224,19 @@ sources:
     # keeps the image, which is precisely that failure. A box too small to
     # learn from still does its real job here, which is to not be background.
     #
+    # ⚠ 0.7.0 deleted all three of those classes, so the paragraph above is
+    # now history rather than justification. Measured on the migrated library:
+    # of the 1,669 surviving-class boxes in raw/roboflow, only 10 sit in the
+    # band this override admits and the global value would reject -- 7
+    # plastic_bottle, 2 plastic_bag, 1 aluminum_can, 0.6% of the source.
+    #
+    # The override is LEFT IN PLACE, deliberately and not by omission. Raising
+    # it back to the global 0.005 is a change to what gets imported, it would
+    # have to be made before a re-fetch to mean anything, and 10 boxes is not
+    # worth an unplanned re-import. The sub-pixel argument in the paragraph
+    # above still stands on its own. Decide it the next time this source is
+    # fetched, with this number in hand.
+    #
     # max_box_area 0.9 -> 0.98. EcoSort's deployment case is one item held up
     # to a phone camera, so an object filling the frame is the normal case for
     # this source rather than an artefact. 0.98 still drops the boxes that
@@ -228,17 +253,16 @@ sources:
       aluminum_can: aluminum_can
       plastic_bottle: plastic_bottle
       plastic_bag: plastic_bag
-      plastic_cup: plastic_cup
       snack_bag: snack_bag
-      straw: straw
-      plastic_bottle_cap: plastic_bottle_cap
       reuseable_paper: paper_sheet
       # Quoted because YAML would otherwise have to guess at a key opening
       # with a digit. The source really does name the class "1 Glass".
       "1 Glass": glass_bottle
-      # `plastic_cultery` is the source's spelling. classes.yaml spells it
-      # correctly, and this line is where the two meet.
-      plastic_cultery: plastic_cutlery
+      #
+      # `plastic_cup`, `straw`, `plastic_bottle_cap` and `plastic_cultery`
+      # (the source's misspelling) mapped one-to-one onto the four classes
+      # 0.7.0 deleted. Unmapped now, so the fetcher drops those boxes. See the
+      # discarded-outright note below for what that does to the images.
       #
       # cardboard_box: unlike Open Images' `Box`, this source names the
       # material, so it does not drag in the wooden crates and plastic bins
@@ -258,39 +282,38 @@ sources:
       # Revisit when the app grows disposal copy.
       chemical_plastic_bottle: plastic_bottle
       #
-      # plastic_cup_lid -> plastic_cup: decided, with the cost measured.
+      # plastic_cup_lid mapped to plastic_cup until 0.7.0, and the question it
+      # settled is worth keeping because it was measured and because it called
+      # the outcome.
       #
-      # classes.yaml gave plastic_bottle_cap its own id so a cap would not be
-      # folded into its parent -- "folding them into their parent class would
-      # teach the model that a cap alone is a bottle". This line makes the
-      # opposite call one class across, so here is what it costs.
+      # Only 30% of lid boxes fell inside a cup or box annotation; 54%
+      # overlapped one by less than a tenth; and 23 of the 60 lid images held
+      # no cup in frame at all. That put plastic_cup at 289 boxes of which 67,
+      # just under a quarter, were lids. Accepted at the time because 23%
+      # contamination is not plastic_bag's 73%, with the condition written in
+      # plainly: "if it still does not learn after the retrain, the lids are
+      # the first thing to pull, not the last."
       #
-      # Measured over the 1,992 new candidates: 67 lid boxes in 60 images,
-      # and they are mostly NOT sitting on a cup. Only 30% of lid boxes fall
-      # inside a cup or box annotation; 54% overlap one by less than a tenth
-      # (median coverage 0.09); and 23 of the 60 images hold a lid with no
-      # cup in frame at all. plastic_cup therefore ends up at 289 boxes of
-      # which 67, just under a quarter, are lids -- and roughly 26 of those
-      # do teach the model that a lid alone is a cup.
-      #
-      # Accepted, because the scale is not plastic_bag's. That class went
-      # wrong at 73% contamination and scores 0.101; this is 23%. The two
-      # alternatives cost more than they save: one more class slot on a model
-      # already carrying three it cannot measure, or per-image logic in the
-      # fetcher for 26 boxes.
-      #
-      # plastic_cup goes 27 -> 289 boxes this round, its first real data. If
-      # it still does not learn after the retrain, the lids are the first
-      # thing to pull, not the last.
-      plastic_cup_lid: plastic_cup
+      # It did not learn -- 0.202, then 0.075 -- and the lids were never
+      # pulled. 0.7.0 removed the class instead, so the experiment the
+      # condition asked for was never run. Anyone reviving a cup class should
+      # run it before re-adding this line.
 
-    # --- Discarded outright: 10 of the source's 25 classes -----------------
+    # --- Discarded outright: 15 of the source's 25 classes -----------------
     # Absent from `map`, so the fetcher drops these boxes. An image left with
     # no boxes at all is dropped whole; an image still holding a kept class
     # keeps the image and loses only these boxes. That second case is 30
     # images and 61 boxes, small enough that the usual objection -- an
     # unlabelled object teaches the detector it is background -- stays within
     # tolerance. The 81 unreviewed `plastic_box` images go the same way.
+    #
+    # ⚠ Those two figures predate 0.7.0 and are now WRONG. The five classes
+    # that round unmapped -- plastic_cup, straw, plastic_bottle_cap,
+    # plastic_cultery, plastic_cup_lid -- are exactly the ones that tend to
+    # share a frame with a class that survives, so the second case grew by
+    # more than the list did. In the already-imported library the equivalent
+    # count was 82 images, and those were excluded rather than kept. Re-measure
+    # on the next import of this source; do not carry 30/61 forward.
     #
     #   scrap_paper              shredded and torn; not a recoverable form
     #   scrap_plastic            fragments, no shape or material to learn
@@ -302,47 +325,57 @@ sources:
     #   stick                    not packaging at all
     #   cardboard_bowl           moulded pulp; neither box nor cup
     #   "2 HDPE"                 a resin code, not an object
+    #
+    #   --- added by 0.7.0, when their EcoSort classes were deleted ---
+    #   plastic_cup              class removed in 0.7.0
+    #   plastic_cup_lid          class removed in 0.7.0
+    #   straw                    class removed in 0.7.0
+    #   plastic_bottle_cap       class removed in 0.7.0
+    #   plastic_cultery          class removed in 0.7.0 (source's spelling)
 
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.
 #
-# READ THIS FIRST. Four entries below were written when the class list was
-# smaller, and the classes they describe now EXIST and are starving. They are
-# no longer refusals, they are unmapped data:
+# READ THIS FIRST. Two entries below are still unmapped data worth having, and
+# two stopped being so in 0.7.0. Do not read the SUPERSEDED markers further
+# down without this:
 #
-#   Plastic bottle cap    209  ->  plastic_bottle_cap, which holds 25 boxes
-#   Plastic straw         157  ->  straw, which holds 29
-#   Crisp packet           39  ->  snack_bag, which holds 170
+#   Crisp packet           39  ->  snack_bag, which holds 170 boxes
 #   Disposable food ctnr.
 #     + Spread tub
 #     + Other plastic ctnr.
 #     + Tupperware          57  ->  plastic_food_container, which holds 240
 #
-# The first two would multiply their class by eight and by five. Both are
-# currently unmeasurable and were kept in classes.yaml specifically so that a
-# cap or a straw in someone else's photograph gets labelled rather than taught
-# as background -- an argument that gets much stronger with data behind it.
+#   Plastic bottle cap    209  ->  MOOT. plastic_bottle_cap was deleted in
+#   Plastic straw         157  ->  MOOT. straw was deleted in 0.7.0.
 #
-# Not mapped here because that is a taxonomy call and this file is not the
-# place to make one silently. Two things to check before making it: whether
-# TACO's caps survive min_box_area (the note below says most will not, and it
-# has never been measured), and whether TACO's `Plastic straw` means the same
-# object as Roboflow's `straw`.
+# The last two were the biggest unmapped win in the file -- eight times and
+# five times their class -- right up until the classes went. That is the order
+# lesson from this round: the mapping decision is worth nothing until the class
+# list is settled, the same way the Roboflow mapping review was worth nothing
+# until redundancy had been measured. Settle the taxonomy first, every time.
+#
+# The two that remain are still taxonomy calls and this file is not the place
+# to make one silently. For `Crisp packet`, the question is whether TACO's
+# packet is the printed multi-layer film snack_bag is defined on. For the
+# container group, whether TACO's tubs are the rigid PP/PET boxes
+# plastic_food_container means, or include foam.
 #
 #   Cigarette              667  biggest category in TACO, and irrelevant to us
 #   Unlabeled litter       517  no material information at all
 #   Other plastic          273  no shape or material to go on
 #   Broken glass           138  not something a user picks up and sorts
-#   Plastic bottle cap     209  }  SUPERSEDED -- see the note at the top of this
-#   Metal bottle cap        80  }  block. Written when none of these had a
-#   Pop tab                 99  }  class. plastic_bottle_cap exists now, and
-#   Metal lid               10  }  the "revisit if the product direction
-#   Plastic lid             77  }  changes" condition has been met.
-#                               }  Metal caps, pop tabs and lids still have no
-#                               }  class and stay out.
-#   Plastic straw          157  SUPERSEDED -- `straw` exists now. The original
-#                               reason, "easily confused with pens/sticks", is
-#                               still worth testing before mapping it.
+#   Plastic bottle cap     209  }  Back to a plain refusal. This was marked
+#   Metal bottle cap        80  }  SUPERSEDED on 2026-08-27, when
+#   Pop tab                 99  }  plastic_bottle_cap existed and held 25
+#   Metal lid               10  }  boxes; 0.7.0 deleted that class, so there
+#   Plastic lid             77  }  is nothing to map 209 boxes into again.
+#                               }  Metal caps, pop tabs and lids never had a
+#                               }  class and never acquired one.
+#   Plastic straw          157  Back to a plain refusal, for the same reason:
+#                               `straw` was deleted in 0.7.0. The original
+#                               objection, "easily confused with pens/sticks",
+#                               was never tested and now does not need to be.
 #   Styrofoam piece        112  loose broken fragments of foam, not containers.
 #                               It was tempting to point these at
 #                               foam_food_container for the volume, which is the

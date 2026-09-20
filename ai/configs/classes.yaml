@@ -6,50 +6,28 @@
 #
 # Editing this file is a breaking change: bump the version, retrain the model,
 # and regenerate models/<ver>/labels.txt in the same change.
-version: "0.6.0"
+version: "0.7.0"
 classes:
   # --- Plastic ---
   - plastic_bottle      # 0
-  - plastic_cup         # 1
-  - plastic_bag         # 2
+  - plastic_bag         # 1
   # --- Metal ---
-  - aluminum_can        # 3
-  - food_can            # 4
+  - aluminum_can        # 2
+  - food_can            # 3
   # --- Glass ---
   # Bottles, jars and glass cups together. They were split until 0.3.0, but
   # `glass_jar` only ever had 12 source annotations (9 training boxes) and
   # scored 0.000, and the split bought nothing: glass goes in the same bin
   # whatever shape it is. Keeping it cost a class slot and taught the model to
   # hesitate between two labels for one object.
-  - glass_bottle        # 5
+  - glass_bottle        # 4
   # --- Paper ---
-  - cardboard_box       # 6
-  - paper_sheet         # 7
+  - cardboard_box       # 5
+  - paper_sheet         # 6
   # --- Organic ---
-  - fruit               # 8
-  - food_waste          # 9
-  # --- Removed in 0.6.0 -----------------------------------------------------
-  # paper_cup, beverage_carton and foam_food_container were here, at ids 7, 11
-  # and 12. All three were unmeasurable and never stopped being: 27, 13 and 5
-  # training boxes, the last two added in 0.4.0 as placeholders and never fed.
-  #
-  # Removal is the expensive direction, which is why 0.4.0 and 0.5.0 both
-  # appended instead: ids shift, and a stale label file is not out of range, so
-  # nothing raises. It was done because the migration could be checked -- every
-  # kept class held exactly the same box count before and after -- and because
-  # three dead output slots on a 2.4M-parameter model are not free.
-  #
-  # The 54 images left with no boxes went to excluded_manual.txt rather than
-  # becoming background samples: a paper cup taught as background suppresses
-  # plastic_cup, a carton suppresses cardboard_box, a foam container suppresses
-  # plastic_food_container. They look alike, and those three all matter.
-
-  # --- Appended in 0.5.0, from the Roboflow review --------------------------
-  # Appended rather than slotted into their material groups, for the reason
-  # 0.4.0 gives above: inserting shifts every id after it.
-  #
-  # Three of the five will not be measurable. That is accepted, and it is not
-  # the same as being useless -- see the note on the small-item classes below.
+  - fruit               # 7
+  - food_waste          # 8
+  # --- Containers and packaging ---
   #
   # plastic_food_container: PP and PET takeaway boxes. It was deliberately NOT
   # merged with foam_food_container -- the shape-based reading, and the wrong
@@ -62,43 +40,68 @@ classes:
   # class could only give both the same. (Trashpedia's coverage is Klang Valley
   # practice, not a national standard; check locally before treating the
   # recycle half as settled.)
-  - plastic_food_container  # 10
+  - plastic_food_container  # 9
   #
   # snack_bag: crisp and confectionery packaging. Kept out of plastic_bag on
   # how it looks and what it is made of -- printed, often metallised, stiffer,
   # multi-layer rather than the single-layer film of a carrier bag. Whether
   # local recyclers treat the two differently has NOT been verified, so do not
   # write a disposal difference into the app on the strength of this comment.
-  - snack_bag               # 11
+  - snack_bag               # 10
+
+  # --- Removed in 0.7.0, 15 -> 11 -------------------------------------------
+  # plastic_cup, plastic_bottle_cap, plastic_cutlery and straw are gone, from
+  # ids 1, 12, 13 and 14. Direction confirmed with the supervisor on
+  # 2026-09-21: keep the common classes, drop the rest.
   #
-  # The three below exist so that the annotation stays honest, not because the
-  # model needs to be good at them. Each of them sits in the same photograph as
-  # a class that matters -- 97 of 129 reviewed bottles had their cap in frame,
-  # straws were alone in only 6% of their images -- and label_map.yaml already
-  # rules on what to do about that, in the class_caps note: dropping whole
-  # images is fine, stripping labels from a kept image is not, because "an
-  # unlabelled object in a kept image teaches the detector that the object is
-  # background, which is worse than the imbalance".
+  # Three of the four were never measurable and never became so -- 25, 50 and
+  # 29 training boxes against 7, 10 and 5 held-out instances, where 30 is the
+  # floor 09_eval_heldout.py needs. plastic_cup is the different case and the
+  # reason it went too: 201 training boxes and 38 held-out, so it was measured,
+  # and it read mAP50 0.075 at precision 0.314 and recall 0.053. It went DOWN,
+  # from 0.202, on the round that cleaned its data and corrected 50 mislabelled
+  # boxes out of it. Two retrains, no learning.
   #
-  # Dropping those images instead would have cost 75% of the new plastic_bottle
-  # boxes and a third of the plastic_cup ones. Folding them into their parent
-  # class would teach the model that a cap alone is a bottle. A class each is
-  # the only option that keeps both the annotation and the parent class intact.
+  # The removal cost, measured before it was made rather than after:
   #
-  # Their scores are noise and 09_eval_heldout.py keeps them out of the headline
-  # mAP, which is the intended outcome rather than a defect to fix. How much
-  # noise, measured over two retrains: plastic_cutlery read 0.927 on 11 held-out
-  # instances and then 0.699 on 10; straw read 0.016, then 0.102 on 5. Do not
-  # read a trend into any of it.
-  - plastic_bottle_cap      # 12
-  # `plastic_cutlery`, not `plastic_cultery`: the Roboflow source misspells it
-  # and label_map.yaml maps the misspelling across. This file is the contract
-  # the Android side builds against, so it spells the word correctly.
-  - plastic_cutlery         # 13
-  # `straw` was considered for deletion in 0.6.0 alongside the three above and
-  # kept, on measurement: only 12% of its boxes are alone in their image, and 20
-  # of the rest share one with a plastic_cup. Deleting it would leave a straw
-  # unlabelled beside a cup in the weakest class in the model -- plastic_cup
-  # scores 0.075 at precision 0.314 and recall 0.053 -- which is the failure
-  # this whole group exists to prevent.
-  - straw                   # 14
+  #   564 boxes left raw/ (330 cup, 95 cap, 75 cutlery, 64 straw)
+  #    60 boxes left the held-out tree
+  #   309 raw images held a cut class -- 227 left with nothing, and 82 that
+  #       keep a class which survives
+  #
+  # Those 82 are the interesting ones. Deleting a class strips its labels but
+  # leaves the objects in the photograph, and 49 of the 82 are a plastic bottle
+  # photographed with its cap. The rule this file has always applied is that
+  # dropping a whole image is fine and stripping a label off a kept image is
+  # not, because an unlabelled object in a kept image teaches the detector that
+  # the object is background, which is worse than the imbalance. So all 309
+  # went to excluded_manual.txt, not just the 227.
+  #
+  # What that costs the classes that stayed, as a share of their boxes:
+  # snack_bag -12.1%, plastic_bag -5.7%, plastic_bottle -2.8%, everything else
+  # at or under 1.0%, and food_can, fruit and food_waste untouched. 82 images
+  # out of 18,106 is 0.45% of the library.
+  #
+  # The older argument for keeping the small classes is in git history and was
+  # not wrong: they existed so the annotation stayed honest, because each sits
+  # in the same photograph as a class that matters. What changed is that the
+  # cut removes the objects from the library entirely rather than leaving them
+  # unlabelled, so the honesty is preserved by exclusion instead of by a class
+  # slot. straw's specific defence -- that 20 of its boxes share an image with
+  # a plastic_cup -- also dissolved when plastic_cup went in the same round.
+  #
+  # Removal is the expensive direction, which is why 0.4.0 and 0.5.0 both
+  # appended instead: ids shift, and a stale label file is not out of range, so
+  # nothing raises. It was done because the migration could be checked. Every
+  # kept class held exactly the same box count before and after:
+  #
+  #   ids  0 -> 0   2,3,4,5,6,7,8,9,10,11 -> 1,2,3,4,5,6,7,8,9,10
+  #   19,094 label files rewritten, 624 boxes removed, 11 classes verified equal
+  #
+  # --- Removed in 0.6.0, 18 -> 15 -------------------------------------------
+  # paper_cup, beverage_carton and foam_food_container were here, at ids 7, 11
+  # and 12. All three were unmeasurable and never stopped being: 27, 13 and 5
+  # training boxes, the last two added in 0.4.0 as placeholders and never fed.
+  #
+  # The 54 images left with no boxes went to excluded_manual.txt rather than
+  # becoming background samples -- the same rule 0.7.0 applied above.
