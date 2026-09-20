@@ -1,5 +1,4 @@
 plastic_bottle
-plastic_cup
 plastic_bag
 aluminum_can
 food_can
@@ -10,6 +9,3 @@ fruit
 food_waste
 plastic_food_container
 snack_bag
-plastic_bottle_cap
-plastic_cutlery
-straw

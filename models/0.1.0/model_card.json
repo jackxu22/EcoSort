@@ -1,8 +1,8 @@
 {
   "version": "0.1.0",
-  "classes_version": "0.6.0",
-  "trained_at": "2026-08-27T12:09:05+00:00",
-  "source_weights": "/home/goeyqihang/ecosort-runs/yolo26n_320-3/weights/best.pt",
+  "classes_version": "0.7.0",
+  "trained_at": "2026-09-20T19:27:12+00:00",
+  "source_weights": "/home/goeyqihang/ecosort-runs/yolo26n_320-4/weights/best.pt",
   "input": {
     "shape": [
       1,
@@ -28,16 +28,17 @@
     "nms_iou": 0.6,
     "probe": {
       "coords": "pixels",
-      "probe_coord_extent": 321.98,
-      "probe_detections": 1,
-      "probe_source": "0008c55ba81d387e.jpg",
+      "probe_coord_extent": 320.82,
+      "nms_required": false,
+      "probe_worst_iou": 0.182,
+      "probe_detections": 15,
+      "probe_source": "IMG_1277_Original_jpeg.rf.ZlIweDPXv1rxM3nas3fn.jpg",
       "probe_classes_integral": true,
       "probe_score_ranked": true
     }
   },
   "classes": [
     "plastic_bottle",
-    "plastic_cup",
     "plastic_bag",
     "aluminum_can",
     "food_can",
@@ -47,106 +48,79 @@
     "fruit",
     "food_waste",
     "plastic_food_container",
-    "snack_bag",
-    "plastic_bottle_cap",
-    "plastic_cutlery",
-    "straw"
+    "snack_bag"
   ],
   "quantize": "w8a32",
   "metrics": {
     "val_map50": null,
     "val_map50_95": null,
     "heldout_head": "one2many+nms",
-    "heldout_map50": 0.6139,
-    "heldout_map50_95": 0.4704,
-    "heldout_classes_scored": 12,
-    "heldout_classes_total": 15,
+    "heldout_map50": 0.6668,
+    "heldout_map50_95": 0.5165,
+    "heldout_classes_scored": 11,
+    "heldout_classes_total": 11,
     "heldout_min_instances": 30,
-    "heldout_map50_all_classes": 0.5541,
-    "heldout_map50_95_all_classes": 0.4254,
-    "heldout_unmeasurable": [
-      "plastic_bottle_cap",
-      "plastic_cutlery",
-      "straw"
-    ],
+    "heldout_map50_all_classes": 0.6668,
+    "heldout_map50_95_all_classes": 0.5165,
+    "heldout_unmeasurable": [],
     "heldout_unevaluated": [],
     "heldout_instances": {
-      "plastic_bottle": 160,
-      "plastic_cup": 38,
-      "plastic_bag": 153,
-      "aluminum_can": 98,
+      "plastic_bottle": 155,
+      "plastic_bag": 148,
+      "aluminum_can": 95,
       "food_can": 260,
-      "glass_bottle": 194,
-      "cardboard_box": 251,
-      "paper_sheet": 102,
+      "glass_bottle": 190,
+      "cardboard_box": 250,
+      "paper_sheet": 99,
       "fruit": 257,
       "food_waste": 251,
       "plastic_food_container": 46,
-      "snack_bag": 33,
-      "plastic_bottle_cap": 7,
-      "plastic_cutlery": 10,
-      "straw": 5
+      "snack_bag": 33
     },
     "heldout_per_class": {
       "plastic_bottle": {
-        "map50": 0.6842,
-        "map50_95": 0.5701
-      },
-      "plastic_cup": {
-        "map50": 0.0745,
-        "map50_95": 0.0546
+        "map50": 0.7303,
+        "map50_95": 0.6263
       },
       "plastic_bag": {
-        "map50": 0.4014,
-        "map50_95": 0.2509
+        "map50": 0.4872,
+        "map50_95": 0.3041
       },
       "aluminum_can": {
-        "map50": 0.811,
-        "map50_95": 0.5942
+        "map50": 0.7788,
+        "map50_95": 0.5694
       },
       "food_can": {
-        "map50": 0.6427,
-        "map50_95": 0.4926
+        "map50": 0.6904,
+        "map50_95": 0.5255
       },
       "glass_bottle": {
-        "map50": 0.7551,
-        "map50_95": 0.6232
+        "map50": 0.7172,
+        "map50_95": 0.6015
       },
       "cardboard_box": {
-        "map50": 0.5482,
-        "map50_95": 0.3635
+        "map50": 0.5759,
+        "map50_95": 0.3801
       },
       "paper_sheet": {
-        "map50": 0.7202,
-        "map50_95": 0.5717
+        "map50": 0.7927,
+        "map50_95": 0.6222
       },
       "fruit": {
-        "map50": 0.504,
-        "map50_95": 0.3254
+        "map50": 0.453,
+        "map50_95": 0.3009
       },
       "food_waste": {
-        "map50": 0.4702,
-        "map50_95": 0.3107
+        "map50": 0.4277,
+        "map50_95": 0.2853
       },
       "plastic_food_container": {
-        "map50": 0.79,
-        "map50_95": 0.6624
+        "map50": 0.7171,
+        "map50_95": 0.625
       },
       "snack_bag": {
         "map50": 0.965,
-        "map50_95": 0.826
-      },
-      "plastic_bottle_cap": {
-        "map50": 0.145,
-        "map50_95": 0.145
-      },
-      "plastic_cutlery": {
-        "map50": 0.6987,
-        "map50_95": 0.5705
-      },
-      "straw": {
-        "map50": 0.1018,
-        "map50_95": 0.0204
+        "map50_95": 0.8411
       }
     }
   }
