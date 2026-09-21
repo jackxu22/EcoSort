@@ -1,6 +1,10 @@
 <resources>
     <string name="app_name">EcoSort</string>
 
+    <!-- Google OAuth Web Client ID used by Credential Manager for Google Sign-In.
+         Mirrors the client_type=3 entry in google-services.json. -->
+    <string name="default_web_client_id" translatable="false">575877811382-5h1p66dmvflq2kle5l9o401m6eusbkng.apps.googleusercontent.com</string>
+
     <string name="destination_scan">Scan</string>
     <string name="destination_learn">Learn</string>
     <string name="destination_history">History</string>
@@ -59,14 +63,17 @@
     <string name="history_time_today">Today, %1$s</string>
     <string name="history_time_yesterday">Yesterday, %1$s</string>
 
-    <!-- Gamification & Environmental Impact dashboard (M1 mock skeleton, ui/impact/) -->
+    <!-- Gamification & Environmental Impact dashboard (ui/impact/, SCRUM-53/62/63) -->
     <string name="impact_metrics_title">Your environmental impact</string>
     <string name="impact_badges_title">Achievements</string>
     <string name="impact_avatar_desc">User avatar</string>
     <string name="impact_level_format">Level %1$d: %2$s</string>
-    <string name="impact_level_enthusiast">Eco Enthusiast</string>
     <string name="impact_xp_progress">%1$d / %2$d XP</string>
+    <!-- Top tier has no next rung, so the countdown is replaced rather than printed as 0. -->
+    <string name="impact_xp_maxed">Max level reached</string>
     <string name="impact_streak">%1$d Days Streak</string>
+    <!-- Read-time streak check expired (UserState.effectiveStreak); the run is gone until the next scan. -->
+    <string name="impact_streak_none">No Streak</string>
     <string name="impact_metric_co2_title">CO₂ Avoided</string>
     <string name="impact_metric_co2_value">%1$s kg CO₂e</string>
     <string name="impact_metric_water_title">Water Preserved</string>
@@ -84,6 +91,21 @@
     <string name="impact_badge_master_of_glass_desc">Sort 20 glass items</string>
     <string name="impact_badge_zero_waste_hero_title">Zero Waste Hero</string>
     <string name="impact_badge_zero_waste_hero_desc">Reach 100 sorted items</string>
+
+    <!-- Progression ladder titles (model/GamificationTier.kt, SCRUM-62). One per
+         tier, referenced by GamificationTier.titleRes so the Impact header and
+         the celebration dialog cannot name the same rung differently. -->
+    <string name="tier_eco_novice">Eco Novice</string>
+    <string name="tier_recycling_scout">Recycling Scout</string>
+    <string name="tier_waste_warrior">Waste Warrior</string>
+    <string name="tier_sustainability_champion">Sustainability Champion</string>
+    <string name="tier_green_master">Green Master</string>
+
+    <!-- Level-up celebration modal (ui/scan/ScanScreen.kt, SCRUM-62) -->
+    <string name="level_up_title">Level up!</string>
+    <string name="level_up_body">You reached Level %1$d \u2014 %2$s. Keep sorting to climb higher.</string>
+    <string name="level_up_confirm">Keep sorting</string>
+    <string name="level_up_icon_desc">Trophy for reaching a new level</string>
 
     <string name="stats_total">Total scans</string>
     <string name="stats_by_category">By category</string>
@@ -122,4 +144,32 @@
     <string name="learn_tip_metal">Cans don\'t need to be spotless — a quick rinse is enough.</string>
     <string name="learn_tip_glass">Remove lids; most kerbside programs take glass bottles and jars.</string>
     <string name="learn_tip_organic">Food scraps belong in compost or organic waste, not general recycling.</string>
+
+    <!-- Authentication (ui/auth/) -->
+    <string name="auth_login_title">Welcome back</string>
+    <string name="auth_register_title">Create your account</string>
+    <string name="auth_email_label">Email</string>
+    <string name="auth_password_label">Password</string>
+    <string name="auth_login_button">Sign In</string>
+    <string name="auth_register_button">Create Account</string>
+    <string name="auth_google_button">Continue with Google</string>
+    <string name="auth_guest_button">Continue as Guest</string>
+    <string name="auth_switch_to_register">Don\'t have an account? Sign up</string>
+    <string name="auth_switch_to_login">Already have an account? Sign in</string>
+    <string name="auth_error_invalid_email">Enter a valid email address</string>
+    <string name="auth_error_short_password">Password must be at least 6 characters</string>
+    <string name="auth_error_invalid_credentials">Invalid email or password</string>
+    <string name="auth_error_user_collision">An account with this email already exists</string>
+    <string name="auth_error_network">Network error. Check your connection and try again.</string>
+    <string name="auth_error_weak_password">Password is too weak. Use at least 6 characters.</string>
+    <string name="auth_error_user_not_found">No account found with this email</string>
+    <string name="auth_error_google_cancelled">Google Sign-In was cancelled</string>
+    <string name="auth_error_google_failed">Google Sign-In failed. Try again.</string>
+    <string name="auth_error_generic">Something went wrong. Please try again.</string>
+    <string name="auth_loading">Signing in\u2026</string>
+    <string name="auth_sign_out">Sign Out</string>
+    <string name="auth_guest_tag">Guest Account</string>
+    <string name="auth_sign_in_backup">Sign In / Backup Data</string>
+    <string name="auth_destination_login">Sign In</string>
+    <string name="auth_destination_register">Register</string>
 </resources>

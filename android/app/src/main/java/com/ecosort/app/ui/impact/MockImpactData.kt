@@ -11,29 +11,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.ecosort.app.R
 
 /**
- * Mock data layer for the M1 Gamification & Environmental Impact skeleton.
+ * Mock data for the achievement carousel, the one part of the Impact dashboard
+ * still standing in for something real.
  *
- * Everything in this file is hard-coded so the dashboard layout and the
- * motivation feedback loops (Fogg Behavior Model / Self-Determination Theory)
- * can be validated before the database-backed metrics aggregation lands.
+ * The profile header and the EPA metrics used to live here too; both now come
+ * from Room through [ImpactViewModel] (SCRUM-53/62/63) and were deleted rather
+ * than left as an unused fallback, so there is no hard-coded number left that a
+ * screen could accidentally bind to.
+ *
+ * Badges stay mock until the aggregation that unlocks them lands: a badge needs
+ * a rule ("sort 20 glass items") evaluated against history, which is a different
+ * ticket from the metrics.
  */
-
-/** Gamification profile shown in the dashboard header. */
-data class UserProfileState(
-    val displayName: String,
-    val levelNumber: Int,
-    @param:StringRes val levelTitleRes: Int,
-    val currentXp: Int,
-    val xpForNextLevel: Int,
-    val streakDays: Int,
-)
-
-/** EPA-style impact metrics aggregated from saved scans. */
-data class ImpactMetrics(
-    val co2AvoidedKg: Float,
-    val waterPreservedLitres: Float,
-    val treesSaved: Float,
-)
 
 /** Unlock state of an achievement badge. */
 enum class BadgeStatus { UNLOCKED, IN_PROGRESS, LOCKED }
@@ -49,21 +38,6 @@ data class AchievementBadge(
     val progress: Float,
     /** Vibrant marker colour used while unlocked or in progress. */
     val accentColor: Color,
-)
-
-val defaultUserProfile = UserProfileState(
-    displayName = "EcoSorter",
-    levelNumber = 2,
-    levelTitleRes = R.string.impact_level_enthusiast,
-    currentXp = 350,
-    xpForNextLevel = 500,
-    streakDays = 3,
-)
-
-val defaultImpactMetrics = ImpactMetrics(
-    co2AvoidedKg = 1.8f,
-    waterPreservedLitres = 14.2f,
-    treesSaved = 0.05f,
 )
 
 val defaultAchievementBadges = listOf(

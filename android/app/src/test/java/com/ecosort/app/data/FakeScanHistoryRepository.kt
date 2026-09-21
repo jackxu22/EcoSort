@@ -6,8 +6,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
-/** In-memory ScanHistoryRepository for ViewModel unit tests. */
-class FakeScanHistoryRepository : ScanHistoryRepository {
+/**
+ * In-memory ScanHistoryRepository for ViewModel unit tests.
+ *
+ * [onRecorded] stands in for the rest of the ledger's transaction. In the app a
+ * saved scan also moves the day's counters and the user's profile, atomically;
+ * a test that cares about those side effects supplies a hook -- typically
+ * `FakeUserRepository.foldScan` -- and one that does not gets a plain history
+ * store, which is all most of them want.
+ */
+class FakeScanHistoryRepository(
+    private val onRecorded: (ScanRecord) -> Unit = {},
+) : ScanHistoryRepository {
 
     private val store = MutableStateFlow<List<ScanRecord>>(emptyList())
     private var nextId = 1L
@@ -19,7 +29,9 @@ class FakeScanHistoryRepository : ScanHistoryRepository {
 
     override suspend fun record(scan: ScanRecord): Long {
         val id = nextId++
-        store.update { it + scan.copy(id = id) }
+        val stored = scan.copy(id = id)
+        store.update { it + stored }
+        onRecorded(stored)
         return id
     }
 

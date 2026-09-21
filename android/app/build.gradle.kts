@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    // Runs after Android's resource merge step and rewrites values.xml with the
+    // project id / api key from app/google-services.json. Must be applied in the
+    // module that owns the JSON file.
+    alias(libs.plugins.google.services)
 }
 
 // The model release this build ships. `models/<version>/` is the handoff
@@ -25,7 +29,10 @@ android {
     defaultConfig {
         applicationId = "com.ecosort.app"
         minSdk = 26
-        targetSdk = 36
+        // Keep targetSdk aligned with compileSdk (API 37) so the app opts into
+        // the latest platform behaviors instead of running under the
+        // compatibility modes Android applies to lower targetSdk values.
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
@@ -134,12 +141,31 @@ androidComponents {
 }
 
 // Committed schema history under app/schemas/ is what makes Room migrations
-// reviewable; keep it in git.
+// reviewable; keep it in git. The Room Gradle plugin also copies this directory
+// into the androidTest APK's assets (task `copyRoomSchemasToAndroidTestAssets`),
+// which is where `MigrationTestHelper` reads the v1/v2 schemas from when
+// `Migration2To3Test` validates the upgrade path -- so no separate
+// `sourceSets { androidTest.assets }` entry is needed, and adding one would pack
+// every schema into the test APK twice.
 room {
     schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
+    // Declared on the app itself, not just on androidTest, and that is the point:
+    // AGP resolves debugAndroidTestRuntimeClasspath under "consistent resolution",
+    // which copies whatever debugRuntimeClasspath picked into the test classpath as
+    // a *strict* constraint. room-migration 2.8.5 (reached through room-testing)
+    // parses app/schemas/*.json with serialization-json 1.8.1, while savedstate and
+    // lifecycle-viewmodel-savedstate drag serialization-core in at 1.7.3 -- so the
+    // strict constraint pinned core to 1.7.3 under a 1.8.1 json, and
+    // MigrationTestHelper died with AbstractMethodError on
+    // GeneratedSerializer.typeParametersSerializers() before reaching any SQL.
+    // A per-configuration force loses that fight, because the strict constraint is
+    // applied after it; aligning the BOM here lifts the whole graph to 1.8.1, so
+    // the version that gets copied down is the one room-migration was built with.
+    implementation(platform(libs.kotlinx.serialization.bom))
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -154,6 +180,11 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
+
+    // WorkManager drives the cloud sync engine (SCRUM-98): CoroutineWorker and
+    // the scheduling policies live in work-runtime itself since 2.9.0.
+    implementation(libs.androidx.work.runtime)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -173,4 +204,22 @@ dependencies {
 
     // LiteRT: on-device inference for WasteDetector once the model swap lands (see ml/WasteDetector.kt).
     implementation(libs.litert)
+
+    // Firebase: the BoM pins every firebase-* artifact to a single tested
+    // combination, so auth/firestore are declared without an explicit version.
+    // google-services plugin (applied above) turns app/google-services.json into
+    // the string resources FirebaseApp.initializeApp() consumes at startup.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    // Bridges Firestore's Task<T> into suspend functions used by the sync engine.
+    implementation(libs.kotlinx.coroutines.play.services)
+
+    // Android Credential Manager: modern Google Sign-In without the legacy
+    // play-services-auth SDK. credentials-play-services-auth provides the
+    // GetGoogleIdOption provider on devices without the native Credential
+    // Manager system service (API < 34).
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
 }

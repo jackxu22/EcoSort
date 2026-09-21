@@ -3,10 +3,13 @@ package com.ecosort.app.ui.scan
 import android.graphics.Bitmap
 import com.ecosort.app.MainDispatcherRule
 import com.ecosort.app.data.FakeScanHistoryRepository
+import com.ecosort.app.data.FakeUserRepository
 import com.ecosort.app.ml.WasteDetector
 import com.ecosort.app.model.Detection
+import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.ScanRecord
+import com.ecosort.app.model.UserState
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -14,6 +17,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -37,7 +41,23 @@ class ScanViewModelTest {
     }
 
     private val clock = MutableClock(Instant.parse("2026-08-22T10:00:00Z"))
-    private val repository = FakeScanHistoryRepository()
+
+    /**
+     * Pinned like every other day-boundary test in the suite: the fake ledger
+     * folds a scan into the profile with this zone, and `ZoneId.systemDefault()`
+     * would make the streak half of the profile depend on where CI happens to be.
+     */
+    private val zone = ZoneId.of("Asia/Kuala_Lumpur")
+
+    private val userRepository = FakeUserRepository()
+
+    // Wired the way RoomScanLedger is: recording a scan folds it into the
+    // profile, which is the only thing that can move a level and therefore the
+    // only thing that can raise a celebration.
+    private val repository = FakeScanHistoryRepository(
+        onRecorded = { scan -> userRepository.foldScan(scan, zone) },
+    )
+
     private val detector = object : WasteDetector {
         override val modelVersion: String = "stub-v0"
         override suspend fun detect(image: Bitmap): List<Detection> = emptyList()
@@ -46,6 +66,7 @@ class ScanViewModelTest {
     private fun viewModel() = ScanViewModel(
         repository = repository,
         detector = detector,
+        userRepository = userRepository,
         ioDispatcher = UnconfinedTestDispatcher(),
         clock = clock,
     )
@@ -383,5 +404,116 @@ class ScanViewModelTest {
         viewModel.setMode(ScanMode.LEARN)
 
         assertEquals(ScanMode.LEARN, viewModel.uiState.value.mode)
+    }
+
+    // --- level-up celebration (SCRUM-62) --------------------------------------
+
+    /**
+     * Tier 1 ends at 100 XP, so a profile sitting ten short crosses into
+     * Recycling Scout on the second scan and not the first. Asserting the empty
+     * list in between is the point: an event that fires for XP movement rather
+     * than for a tier change would celebrate every single scan.
+     */
+    @Test
+    fun crossingATierBoundary_emitsTheNewTierOnce() = runTest {
+        val viewModel = viewModel()
+        val celebrations = mutableListOf<GamificationTier>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.levelUpEvents.toList(celebrations)
+        }
+
+        userRepository.upsertUserState(
+            UserState(
+                userId = userRepository.currentUserId,
+                accumulatedXp = 90,
+                currentLevel = 1,
+            )
+        )
+        assertEquals(emptyList<GamificationTier>(), celebrations)
+
+        // 100 XP: the last rung of Eco Novice, so still nothing to celebrate.
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        assertEquals(emptyList<GamificationTier>(), celebrations)
+
+        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+
+        assertEquals(listOf(GamificationTier.RECYCLING_SCOUT), celebrations)
+        assertEquals(110, userRepository.currentUserState().accumulatedXp)
+    }
+
+    /** The celebration must not become a per-scan popup. */
+    @Test
+    fun scanningWithoutCrossingATier_celebratesNothing() = runTest {
+        val viewModel = viewModel()
+        val celebrations = mutableListOf<GamificationTier>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.levelUpEvents.toList(celebrations)
+        }
+
+        repeat(3) { index ->
+            if (index > 0) {
+                clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+            }
+            viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        }
+
+        assertEquals(3 * UserState.XP_PER_SCAN, userRepository.currentUserState().accumulatedXp)
+        assertEquals(GamificationTier.ECO_NOVICE, userRepository.currentUserState().tier)
+        assertEquals(emptyList<GamificationTier>(), celebrations)
+    }
+
+    /**
+     * Signing in swaps the profile under the stream. An account that is already a
+     * Waste Warrior on another device has a level the user did not just earn
+     * here, so it sets the baseline instead of popping a dialog on the Scan tab.
+     */
+    @Test
+    fun switchingProfile_setsABaselineInsteadOfCelebrating() = runTest {
+        val viewModel = viewModel()
+        val celebrations = mutableListOf<GamificationTier>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.levelUpEvents.toList(celebrations)
+        }
+
+        userRepository.upsertUserState(
+            UserState(userId = "uid-1", accumulatedXp = 500, currentLevel = 3)
+        )
+        userRepository.signIn("uid-1")
+
+        assertEquals(500, userRepository.currentUserState().accumulatedXp)
+        assertEquals(emptyList<GamificationTier>(), celebrations)
+
+        // Only a promotion earned after the switch celebrates -- and 510 XP is
+        // still inside Waste Warrior (301-700), so this one does not either.
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        assertEquals(GamificationTier.WASTE_WARRIOR, userRepository.currentUserState().tier)
+        assertEquals(emptyList<GamificationTier>(), celebrations)
+    }
+
+    /**
+     * One scan is worth [UserState.XP_PER_SCAN], so ten of them cross the whole
+     * first tier: the ladder is reachable in a single session, which is what the
+     * tier widths were retuned for.
+     */
+    @Test
+    fun aFullFirstTier_isReachableInTenScans() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        repeat(10) { index ->
+            if (index > 0) {
+                clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+            }
+            viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        }
+
+        val profile = userRepository.currentUserState()
+        assertEquals(100, profile.accumulatedXp)
+        assertEquals(GamificationTier.ECO_NOVICE, profile.tier)
+        assertEquals(1, profile.xpToNextLevel)
     }
 }

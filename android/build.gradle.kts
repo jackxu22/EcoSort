@@ -4,4 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.room) apply false
+    // Declared here, applied in :app -- the plugin consumes app/google-services.json
+    // and generates the string resources FirebaseApp.initializeApp() reads at runtime.
+    alias(libs.plugins.google.services) apply false
 }

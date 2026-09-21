@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,11 +33,16 @@ class ScanRecordDaoTest {
         database.close()
     }
 
-    private fun entity(label: String, capturedAt: Long) = ScanRecordEntity(
+    private fun entity(
+        label: String,
+        capturedAt: Long,
+        isSynced: Boolean = false,
+    ) = ScanRecordEntity(
         label = label,
         confidence = 0.8f,
         capturedAtEpochMs = capturedAt,
         modelVersion = "test",
+        isSynced = isSynced,
     )
 
     @Test
@@ -57,5 +64,79 @@ class ScanRecordDaoTest {
         val counts = dao.observeLabelCounts().first().associate { it.label to it.count }
 
         assertEquals(mapOf("plastic" to 2, "metal" to 1), counts)
+    }
+
+    // --- the outbound sync ledger (SCRUM-98) ----------------------------------
+
+    /**
+     * A row written without naming the flag is a row the sync engine will pick
+     * up, which is the default every write path in the app relies on.
+     */
+    @Test
+    fun insert_defaultsANewRowToUnsynced() = runTest {
+        dao.insert(entity("plastic", capturedAt = 1_000))
+
+        assertFalse(dao.observeAll().first().single().isSynced)
+    }
+
+    @Test
+    fun getUnsyncedRecords_skipsTheRowsThatAlreadyReachedTheCloud() = runTest {
+        dao.insert(entity("plastic", capturedAt = 1_000, isSynced = true))
+        dao.insert(entity("glass", capturedAt = 2_000))
+        dao.insert(entity("metal", capturedAt = 3_000, isSynced = true))
+
+        assertEquals(listOf("glass"), dao.getUnsyncedRecords(50).map { it.label })
+    }
+
+    /**
+     * Oldest first, so a device that keeps hitting the cap still drains its
+     * backlog in the order the scans happened and the cloud history stays
+     * complete from the front.
+     */
+    @Test
+    fun getUnsyncedRecords_returnsTheOldestScansFirst() = runTest {
+        dao.insert(entity("newest", capturedAt = 3_000))
+        dao.insert(entity("oldest", capturedAt = 1_000))
+        dao.insert(entity("middle", capturedAt = 2_000))
+
+        assertEquals(
+            listOf("oldest", "middle", "newest"),
+            dao.getUnsyncedRecords(50).map { it.label },
+        )
+    }
+
+    @Test
+    fun getUnsyncedRecords_stopsAtTheLimit() = runTest {
+        repeat(5) { dao.insert(entity("plastic", capturedAt = it.toLong())) }
+
+        assertEquals(2, dao.getUnsyncedRecords(2).size)
+    }
+
+    @Test
+    fun markAsSynced_flagsOnlyTheRowsItWasGiven() = runTest {
+        val uploaded = dao.insert(entity("plastic", capturedAt = 1_000))
+        val stillPending = dao.insert(entity("glass", capturedAt = 2_000))
+
+        dao.markAsSynced(listOf(uploaded))
+
+        val rows = dao.observeAll().first().associateBy { it.id }
+        assertTrue(rows.getValue(uploaded).isSynced)
+        assertFalse(rows.getValue(stillPending).isSynced)
+        assertEquals(emptyList<ScanRecordEntity>(), dao.getUnsyncedRecords(50).filter { it.id == uploaded })
+    }
+
+    /**
+     * Re-sending a batch after a crash hands `markAsSynced` ids that may already
+     * be flagged, and a row deleted in between hands it ids that no longer exist.
+     * Neither may fail the run that just succeeded in the cloud.
+     */
+    @Test
+    fun markAsSynced_toleratesIdsThatAreGoneOrAlreadyFlagged() = runTest {
+        val uploaded = dao.insert(entity("plastic", capturedAt = 1_000))
+        dao.markAsSynced(listOf(uploaded))
+
+        dao.markAsSynced(listOf(uploaded, 999L))
+
+        assertEquals(emptyList<ScanRecordEntity>(), dao.getUnsyncedRecords(50))
     }
 }

@@ -8,8 +8,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.data.ScanHistoryRepository
+import com.ecosort.app.data.UserRepository
 import com.ecosort.app.ml.WasteDetector
 import com.ecosort.app.model.Detection
+import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
@@ -20,11 +22,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -76,6 +81,7 @@ data class ScanUiState(
 class ScanViewModel(
     private val repository: ScanHistoryRepository,
     private val detector: WasteDetector,
+    private val userRepository: UserRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemUTC(),
     private val cooldown: Duration = DEFAULT_COOLDOWN,
@@ -84,6 +90,23 @@ class ScanViewModel(
 
     private val _uiState = MutableStateFlow(ScanUiState())
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
+
+    /**
+     * One-shot level-up celebrations (SCRUM-62).
+     *
+     * A [Channel] rather than a [MutableStateFlow]: a celebration is an event
+     * with a beginning and an end, and a state flow would replay its last value
+     * to every new collector -- leaving the Scan tab and coming back would pop
+     * the same dialog again for a level reached an hour ago. `receiveAsFlow`
+     * hands each tier to exactly one collector exactly once, and the buffer
+     * covers a promotion that lands while the screen is mid-recomposition.
+     */
+    private val levelUpChannel = Channel<GamificationTier>(Channel.BUFFERED)
+    val levelUpEvents: Flow<GamificationTier> = levelUpChannel.receiveAsFlow()
+
+    /** Whose profile the stream is showing, and the level last seen for them. */
+    private var observedUserId: String? = null
+    private var observedLevel: Int = 0
 
     /**
      * Label -> epoch millis of the last auto-persisted record.
@@ -109,6 +132,24 @@ class ScanViewModel(
                 .map { it.size }
                 .distinctUntilChanged()
                 .collect { count -> _uiState.update { it.copy(savedCount = count) } }
+        }
+
+        // The ladder is watched on the profile stream rather than recomputed
+        // here. RoomScanLedger owns how a scan moves XP, and a second copy of
+        // that arithmetic in the ViewModel would be a second place for it to be
+        // wrong; when the ledger's write lands, this emission is the receipt.
+        viewModelScope.launch {
+            userRepository.observeCurrentUserState().collect { state ->
+                val tier = state.tier
+                // A sign-in or sign-out swaps the profile underneath this stream
+                // (RoomUserRepository flat-maps over the identity). The new
+                // account's level is a baseline the user did not just earn on
+                // this device, so it must set the reference and not celebrate.
+                val leveledUp = state.userId == observedUserId && tier.level > observedLevel
+                observedUserId = state.userId
+                observedLevel = tier.level
+                if (leveledUp) levelUpChannel.trySend(tier)
+            }
         }
     }
 
@@ -276,6 +317,7 @@ class ScanViewModel(
                 ScanViewModel(
                     repository = app.container.scanHistoryRepository,
                     detector = app.container.wasteDetector,
+                    userRepository = app.container.userRepository,
                 )
             }
         }

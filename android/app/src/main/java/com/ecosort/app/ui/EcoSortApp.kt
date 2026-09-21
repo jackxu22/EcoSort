@@ -17,6 +17,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ecosort.app.R
+import com.ecosort.app.ui.navigation.AuthDestinations
 import com.ecosort.app.ui.navigation.EcoSortNavHost
 import com.ecosort.app.ui.navigation.TopLevelDestination
 
@@ -30,29 +31,40 @@ fun EcoSortApp() {
         currentDestination?.hierarchy?.any { it.route == destination.route } == true
     }
 
+    // Auth screens are full-screen flows pushed from the Impact header: the
+    // bottom bar and the top-level title would only distract from the form,
+    // and hiding them makes the soft-gate feel like a deliberate detour
+    // rather than a tab that lost its chrome.
+    val isAuthScreen = currentDestination?.route == AuthDestinations.LOGIN ||
+        currentDestination?.route == AuthDestinations.REGISTER
+
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(stringResource(currentTopLevel?.labelRes ?: R.string.app_name)) },
-            )
+            if (!isAuthScreen) {
+                CenterAlignedTopAppBar(
+                    title = { Text(stringResource(currentTopLevel?.labelRes ?: R.string.app_name)) },
+                )
+            }
         },
         bottomBar = {
-            NavigationBar {
-                TopLevelDestination.entries.forEach { destination ->
-                    NavigationBarItem(
-                        selected = destination == currentTopLevel,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            if (!isAuthScreen) {
+                NavigationBar {
+                    TopLevelDestination.entries.forEach { destination ->
+                        NavigationBarItem(
+                            selected = destination == currentTopLevel,
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(destination.icon, contentDescription = null) },
-                        label = { Text(stringResource(destination.labelRes)) },
-                    )
+                            },
+                            icon = { Icon(destination.icon, contentDescription = null) },
+                            label = { Text(stringResource(destination.labelRes)) },
+                        )
+                    }
                 }
             }
         },
