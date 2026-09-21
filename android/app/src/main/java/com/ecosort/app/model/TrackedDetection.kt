@@ -29,6 +29,15 @@ data class TrackedDetection(
      * forward from an earlier sighting.
      */
     val missedFrames: Int = 0,
+    /**
+     * Whether this object has already been written to the database.
+     *
+     * Stamped by `ScanViewModel`, never by the tracker -- the tracker knows
+     * where things are, not what has been done about them. It is on this type
+     * rather than beside it so the overlay can draw the "Logged" state off the
+     * same list it draws the boxes from, with nothing to keep in step.
+     */
+    val isLogged: Boolean = false,
 ) {
     val category: WasteCategory
         get() = WasteCategory.fromLabel(label)
@@ -42,6 +51,18 @@ data class TrackedDetection(
      */
     val isHeld: Boolean
         get() = missedFrames > 0
+
+    /**
+     * True once the box sits entirely outside the analysed frame.
+     *
+     * Only a coasted box can get here: the detector cannot see past the frame
+     * edge, so this is the tracker having carried a moving object off it. That
+     * is the "viewfinder exit" SCRUM-100 keys off -- the object has left, and
+     * whatever was remembered about it can be forgotten.
+     */
+    val hasLeftFrame: Boolean
+        get() = boundingBox.right <= 0f || boundingBox.left >= 1f ||
+            boundingBox.bottom <= 0f || boundingBox.top >= 1f
 
     /** The single-frame view of this track, for the code that predates tracking. */
     fun asDetection(): Detection = Detection(

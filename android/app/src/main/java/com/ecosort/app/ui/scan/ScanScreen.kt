@@ -60,8 +60,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
-import com.ecosort.app.model.Detection
 import com.ecosort.app.model.GamificationTier
+import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
@@ -180,11 +180,9 @@ fun ScanScreen(
             }
 
             uiState.detections.forEach { tracked ->
-                val detection = tracked.asDetection()
                 DetectionCard(
-                    detection = detection,
-                    autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
-                    onSave = { viewModel.saveDetection(detection) },
+                    detection = tracked,
+                    onSave = { viewModel.saveDetection(tracked) },
                 )
             }
 
@@ -386,10 +384,15 @@ internal fun Viewfinder(
     }
 }
 
+/**
+ * One row per object in view. The right-hand side reads the object's actual
+ * logged state rather than guessing it from the confidence: a low-confidence
+ * object the user saved by hand is logged, and a high-confidence one the
+ * de-duplication declined is not. Guessing showed "Auto-saved" for both.
+ */
 @Composable
 private fun DetectionCard(
-    detection: Detection,
-    autoSaved: Boolean,
+    detection: TrackedDetection,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -423,7 +426,7 @@ private fun DetectionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (autoSaved) {
+            if (detection.isLogged) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -435,7 +438,7 @@ private fun DetectionCard(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = stringResource(R.string.scan_auto_saved),
+                        text = stringResource(R.string.scan_logged),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )

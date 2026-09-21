@@ -52,6 +52,7 @@ fun DetectionOverlay(
             (detection.confidence * 100).roundToInt(),
         )
     }
+    val loggedLabel = stringResource(R.string.scan_box_logged)
     val textMeasurer = rememberTextMeasurer()
 
     Canvas(modifier) {
@@ -59,6 +60,9 @@ fun DetectionOverlay(
         val strokeWidth = 3.dp.toPx()
         val corner = CornerRadius(8.dp.toPx())
         val padding = 4.dp.toPx()
+        val chipStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        // Same text on every logged box, so measured once rather than per box.
+        val loggedMeasured = textMeasurer.measure(text = loggedLabel, style = chipStyle)
 
         for ((detection, label) in labelled) {
             val box = detection.boundingBox
@@ -77,10 +81,7 @@ fun DetectionOverlay(
                 style = Stroke(width = strokeWidth),
             )
 
-            val measured = textMeasurer.measure(
-                text = label,
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-            )
+            val measured = textMeasurer.measure(text = label, style = chipStyle)
             val chipWidth = measured.size.width + padding * 2
             val chipHeight = measured.size.height + padding
             // Above the box when there is room, tucked inside it when there is
@@ -97,6 +98,38 @@ fun DetectionOverlay(
                 color = Color.White,
                 topLeft = Offset(left + padding, chipTop + padding / 2),
             )
+
+            // The logged state sits at the box's other top corner, in a colour
+            // that means "done" rather than the category's. It is a second chip
+            // rather than a change to the box itself: recolouring or dimming the
+            // outline would fight the category colours SCRUM-51 is about to make
+            // load-bearing, and a box that dims the instant it is logged reads as
+            // the detector losing confidence, not as a success.
+            if (detection.isLogged) {
+                val loggedWidth = loggedMeasured.size.width + padding * 2
+                // Right-aligned to the box, but never past its left edge on a
+                // narrow box -- the two chips then simply overlap, which is
+                // preferable to a badge hanging in space beside nothing.
+                val loggedLeft = maxOf(left, left + width - loggedWidth)
+                drawRoundRect(
+                    color = LoggedChipColor,
+                    topLeft = Offset(loggedLeft, chipTop),
+                    size = Size(loggedWidth, chipHeight),
+                    cornerRadius = corner,
+                )
+                drawText(
+                    textLayoutResult = loggedMeasured,
+                    color = Color.White,
+                    topLeft = Offset(loggedLeft + padding, chipTop + padding / 2),
+                )
+            }
         }
     }
 }
+
+/**
+ * A fixed green rather than a theme colour: this is drawn over live camera
+ * output, so it has to hold up on any background, and it must not shift with
+ * light and dark mode the way `colorScheme.primary` does. Material's green 700.
+ */
+private val LoggedChipColor = Color(0xFF388E3C)

@@ -18,8 +18,6 @@ import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.model.WasteCategory
 import java.time.Clock
 import java.time.Instant
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -84,7 +82,6 @@ class ScanViewModel(
     private val userRepository: UserRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemUTC(),
-    private val cooldown: Duration = DEFAULT_COOLDOWN,
     private val tracker: BoxTracker = BoxTracker(),
 ) : ViewModel() {
 
@@ -109,15 +106,22 @@ class ScanViewModel(
     private var observedLevel: Int = 0
 
     /**
-     * Label -> epoch millis of the last auto-persisted record.
+     * Objects already written to the database and still in view, by track id.
      *
-     * A wall-clock window keyed by *label*, which is a stand-in and a poor one:
-     * it cannot tell one bottle held for ten seconds from two bottles a second
-     * apart, so it both over- and under-suppresses. SCRUM-100 replaces it with
-     * a lock on [TrackedDetection.trackId], which is the identity that actually
-     * distinguishes those two cases and is now available here.
+     * This is what stops a bottle held up for ten seconds becoming a hundred
+     * and fifty rows. It used to be a four-second window keyed by *label*, and
+     * that was wrong in both directions: one bottle was re-logged every four
+     * seconds, and two bottles side by side were logged once between them
+     * because they share a label. A track id is the identity that separates
+     * those cases -- one per physical object, for as long as it stays in view.
+     *
+     * Ids leave the set when their object leaves: [onDetections] drops any id
+     * the tracker no longer reports, or whose box has been carried clean out
+     * of the frame. Take the bottle away and bring it back and it is a new
+     * object with a new id, and it logs again. That is the intended reading of
+     * "scan it again", and it is why nothing here is time-based.
      */
-    private val lastAutoSavedAt = mutableMapOf<String, Long>()
+    private val loggedTrackIds = mutableSetOf<Int>()
 
     // Inference rate is counted over a whole second rather than from the gap
     // between two results. The gap swings far too much to read: sampling, the
@@ -155,8 +159,9 @@ class ScanViewModel(
 
     /**
      * Entry point for the CameraX analyzer: push each analysed frame's
-     * detections here and the UI follows. High-confidence detections are
-     * auto-persisted, subject to the per-label cooldown window.
+     * detections here and the UI follows. A high-confidence detection is
+     * persisted the first time its track is seen and never again for that
+     * track -- see [loggedTrackIds].
      *
      * [frameWidth] and [frameHeight] are the analysed frame's size, which the
      * overlay needs to place boxes. Zero means "unknown" and leaves the last
@@ -187,18 +192,30 @@ class ScanViewModel(
         val measuredFps = if (frameWidth > 0) recordInferenceTick(now) else null
         val tracked = tracker.track(detections)
 
+        // An id the tracker has stopped reporting, or whose box has been carried
+        // clean off the frame, is an object that has left. Forgetting it here is
+        // the whole of "take it away and it can be scanned again".
+        loggedTrackIds.retainAll(
+            tracked.filterNot { it.hasLeftFrame }.mapTo(HashSet()) { it.trackId },
+        )
+
+        // Persisted before the state update, so the very frame that logs an
+        // object also draws it as logged. The reverse order would show a bare
+        // box for one frame and then the badge -- a flicker on every scan.
+        tracked
+            .filterNot { it.isHeld }
+            .filter { it.confidence >= CONFIDENCE_THRESHOLD }
+            .filterNot { it.trackId in loggedTrackIds }
+            .forEach { persist(it) }
+
         _uiState.update {
             it.copy(
-                detections = tracked,
+                detections = tracked.stampLogged(),
                 frameWidth = if (frameWidth > 0) frameWidth else it.frameWidth,
                 frameHeight = if (frameHeight > 0) frameHeight else it.frameHeight,
                 inferenceFps = measuredFps ?: it.inferenceFps,
             )
         }
-        tracked
-            .filterNot { it.isHeld }
-            .filter { it.confidence >= CONFIDENCE_THRESHOLD }
-            .forEach { autoSave(it.asDetection()) }
     }
 
     /**
@@ -237,23 +254,27 @@ class ScanViewModel(
     }
 
     /**
-     * Manual save from the detection card. Persists the detection unless its
-     * label was already persisted (auto or manual) within the cooldown window,
-     * and reserves the label so a follow-up auto-save cannot duplicate it.
+     * Manual save from the detection card, for an object the auto-save left
+     * alone because its confidence was too low. Locks the track exactly as
+     * auto-save does, so a later high-confidence frame of the same object
+     * cannot add a second row -- and a second press does nothing.
+     *
+     * The boxes are left on screen. They used to be cleared here to dismiss the
+     * card, but the card now reads the logged state instead, and the next frame
+     * would have redrawn the boxes ~66ms later anyway.
      */
-    fun saveDetection(detection: Detection) {
-        if (!reserveLabelForPersistence(detection)) return
-
-        viewModelScope.launch(ioDispatcher) {
-            val record = buildRecord(detection)
-            val id = repository.record(record)
-            _uiState.update {
-                it.copy(lastSaved = record.copy(id = id), detections = emptyList())
-            }
-        }
+    fun saveDetection(tracked: TrackedDetection) {
+        if (tracked.trackId in loggedTrackIds) return
+        persist(tracked)
+        _uiState.update { it.copy(detections = it.detections.stampLogged()) }
     }
 
-    /** Dev-only stand-in until the camera pipeline feeds real frames through [WasteDetector]. */
+    /**
+     * Dev-only stand-in until the camera pipeline feeds real frames through
+     * [WasteDetector]. Every press lands on the same box, so the tracker sees
+     * one object however many times it is pressed: the first press logs, the
+     * rest do not. That is the de-duplication doing its job, not a bug.
+     */
     fun simulateDetection() {
         val category = WasteCategory.detectable.random()
         onDetections(
@@ -268,35 +289,29 @@ class ScanViewModel(
     }
 
     /**
-     * Persists a detection unless the same label was already auto-saved within
-     * the cooldown window; UI boxes refresh every frame regardless.
+     * Writes one object to the database and locks its track. Shared by the
+     * auto and manual paths so neither can duplicate the other.
+     *
+     * The lock is taken **synchronously, before the write is scheduled**. The
+     * next analysed frame is ~66ms away and will ask about this same id; if the
+     * lock waited for the IO coroutine it would lose that race and the second
+     * frame would insert a second row.
      */
-    private fun autoSave(detection: Detection) {
-        if (!reserveLabelForPersistence(detection)) return
-
+    private fun persist(tracked: TrackedDetection) {
+        loggedTrackIds += tracked.trackId
         viewModelScope.launch(ioDispatcher) {
-            val record = buildRecord(detection)
+            val record = buildRecord(tracked)
             val id = repository.record(record)
             _uiState.update { it.copy(lastSaved = record.copy(id = id)) }
         }
     }
 
-    /**
-     * Reserves the label for persistence: returns `false` when the label was
-     * already persisted within the cooldown window, otherwise stamps it now.
-     * Shared by auto-save and manual save so neither path can duplicate the other.
-     */
-    private fun reserveLabelForPersistence(detection: Detection): Boolean {
-        val now = clock.millis()
-        val lastSavedAt = lastAutoSavedAt[detection.label]
-        if (lastSavedAt != null && now - lastSavedAt < cooldown.inWholeMilliseconds) return false
-        lastAutoSavedAt[detection.label] = now
-        return true
-    }
+    private fun List<TrackedDetection>.stampLogged(): List<TrackedDetection> =
+        map { it.copy(isLogged = it.trackId in loggedTrackIds) }
 
-    private fun buildRecord(detection: Detection) = ScanRecord(
-        label = detection.label,
-        confidence = detection.confidence,
+    private fun buildRecord(tracked: TrackedDetection) = ScanRecord(
+        label = tracked.label,
+        confidence = tracked.confidence,
         capturedAt = Instant.now(clock),
         modelVersion = detector.modelVersion,
     )
@@ -307,9 +322,6 @@ class ScanViewModel(
 
         /** Averaging window for the inference-rate readout. */
         const val FPS_WINDOW_MILLIS = 1000L
-
-        /** Per-label window during which repeat detections are not re-persisted. */
-        val DEFAULT_COOLDOWN: Duration = 4.seconds
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
