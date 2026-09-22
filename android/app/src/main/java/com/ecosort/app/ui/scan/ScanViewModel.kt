@@ -15,6 +15,7 @@ import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
+import com.ecosort.app.model.UserState
 import com.ecosort.app.model.WasteCategory
 import java.time.Clock
 import java.time.Instant
@@ -58,6 +59,22 @@ data class LearnGuessResult(
 ) {
     val correct: Boolean get() = guess == target.category
 }
+
+/**
+ * One scan worth celebrating (WBS 2.5.4): what it paid, and where on the
+ * analysed frame it happened so the payout can be shown on the object that
+ * earned it rather than somewhere generic.
+ *
+ * [boundingBox] is a snapshot taken at the moment of the write, not a live
+ * reference to the track. The object keeps moving and the track keeps
+ * updating; the reward belongs to where the object *was* when it scored, and
+ * chasing it afterwards would turn a flourish into a distraction.
+ */
+data class ScanAward(
+    val trackId: Int,
+    val boundingBox: NormalizedBox,
+    val points: Int,
+)
 
 data class ScanUiState(
     val detections: List<TrackedDetection> = emptyList(),
@@ -148,6 +165,18 @@ class ScanViewModel(
      */
     private val levelUpChannel = Channel<GamificationTier>(Channel.BUFFERED)
     val levelUpEvents: Flow<GamificationTier> = levelUpChannel.receiveAsFlow()
+
+    /**
+     * Immediate reward for a logged scan (WBS 2.5.4) -- the "+points" the Scan
+     * screen floats off the object.
+     *
+     * An event stream for the same reason [levelUpEvents] is one: a reward has
+     * a beginning and an end, and replaying the last one to a new collector
+     * would re-congratulate the user for a scan they made an hour ago every
+     * time they came back to the tab.
+     */
+    private val awardChannel = Channel<ScanAward>(Channel.BUFFERED)
+    val scanAwards: Flow<ScanAward> = awardChannel.receiveAsFlow()
 
     /** Whose profile the stream is showing, and the level last seen for them. */
     private var observedUserId: String? = null
@@ -453,6 +482,19 @@ class ScanViewModel(
      */
     private fun persist(tracked: TrackedDetection) {
         loggedTrackIds += tracked.trackId
+        // Emitted here rather than after the insert: G2's whole premise is that
+        // the reward lands at the moment of the action. Waiting for the row id
+        // would put a disk write between the user's action and their feedback,
+        // and a scan the database later rejected is not a scan the user should
+        // have been congratulated for -- but that failure is already loud
+        // elsewhere, and a flourish arriving 40ms late is the worse trade.
+        awardChannel.trySend(
+            ScanAward(
+                trackId = tracked.trackId,
+                boundingBox = tracked.boundingBox,
+                points = UserState.XP_PER_SCAN,
+            )
+        )
         viewModelScope.launch(ioDispatcher) {
             val record = buildRecord(tracked)
             val id = repository.record(record)

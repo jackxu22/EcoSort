@@ -261,6 +261,84 @@ class ScanViewModelTest {
         assertEquals(2, repository.records.first().size)
     }
 
+    // --- immediate reward (WBS 2.5.4, SCRUM-67) -------------------------------
+
+    /**
+     * Goal G2's premise: the payout lands on the object that earned it, at the
+     * moment it earns it. The box travels with the event because the track
+     * keeps moving afterwards and the reward belongs where the scan happened.
+     */
+    @Test
+    fun aLoggedObject_emitsAnAwardAtItsOwnBox() = runTest {
+        val viewModel = viewModel()
+        val awards = mutableListOf<ScanAward>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.scanAwards.toList(awards)
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f, box = elsewhere)))
+
+        val award = awards.single()
+        assertEquals(elsewhere, award.boundingBox)
+        assertEquals(UserState.XP_PER_SCAN, award.points)
+        assertEquals(viewModel.uiState.value.detections.single().trackId, award.trackId)
+    }
+
+    /**
+     * One object, one reward -- the de-duplication and the celebration have to
+     * agree. A reward per frame would be a hundred and fifty of them for one
+     * bottle, which is the bug SCRUM-100 exists to prevent wearing a costume.
+     */
+    @Test
+    fun aSteadyObject_isRewardedExactlyOnce() = runTest {
+        val viewModel = viewModel()
+        val awards = mutableListOf<ScanAward>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.scanAwards.toList(awards)
+        }
+
+        repeat(30) { viewModel.onDetections(listOf(detection("metal", confidence = 0.9f))) }
+
+        assertEquals(1, awards.size)
+    }
+
+    /** Two objects logged in one frame are two rewards, not one. */
+    @Test
+    fun twoObjectsLoggedTogether_areRewardedSeparately() = runTest {
+        val viewModel = viewModel()
+        val awards = mutableListOf<ScanAward>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.scanAwards.toList(awards)
+        }
+
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+            ),
+        )
+
+        assertEquals(2, awards.size)
+        assertEquals(2, awards.map { it.trackId }.distinct().size)
+    }
+
+    /** A manual save of a low-confidence object is still a scan, and still pays. */
+    @Test
+    fun aManualSave_isRewardedToo() = runTest {
+        val viewModel = viewModel()
+        val awards = mutableListOf<ScanAward>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.scanAwards.toList(awards)
+        }
+
+        viewModel.onDetections(listOf(detection("paper", confidence = 0.5f)))
+        assertEquals(emptyList<ScanAward>(), awards)
+
+        viewModel.saveDetection(viewModel.uiState.value.detections.single())
+
+        assertEquals(UserState.XP_PER_SCAN, awards.single().points)
+    }
+
     /** The AR badge is drawn off this flag, so it has to be set on the frame that logs. */
     @Test
     fun theLoggedStateReachesTheUiOnTheSameFrame() = runTest {

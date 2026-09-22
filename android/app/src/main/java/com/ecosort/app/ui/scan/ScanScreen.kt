@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,6 +101,18 @@ fun ScanScreen(
     // access, and a collector placed after an early `return` would never start.
     LaunchedEffect(Unit) {
         viewModel.levelUpEvents.collect { tier -> celebratedTier = tier }
+    }
+
+    // Rewards currently animating (WBS 2.5.4). Held here rather than in the
+    // ViewModel because when an animation has finished is a fact about the
+    // composition, not about the scan -- and each is removed by its own
+    // sequence number so two rewards running at once cannot cancel each other.
+    var awards by remember { mutableStateOf(emptyList<SequencedAward>()) }
+    var nextAwardSequence by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        viewModel.scanAwards.collect { award ->
+            awards = awards + SequencedAward(nextAwardSequence++, award)
+        }
     }
 
     // Ask once per cold launch, not on every recomposition — LaunchedEffect(Unit) runs a single
@@ -168,6 +181,17 @@ fun ScanScreen(
                 frameWidth = uiState.frameWidth,
                 frameHeight = uiState.frameHeight,
                 concealLabel = uiState.mode == ScanMode.LEARN,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Above the boxes so the points are never drawn under one, below
+            // the status chips so a reward cannot obscure the instruments.
+            ScanAwardOverlay(
+                awards = awards,
+                frameWidth = uiState.frameWidth,
+                frameHeight = uiState.frameHeight,
+                onAwardFinished = { sequence ->
+                    awards = awards.filterNot { it.sequence == sequence }
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             if (uiState.frameWidth == 0) {

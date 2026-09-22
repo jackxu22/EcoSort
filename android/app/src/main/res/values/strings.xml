@@ -47,6 +47,8 @@
          it is still inside its 5-second undo window. -->
     <string name="scan_undo_row_label">Logged %1$s</string>
     <string name="scan_undo">Undo</string>
+    <!-- Points floated off a logged object at the moment it scores (WBS 2.5.4). -->
+    <string name="scan_award_points">+%1$d</string>
     <string name="confidence_percent">%1$d%% confidence</string>
     <string name="confidence_percent_short">%1$d%%</string>
 
