@@ -130,11 +130,12 @@
     <string name="camera_permission_grant">Grant camera access</string>
     <string name="camera_permission_open_settings">Open Settings</string>
 
-    <!-- Learn Mode / Multi-Sort Challenge skeleton (ui/scan/LearnMode.kt, SCRUM-93) -->
+    <!-- Guess-before-reveal Learn Mode (ui/scan/LearnMode.kt, WBS 2.4.3). -->
     <string name="learn_question_prompt">What material is this?</string>
+    <!-- Shown in place of the prompt while no confident detection is available to guess on. -->
+    <string name="learn_awaiting_target">Point your camera at an item to test yourself</string>
+    <!-- Reused by the Multi-Sort Challenge (ui/learn/LearnScreen.kt, WBS 2.4.4/2.5). -->
     <string name="learn_combo_multiplier">Combo x%1$d</string>
-    <string name="learn_viewfinder_title">Point your camera at the item</string>
-    <string name="learn_viewfinder_subtitle">This mode doesn\'t scan yet — pick a category once you\'re ready to guess</string>
     <string name="learn_reveal_correct">Correct!</string>
     <string name="learn_reveal_incorrect">Not quite</string>
     <string name="learn_reveal_answer">This one\'s %1$s.</string>
