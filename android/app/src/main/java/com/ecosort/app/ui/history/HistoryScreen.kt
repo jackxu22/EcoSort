@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
@@ -39,17 +41,24 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * M1 demo skeleton for the combined History & Stats tab (WBS 2.6 / 2.7).
+ * The combined History & Stats tab (WBS 2.6 / 2.7).
  *
- * All content comes from the hard-coded data in [mockItemsFor]; once the
- * layout is validated, this screen swaps over to the Room-backed
- * `HistoryViewModel`. Everything lives in a single [LazyColumn] so the
- * chips, banner, breakdown and list never fight over nested scrolling.
+ * Reads real, persisted scans through [HistoryViewModel] -- this screen
+ * started as an M1 demo skeleton over hard-coded data, and [MockScanItem] is
+ * still the type it renders, but [ScanRecord.toMockItem] is what populates it
+ * now. Everything lives in a single [LazyColumn] so the chips, banner,
+ * breakdown and list never fight over nested scrolling.
  */
 @Composable
-fun HistoryScreen(modifier: Modifier = Modifier) {
+fun HistoryScreen(
+    modifier: Modifier = Modifier,
+    viewModel: HistoryViewModel = viewModel(factory = HistoryViewModel.Factory),
+) {
     var selectedWindow by remember { mutableStateOf(TimeWindowFilter.ALL_TIME) }
-    val items = remember(selectedWindow) { mockItemsFor(selectedWindow) }
+    val records by viewModel.records.collectAsStateWithLifecycle()
+    val items = remember(records, selectedWindow) {
+        records.filter { selectedWindow.includes(it.capturedAt) }.map { it.toMockItem() }
+    }
     val stats = remember(items) { computeStats(items) }
 
     LazyColumn(
