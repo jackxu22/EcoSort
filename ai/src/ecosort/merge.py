@@ -13,8 +13,8 @@ Two rules this module exists to enforce:
 
 from __future__ import annotations
 
+import hashlib
 import os
-import random
 import shutil
 from collections import Counter
 from dataclasses import dataclass
@@ -369,8 +369,18 @@ def apply_class_caps(
             total[cid] = total.get(cid, 0) + n
     before = dict(total)
 
-    order = list(range(len(unique)))
-    random.Random(seed).shuffle(order)
+    # The order images are considered in, keyed on each image's own content
+    # hash and NOT on its position in the list. It used to be a shuffle of
+    # range(len(unique)): same seed, but a list one image longer gives a
+    # completely different permutation, so adding a source with no fruit in it
+    # at all silently re-drew which fruit and food_waste images trained. Seen
+    # on 2026-09-22 as 50 images an experiment could not account for. Ranked
+    # this way, an image that cannot be dropped -- one holding any uncapped
+    # class -- never moves the decision for any image that can.
+    def rank(i: int) -> bytes:
+        return hashlib.sha256(f"{seed}:{unique[i][0]}".encode()).digest()
+
+    order = sorted(range(len(unique)), key=rank)
 
     dropped: set[int] = set()
     for idx in order:
