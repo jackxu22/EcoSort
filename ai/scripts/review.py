@@ -414,6 +414,28 @@ def apply() -> int:
     return 0
 
 
+def directed_rule(tag: str, classes: set[str]) -> tuple[str, str] | None:
+    """`food_can=aluminium_can` -> ("food_can", "aluminum_can").
+
+    A bare class tag says what the boxes should be and leaves the script to
+    read off what they are, which only works when they are all one class. An
+    image holding a food_can and a fruit cannot say it that way, and guessing
+    is exactly what --relabel refuses to do. Writing both sides states it.
+
+    Either side may be an alias. Returns None for anything that is not a
+    correction between two known classes, so an ordinary tag with an `=` in
+    it is reported as unrecognised rather than acted on.
+    """
+    if "=" not in tag:
+        return None
+    src, _, tgt = tag.partition("=")
+    src = RELABEL_ALIASES.get(src.strip(), src.strip())
+    tgt = RELABEL_ALIASES.get(tgt.strip(), tgt.strip())
+    if src in classes and tgt in classes and src != tgt:
+        return src, tgt
+    return None
+
+
 def relabel() -> int:
     """Turn class tags into ai/data/relabel.txt, then apply it to every tree.
 
@@ -438,7 +460,8 @@ def relabel() -> int:
     sources = {d.parent.name for d in find_export_dirs(paths.path("data_root") / "raw")}
     known = STRUCTURAL_TAGS | sources | classes | set(RELABEL_ALIASES)
 
-    unknown = {t: n for t, n in dataset.count_sample_tags().items() if t.strip() not in known}
+    unknown = {t: n for t, n in dataset.count_sample_tags().items()
+               if t.strip() not in known and directed_rule(t.strip(), classes) is None}
     if unknown:
         print(f"{TAG} tags this script does not recognise, ignored: {unknown}")
         print(f"{TAG} a relabel tag must name a class in classes.yaml, or be one of "
@@ -452,7 +475,7 @@ def relabel() -> int:
     for sample in dataset.select_fields(["filepath", "tags", "ground_truth"]).iter_samples():
         tags = {t.strip() for t in sample.tags}
         targets = {RELABEL_ALIASES.get(t, t) for t in tags if RELABEL_ALIASES.get(t, t) in classes}
-        if not targets:
+        if not targets and not any(directed_rule(t, classes) for t in tags):
             continue
         if REJECT_TAG in tags:
             # Being removed anyway; correcting it first would be noise in the
@@ -460,13 +483,26 @@ def relabel() -> int:
             skipped_reject += 1
             continue
         name = Path(sample.filepath).name
+        present = {d.label for d in (sample.ground_truth.detections if sample.ground_truth else [])}
+
+        # A correction written in full needs nothing read off the image.
+        stated = dict(filter(None, (directed_rule(t, classes) for t in tags)))
+        if stated:
+            missing = sorted(set(stated) - present)
+            if missing:
+                ambiguous.append(f"{name}: tagged {stated}, but holds no {', '.join(missing)}")
+                continue
+            rules[sha256_of(Path(sample.filepath))] = stated
+            for src, tgt in stated.items():
+                tally[f"{src} -> {tgt}"] = tally.get(f"{src} -> {tgt}", 0) + 1
+            continue
+
         if len(targets) > 1:
             ambiguous.append(f"{name}: tagged {sorted(targets)}")
             continue
 
         target = targets.pop()
-        present = {d.label for d in (sample.ground_truth.detections if sample.ground_truth else [])}
-        present.discard(target)
+        present = present - {target}
         if not present:
             continue  # nothing to correct: already that class, or no boxes
         if len(present) > 1:
