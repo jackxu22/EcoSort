@@ -37,7 +37,11 @@ def parser(
     them --split only names the output directory and anything goes; the
     train/val cut is made later, by 07_merge_split.py.
     """
-    ap = argparse.ArgumentParser(description=doc)
+    # Raw, so the docstring's command examples and tables survive --help
+    # instead of being reflowed into one paragraph.
+    ap = argparse.ArgumentParser(
+        description=doc, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     if split_choices:
         ap.add_argument("--split", default=default_split, choices=split_choices)
     else:

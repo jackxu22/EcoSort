@@ -30,6 +30,9 @@ ai/data/*
 # run at all, because roboflow.py treats a missing novelty file as fatal
 # rather than importing 14,466 images to find 1,992.
 !ai/data/roboflow_novelty.txt
+# The same, for the second Roboflow project. Every source probed with
+# ai/scripts/probe_source.py writes one of these and needs its own line here.
+!ai/data/roboflow_plastic_novelty.txt
 # Class corrections made by eye, where a source class is broader than the
 # EcoSort class it was mapped to. Without this line the corrections reach
 # nobody, and worse than the other three: they are applied by rewriting label

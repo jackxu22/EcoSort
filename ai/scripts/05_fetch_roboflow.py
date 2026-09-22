@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
-"""Import the Roboflow export into raw/, resizing on the way in.
+"""Import a Roboflow export into raw/, resizing on the way in.
 
-This script does not download anything. Get the export first -- 16.5 GB
-unpacked, so it is a separate step:
+One script for every Roboflow project; --source picks which. The projects are
+listed, with what is specific to each, in EXPORTS in ecosort/sources/roboflow.py.
 
-    https://universe.roboflow.com/goeys-workspace/ai-smart-recycling-assitant
-    unzip it into <data_root>/zoo/roboflow/
+    roboflow          ai-smart-recycling-assitant (the default)
+    roboflow_plastic  plastic-jsgxs-b58ov
 
-Then:
+This script does not download anything. Get the export first, and unzip it
+into <data_root>/zoo/<source>/ -- the directory holding data.yaml, one level
+down. Then probe it before importing, because the import refuses to run
+without the novelty file the probe writes:
 
-    python ai/scripts/05_fetch_roboflow.py --dry-run   # funnel only, no writes
-    python ai/scripts/05_fetch_roboflow.py             # import
+    python ai/scripts/probe_source.py <source> --write
+    python ai/scripts/05_fetch_roboflow.py --source <source> --dry-run
+    python ai/scripts/05_fetch_roboflow.py --source <source>
 
 Unlike 01-04 this does not go through FiftyOne, and it resizes as it writes.
 Both are deliberate and both are explained in ecosort/sources/roboflow.py --
 in short, the archive does not fit in RAM at full size, and the resize has to
-happen in the same pass that reads the verdicts, because resizing changes the
-hash the verdicts are keyed on.
+happen after the novelty lookup, because resizing changes the hash it is
+keyed on.
 """
 
 from __future__ import annotations
@@ -35,14 +39,21 @@ def main() -> int:
     # by 07_merge_split.py.
     ap = _fetch_cli.parser(__doc__)
     ap.add_argument(
+        "--source",
+        default="roboflow",
+        choices=sorted(roboflow.EXPORTS),
+        help="which Roboflow project to import",
+    )
+    ap.add_argument(
         "--dry-run",
         action="store_true",
         help="report the funnel and write nothing, to check the mapping first",
     )
     args = ap.parse_args()
 
-    out_dir = _fetch_cli.out_dir(args, roboflow.SOURCE)
-    print(f"{TAG} {roboflow.WORKSPACE} -> {out_dir}")
+    export = roboflow.EXPORTS[args.source]
+    out_dir = _fetch_cli.out_dir(args, export.source)
+    print(f"{TAG} {export.workspace} -> {out_dir}")
     print(f"{TAG} longest edge capped at {roboflow.MAX_SIDE}px")
 
     roboflow.fetch(
@@ -51,6 +62,7 @@ def main() -> int:
         max_samples=args.max_samples,
         seed=args.seed,
         dry_run=args.dry_run,
+        source=export.source,
     )
     return 0
 

@@ -94,7 +94,8 @@ data:
 	$(PY_TRAIN) ai/scripts/02_fetch_taco.py
 	$(PY_TRAIN) ai/scripts/03_fetch_hf_garbage.py
 	$(PY_TRAIN) ai/scripts/04_fetch_drinking_waste.py
-	$(PY_TRAIN) ai/scripts/05_fetch_roboflow.py
+	$(PY_TRAIN) ai/scripts/05_fetch_roboflow.py --source roboflow
+	$(PY_TRAIN) ai/scripts/05_fetch_roboflow.py --source roboflow_plastic
 	$(PY_TRAIN) ai/scripts/07_merge_split.py
 
 # COCO is `enabled: false` in label_map.yaml -- its `bottle` and `cup` classes

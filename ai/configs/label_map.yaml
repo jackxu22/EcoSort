@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.11.0"
+version: "0.12.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
 # than at fetch time -- the fetchers run independently and none of them knows
@@ -382,6 +382,70 @@ sources:
     #   straw                    class removed in 0.7.0
     #   plastic_bottle_cap       class removed in 0.7.0
     #   plastic_cultery          class removed in 0.7.0 (source's spelling)
+
+  roboflow_plastic:
+    enabled: true
+    # goeys-workspace/plastic-jsgxs-b58ov, CC BY 4.0, added 2026-09-22.
+    # Fetched by 05_fetch_roboflow.py --source roboflow_plastic; what is
+    # specific to it is on its Export in ecosort/sources/roboflow.py.
+    #
+    # 8,468 files, about 1,790 originals. Most were augmented upstream --
+    # rotated with a filled corner, re-lit -- and the export's own README says
+    # "no augmentation", which is true of the export and not of the images.
+    # ai/scripts/probe_source.py joins the copies on embedding distance AND on
+    # Roboflow's filename stem, and ai/data/roboflow_plastic_novelty.txt holds
+    # the result; the fetcher imports only what that file calls new. Probed
+    # before the mapping was decided, which is the order the Roboflow round
+    # established the hard way.
+    #
+    # Decided by the user on 2026-09-22, after 24 random originals of each of
+    # the two uncertain classes were drawn and looked at:
+    map:
+      plastic bottle: plastic_bottle
+      #
+      # Carrier bags and film: white supermarket bags with printed logos,
+      # green bags, all crumpled on a floor or a chair. Not one crisp packet in
+      # the sample, which is the thing that would have made this wrong --
+      # snack_bag is split out of plastic_bag on purpose. Note the objects are
+      # few: the same handful of bags reshot on many backgrounds.
+      plastic bag: plastic_bag
+      #
+      # Rigid clear and translucent PP/PET takeaway boxes and ribbed clamshell
+      # trays -- the definition of plastic_food_container. No foam in the
+      # sample, and no bottles. BUT about a fifth of it was product
+      # photography: stock images with watermarks, marketplace listings with
+      # "650ml" and dimension callouts drawn on, one catalog grid of nine
+      # products that includes a cup, and one near-blank frame with a box
+      # drawn on it. The mapping is right; those images are not. Reviewed by
+      # hand in review.py after import, 149 originals, before any carve.
+      plastic container: plastic_food_container
+
+    # --- Discarded outright: 4 of the source's 7 classes ------------------
+    # Absent from `map`, so the fetcher drops these boxes, and an image left
+    # with nothing is dropped whole.
+    #
+    #   plastic cup       classes.yaml 0.7.0 deleted these three. After
+    #   plastic straw     de-duplication this source holds about 46, 49 and
+    #   plastic utensil   47 originals of them -- straw and cutlery would still
+    #                     sit under the 30-instance floor, and plastic_cup
+    #                     failed to learn on 201 boxes. Not a reason to revive
+    #                     them, and not the supervisor's direction.
+    #   object            no class, no material; 15 originals
+    #
+    # One original holds a kept class and a discarded one together; it keeps
+    # the image and loses the discarded box, the tolerance the roboflow block
+    # above accepts for 30 images.
+    #
+    # No `filters:` override, and measured rather than assumed. On the dry run
+    # the global bounds took 1 box under min_box_area and 23 over max_box_area
+    # -- close-ups filling more than 90% of the frame -- out of 1,492 mapped
+    # boxes, and left one image holding an unlabelled object. The roboflow
+    # block raises max_box_area to 0.98 for exactly this kind of close-up; at
+    # 1.6% of this source it was not worth a second exception.
+    #
+    # Imported: 1,233 images, 1,468 boxes -- plastic_bottle 821, plastic_bag
+    # 470, plastic_food_container 177. 1,480 of the 2,056 boxes the import saw
+    # were segmentation polygons, reduced to their bounding boxes.
 
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.

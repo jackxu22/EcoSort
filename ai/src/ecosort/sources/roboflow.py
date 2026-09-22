@@ -1,4 +1,17 @@
-"""Roboflow's AI-Smart Recycling Assitant -> EcoSort's classes, YOLOv5 export.
+"""Roboflow YOLO exports -> EcoSort's classes, YOLOv5 export.
+
+Serves every Roboflow project imported so far, each described by one `Export`
+in EXPORTS below. They share everything that is about the FORMAT -- a
+data.yaml, train/valid/test folders, polygons mixed in with boxes, images
+that need resizing on the way in, and a novelty file saying which images are
+worth importing. What differs per project is small and listed on the Export:
+its class list, its novelty file, and whether any class is decided image by
+image instead of by name. Add a project there, not in a new module.
+
+    roboflow          ai-smart-recycling-assitant, below
+    roboflow_plastic  plastic-jsgxs-b58ov, added 2026-09-22 -- see its Export
+
+The account below is the first one's, and is why the machinery exists.
 
 goeys-workspace/ai-smart-recycling-assitant, CC BY 4.0. 14,466 images already
 annotated in YOLO format across 25 classes, of which only 1,992 carry anything
@@ -53,12 +66,16 @@ from pathlib import Path
 import yaml
 
 from ecosort.classes import class_to_id, load_classes
-from ecosort.integrity import NOVELTY_KEEP, read_novelty, read_verdicts
+from ecosort.integrity import (
+    DATA_DIR,
+    NOVELTY_KEEP,
+    NOVELTY_PATH,
+    VERDICTS_PATH,
+    read_novelty,
+    read_verdicts,
+)
 from ecosort.paths import ensure_fiftyone_env
 from ecosort.sources import LabelMap, mapping_for, prepare_export_dir
-
-SOURCE = "roboflow"
-WORKSPACE = "goeys-workspace/ai-smart-recycling-assitant"
 
 # The longest edge any image may carry into raw/. See the module docstring for
 # why this is not optional. 1280 is chosen against imgsz=320 training: four
@@ -91,6 +108,59 @@ EXPECTED_CLASSES = (
 # a box of either class with no verdict is dropped rather than guessed at.
 PER_IMAGE_CLASSES = frozenset({"can", "plastic_box"})
 
+# plastic-jsgxs-b58ov's data.yaml, in its order. Guarded exactly as above.
+PLASTIC_CLASSES = (
+    "object", "plastic bag", "plastic bottle", "plastic container",
+    "plastic cup", "plastic straw", "plastic utensil",
+)
+
+
+@dataclass(frozen=True)
+class Export:
+    """One Roboflow project: what is specific to it, and nothing else.
+
+    `source` is used everywhere the project is named -- its key in
+    label_map.yaml, zoo/<source>/, raw/<source>/ -- and must be the same
+    string in all of them. The one source where those drifted apart
+    (openimages_v7 vs openimages) needs a comment at every call site to stop
+    someone passing the wrong one.
+    """
+
+    source: str
+    workspace: str
+    expected_classes: tuple[str, ...]
+    novelty_path: Path
+    per_image_classes: frozenset[str] = frozenset()
+    verdicts_path: Path | None = None
+
+
+EXPORTS = {
+    "roboflow": Export(
+        source="roboflow",
+        workspace="goeys-workspace/ai-smart-recycling-assitant",
+        expected_classes=EXPECTED_CLASSES,
+        novelty_path=NOVELTY_PATH,
+        per_image_classes=PER_IMAGE_CLASSES,
+        verdicts_path=VERDICTS_PATH,
+    ),
+    # 8,468 files that are about 1,790 photographs. Most were augmented
+    # upstream -- rotated with filled corners, re-lit -- before they reached
+    # this export, whose own README says no augmentation was applied, which
+    # is true of the export and not of the images. The embedding pass at 0.2
+    # caught about 77% of the copies; the rest share a Roboflow filename stem
+    # and were caught on that instead. See ai/scripts/probe_source.py.
+    #
+    # No per-image classes: nothing here is ambiguous by name the way `can`
+    # and `plastic_box` were. What IS here that EcoSort no longer has -- cup,
+    # straw, utensil -- is simply unmapped, and label_map.yaml says why.
+    "roboflow_plastic": Export(
+        source="roboflow_plastic",
+        workspace="goeys-workspace/plastic-jsgxs-b58ov",
+        expected_classes=PLASTIC_CLASSES,
+        novelty_path=DATA_DIR / "roboflow_plastic_novelty.txt",
+    ),
+}
+
 
 @dataclass
 class Funnel:
@@ -102,6 +172,7 @@ class Funnel:
     dropped by an area bound nobody had checked against that source.
     """
 
+    export: Export
     images_seen: int = 0
     images_redundant: int = 0
     images_unknown_novelty: int = 0
@@ -123,7 +194,7 @@ class Funnel:
     per_class: Counter = field(default_factory=Counter)
 
     def report(self) -> None:
-        p = f"[{SOURCE}]"
+        p = f"[{self.export.source}]"
         print(f"{p} images: {self.images_seen} seen")
         print(
             f"{p}   {self.images_redundant} dropped, the clustering pass found "
@@ -132,7 +203,7 @@ class Funnel:
         if self.images_unknown_novelty:
             print(
                 f"{p}   {self.images_unknown_novelty} dropped, absent from "
-                f"roboflow_novelty.txt (never clustered)"
+                f"{self.export.novelty_path.name} (never clustered)"
             )
         print(f"{p}   {self.images_duplicate} dropped, byte-identical to one already taken")
         print(f"{p}   {self.images_no_boxes} dropped, nothing left to label")
@@ -147,7 +218,9 @@ class Funnel:
                 f"segmentation polygon to its bounding box"
             )
         print(f"{p}   {self.boxes_discarded_class} in a class mapped nowhere")
-        print(f"{p}   {self.boxes_no_verdict} can/plastic_box with no per-image verdict")
+        if self.export.per_image_classes:
+            names = "/".join(sorted(self.export.per_image_classes))
+            print(f"{p}   {self.boxes_no_verdict} {names} with no per-image verdict")
         print(f"{p}   {self.boxes_below_min_area} under min_box_area")
         print(f"{p}   {self.boxes_above_max_area} over max_box_area")
         if self.boxes_degenerate:
@@ -162,7 +235,7 @@ class Funnel:
             # the object is background, which is worse than the imbalance".
             # The bounds are global and this source is where the small objects
             # live, so the count is printed rather than buried. If it is large,
-            # the roboflow block in label_map.yaml can carry its own `filters:`
+            # this source's block in label_map.yaml can carry its own `filters:`
             # override -- that mechanism exists for exactly this.
             print(
                 f"{p} NOTE: {self.images_stripped} kept image(s) lost a box to the "
@@ -173,19 +246,19 @@ class Funnel:
             print(f"{p}   {name:<24} {n:5d}")
 
 
-def export_dir() -> Path:
-    """The unpacked Roboflow export under <zoo>/roboflow/.
+def export_dir(export: Export) -> Path:
+    """The unpacked export under <zoo>/<source>/.
 
     Globbed rather than named: the directory carries the project's display
     name, spaces and all, and that name changes when the export is regenerated.
     """
-    zoo = Path(ensure_fiftyone_env()["FIFTYONE_DATASET_ZOO_DIR"]) / SOURCE
+    zoo = Path(ensure_fiftyone_env()["FIFTYONE_DATASET_ZOO_DIR"]) / export.source
     found = [d for d in sorted(zoo.glob("*")) if d.is_dir() and (d / "data.yaml").is_file()]
     if not found:
         raise FileNotFoundError(
             f"no unpacked Roboflow export under {zoo}. Download the YOLO26 zip "
-            f"from https://universe.roboflow.com/{WORKSPACE} and unzip it there. "
-            f"The export directory is the one holding data.yaml."
+            f"from https://universe.roboflow.com/{export.workspace} and unzip it "
+            f"there. The export directory is the one holding data.yaml."
         )
     if len(found) > 1:
         raise RuntimeError(
@@ -196,29 +269,32 @@ def export_dir() -> Path:
     return found[0]
 
 
-def source_classes(root: Path) -> tuple[str, ...]:
+def source_classes(
+    root: Path, expected: tuple[str, ...] = EXPECTED_CLASSES
+) -> tuple[str, ...]:
     """Class id -> name, read from the export's data.yaml and verified.
 
     The ids inside every label file index into this list. If it stops matching
-    EXPECTED_CLASSES the review is invalid rather than merely stale, so this
-    raises instead of warning.
+    `expected` the review is invalid rather than merely stale, so this raises
+    instead of warning.
     """
     doc = yaml.safe_load((root / "data.yaml").read_text(encoding="utf-8-sig")) or {}
     names = doc.get("names")
     if not isinstance(names, list) or not names:
         raise ValueError(f"{root / 'data.yaml'} has no usable `names` list")
     names = tuple(str(n) for n in names)
-    if names != EXPECTED_CLASSES:
-        added = sorted(set(names) - set(EXPECTED_CLASSES))
-        gone = sorted(set(EXPECTED_CLASSES) - set(names))
+    if names != expected:
+        added = sorted(set(names) - set(expected))
+        gone = sorted(set(expected) - set(names))
         raise RuntimeError(
             f"{root / 'data.yaml'} does not match the reviewed export.\n"
             f"  added:     {added or 'none'}\n"
             f"  removed:   {gone or 'none'}\n"
             f"  reordered: {not added and not gone}\n"
             f"Every id in every label file indexes this list, and "
-            f"roboflow_verdicts.txt was written against the old one. Re-run "
-            f"ai/scripts/roboflow_review.py before importing."
+            f"the novelty file -- and for `roboflow`, roboflow_verdicts.txt -- "
+            f"was written against the old one. Re-run "
+            f"ai/scripts/probe_source.py <source> before importing."
         )
     return names
 
@@ -350,30 +426,36 @@ def fetch(
     label_map: LabelMap | None = None,
     seed: int = 0,
     dry_run: bool = False,
+    source: str = "roboflow",
 ) -> Path:
-    """Import the Roboflow export into raw/, resizing on the way in."""
-    lm, mapping = mapping_for(SOURCE, label_map)
+    """Import one Roboflow export into raw/, resizing on the way in."""
+    if source not in EXPORTS:
+        raise ValueError(f"unknown Roboflow source {source!r}; known: {sorted(EXPORTS)}")
+    export = EXPORTS[source]
+    lm, mapping = mapping_for(export.source, label_map)
 
-    overlap = sorted(set(mapping) & PER_IMAGE_CLASSES)
+    overlap = sorted(set(mapping) & export.per_image_classes)
     if overlap:
         raise RuntimeError(
-            f"label_map.yaml maps {overlap} for {SOURCE}, but those classes are "
-            f"decided per image in roboflow_verdicts.txt. A name-level mapping "
+            f"label_map.yaml maps {overlap} for {export.source}, but those classes "
+            f"are decided per image in {export.verdicts_path.name}. A name-level mapping "
             f"would override nothing and mislead everyone reading the file -- "
             f"remove them from the map."
         )
 
-    root = export_dir()
-    names = source_classes(root)
+    root = export_dir(export)
+    names = source_classes(root, export.expected_classes)
     unknown = sorted(set(mapping) - set(names))
     if unknown:
         raise ValueError(
-            f"label_map.yaml maps {SOURCE} classes that do not exist in the "
+            f"label_map.yaml maps {export.source} classes that do not exist in the "
             f"export: {unknown}"
         )
 
-    verdicts = read_verdicts()
-    if not verdicts:
+    # Only a project with per-image classes has a verdicts file, and for that
+    # project it is required: without it every box of those classes drops.
+    verdicts = read_verdicts(export.verdicts_path) if export.verdicts_path else {}
+    if export.per_image_classes and not verdicts:
         raise RuntimeError(
             "roboflow_verdicts.txt is empty or missing. Every `can` and "
             "`plastic_box` box would be dropped and the review would be lost; "
@@ -385,19 +467,19 @@ def fetch(
     # clean up after it: measured, it let 399 known-redundant images through,
     # because augmented copies sit further apart in embedding space than the
     # threshold allows for. See NOVELTY_PATH in ecosort.integrity.
-    novelty = read_novelty()
+    novelty = read_novelty(export.novelty_path)
     if not novelty:
         raise RuntimeError(
-            "roboflow_novelty.txt is empty or missing, so nothing says which of "
-            "this source's images are new. Importing it whole puts roughly six "
-            "redundant images in raw/ for every useful one, and the "
-            "near-duplicate pass does not catch them all. Generate it with "
-            "ai/scripts/roboflow_review.py --export-novelty."
+            f"{export.novelty_path.name} is empty or missing, so nothing says "
+            f"which of this source's images are new. Roboflow exports are the "
+            f"most redundant sources here -- 86% and 79% so far -- and the "
+            f"near-duplicate pass does not catch augmented copies. Generate it "
+            f"with ai/scripts/probe_source.py {export.source} --write."
         )
 
-    filters = lm.filters_for(SOURCE)
+    filters = lm.filters_for(export.source)
     to_id = class_to_id()
-    funnel = Funnel()
+    funnel = Funnel(export)
 
     images = []
     for source_split in SOURCE_SPLITS:
@@ -429,7 +511,7 @@ def fetch(
         funnel.images_seen += 1
 
         # The zoo hash: the source bytes, before anything resizes them. This is
-        # the key both roboflow_verdicts.txt and roboflow_novelty.txt use.
+        # the key the novelty file and any verdicts file use.
         digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
 
         # Novelty first, so the redundant 86% costs one hash and nothing else --
@@ -459,7 +541,7 @@ def fetch(
         kept: list[tuple[int, float, float, float, float]] = []
         stripped = False
         for source_class, cx, cy, w, h in raw_boxes:
-            if source_class in PER_IMAGE_CLASSES:
+            if source_class in export.per_image_classes:
                 target = rules.get(source_class)
                 if target is None:
                     funnel.boxes_no_verdict += 1
@@ -527,7 +609,7 @@ def fetch(
     funnel.report()
 
     if dry_run:
-        print(f"[{SOURCE}] dry run; nothing written")
+        print(f"[{export.source}] dry run; nothing written")
         return out
 
     # names comes from load_classes(), never from a list written out here --
@@ -552,5 +634,5 @@ def fetch(
             f"expected {funnel.images_written} images and label files in {out}, "
             f"found {written} and {labels}"
         )
-    print(f"[{SOURCE}] exported {written} images / {labels} label files -> {out}")
+    print(f"[{export.source}] exported {written} images / {labels} label files -> {out}")
     return out
