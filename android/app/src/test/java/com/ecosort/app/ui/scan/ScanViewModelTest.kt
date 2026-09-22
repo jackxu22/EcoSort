@@ -63,10 +63,13 @@ class ScanViewModelTest {
         override suspend fun detect(image: Bitmap): List<Detection> = emptyList()
     }
 
+    private val scanModePreferences = FakeScanModePreferences()
+
     private fun viewModel() = ScanViewModel(
         repository = repository,
         detector = detector,
         userRepository = userRepository,
+        scanModePreferences = scanModePreferences,
         ioDispatcher = UnconfinedTestDispatcher(),
         clock = clock,
     )
@@ -341,6 +344,54 @@ class ScanViewModelTest {
         viewModel.setMode(ScanMode.LEARN)
 
         assertEquals(ScanMode.LEARN, viewModel.uiState.value.mode)
+    }
+
+    /** SCRUM-61: a cold start reopens on whichever mode was last chosen. */
+    @Test
+    fun mode_restoresWhateverWasPersisted() = runTest {
+        scanModePreferences.setMode(ScanMode.LEARN)
+
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        assertEquals(ScanMode.LEARN, viewModel.uiState.value.mode)
+    }
+
+    /** SCRUM-61: a user-initiated switch writes through so the next cold start finds it. */
+    @Test
+    fun setMode_writesThroughToPreferences() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.setMode(ScanMode.LEARN)
+
+        assertEquals(ScanMode.LEARN, scanModePreferences.stored.value)
+    }
+
+    /**
+     * SCRUM-54's whole point: a real camera feed left running behind Learn
+     * Mode must not silently write Quick-style auto-saved records. Quick Mode
+     * right after must still work -- proving the router recovers cleanly
+     * rather than latching into a broken state.
+     */
+    @Test
+    fun learnMode_suppressesAutoSaveButQuickModeStillWorksAfterSwitchingBack() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.setMode(ScanMode.LEARN)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.95f)))
+        assertEquals(0, repository.records.first().size)
+        // The overlay still reflects what the camera found -- only persistence
+        // is withheld in Learn Mode.
+        assertEquals(listOf("plastic"), viewModel.uiState.value.detections.map { it.label })
+
+        viewModel.setMode(ScanMode.QUICK)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.95f)))
+        assertEquals(1, repository.records.first().size)
     }
 
     // --- level-up celebration (SCRUM-62) --------------------------------------
