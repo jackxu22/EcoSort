@@ -28,6 +28,8 @@ import com.ecosort.app.data.sync.WorkManagerSyncScheduler
 import com.ecosort.app.ml.LiteRtWasteDetector
 import com.ecosort.app.ml.StubWasteDetector
 import com.ecosort.app.ml.WasteDetector
+import com.ecosort.app.ui.scan.DataStoreScanModePreferences
+import com.ecosort.app.ui.scan.ScanModePreferences
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -55,6 +57,9 @@ interface AppContainer {
      */
     val syncEngine: SyncEngine
     val syncScheduler: SyncScheduler
+
+    /** Where the Scan tab's Quick/Learn toggle survives a restart (SCRUM-61). */
+    val scanModePreferences: ScanModePreferences
 
     /**
      * Firebase clients are surfaced here rather than imported directly by
@@ -178,6 +183,10 @@ class DefaultAppContainer(context: Context) : AppContainer {
     // caller actually reads `container.auth` / `container.firestore`.
     override val auth: FirebaseAuth by lazy { FirebaseProvider.auth }
     override val firestore: FirebaseFirestore by lazy { FirebaseProvider.firestore }
+
+    override val scanModePreferences: ScanModePreferences by lazy {
+        DataStoreScanModePreferences(appContext)
+    }
 
     private companion object {
         const val TAG = "EcoSort"
