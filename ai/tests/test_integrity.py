@@ -21,6 +21,7 @@ from ecosort.integrity import (
     compare_raw_fingerprint,
     format_raw_fingerprint,
     library_fingerprint,
+    merge_relabels,
     read_coverage,
     read_raw_fingerprint,
     read_novelty,
@@ -726,6 +727,28 @@ def test_relabels_parse(tmp_path):
     f.write_text(f"# note\n{a}  plastic_bottle=plastic_bag\n", encoding="utf-8")
 
     assert read_relabels(f) == {a: {"plastic_bottle": "plastic_bag"}}
+
+
+def test_a_new_review_round_adds_to_the_recorded_relabels():
+    """The bug this guards: --relabel rewrote relabel.txt from the tags on
+    the dataset, and --build does not carry class tags over, so a second
+    round would have dropped all 61 corrections from the first."""
+    a, b = "a" * 64, "b" * 64
+    recorded = {a: {"plastic_bottle": "plastic_bag"}}
+    merged = merge_relabels(recorded, {b: {"food_can": "aluminum_can"}})
+    assert merged == {a: {"plastic_bottle": "plastic_bag"}, b: {"food_can": "aluminum_can"}}
+
+
+def test_retagging_an_image_the_same_way_is_fine():
+    a = "a" * 64
+    rule = {a: {"food_can": "aluminum_can"}}
+    assert merge_relabels(rule, rule) == rule
+
+
+def test_correcting_an_image_a_second_way_is_refused():
+    a = "a" * 64
+    with pytest.raises(ValueError, match="already corrected"):
+        merge_relabels({a: {"food_can": "aluminum_can"}}, {a: {"aluminum_can": "food_can"}})
 
 
 def test_applying_rewrites_only_the_named_class(tmp_path):

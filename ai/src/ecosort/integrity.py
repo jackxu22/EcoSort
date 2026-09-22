@@ -466,6 +466,31 @@ def read_relabels(path: Path = RELABEL_PATH) -> dict[str, dict[str, str]]:
     return read_verdicts(path)
 
 
+def merge_relabels(
+    recorded: dict[str, dict[str, str]], tagged: dict[str, dict[str, str]]
+) -> dict[str, dict[str, str]]:
+    """The recorded corrections plus the newly tagged ones.
+
+    A review round adds to relabel.txt and never replaces it. Once the review
+    dataset is rebuilt the class tags are gone -- `--build` does not carry them
+    over -- so the file is the only record left, and rewriting it from the tags
+    of the current round would silently drop every earlier correction.
+
+    An image already corrected one way and now tagged another is refused
+    rather than resolved: stacking a second rule on an image whose label file
+    was already rewritten by the first can cycle between the two on re-apply.
+    """
+    out = {digest: dict(rule) for digest, rule in recorded.items()}
+    for digest, rule in tagged.items():
+        if digest in out and out[digest] != rule:
+            raise ValueError(
+                f"{digest[:12]}... is already corrected as {out[digest]}, and is now "
+                f"tagged {rule}. Resolve it in relabel.txt by hand."
+            )
+        out[digest] = dict(rule)
+    return out
+
+
 def read_novelty(path: Path = NOVELTY_PATH) -> dict[str, str]:
     """image hash -> clustering verdict, from a novelty file.
 

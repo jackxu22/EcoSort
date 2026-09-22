@@ -45,6 +45,7 @@ from ecosort.integrity import (
     append_excluded_manual,
     format_raw_fingerprint,
     read_excluded_manual,
+    merge_relabels,
     read_relabels,
     sha256_of,
     source_fingerprints,
@@ -63,6 +64,7 @@ REJECT_TAG = "reject"
 # are quicker to type than the real name.
 RELABEL_ALIASES = {
     "plastic_container": "plastic_food_container",
+    "aluminium_can": "aluminum_can",
 }
 
 # Tags that structure the review rather than instructing it. Anything outside
@@ -492,6 +494,22 @@ def relabel() -> int:
         print(f"{TAG} no class tags to record")
         return 0
 
+    # Added to what is recorded, never instead of it: see merge_relabels.
+    recorded = read_relabels()
+    try:
+        merged = merge_relabels(recorded, rules)
+    except ValueError as e:
+        print(f"{TAG} {e}", file=sys.stderr)
+        print(f"{TAG} Nothing written.", file=sys.stderr)
+        return 1
+    added = len(merged) - len(recorded)
+    print(f"{TAG} {len(recorded)} correction(s) already recorded, {added} new")
+    rules = merged
+    tally = {}
+    for rule in rules.values():
+        for src, tgt in rule.items():
+            tally[f"{src} -> {tgt}"] = tally.get(f"{src} -> {tgt}", 0) + 1
+
     header = [
         "# Corrections to a class a source got wrong, decided by looking.",
         "#",
@@ -501,11 +519,13 @@ def relabel() -> int:
         "# roboflow_verdicts.txt and roboflow_novelty.txt use. Mixing the two",
         "# spaces misses every lookup without raising.",
         "#",
-        "# These exist because two source classes are broader than the EcoSort",
+        "# These exist because some source classes are broader than the EcoSort",
         "# class they were mapped to, and no name-level table can fix that:",
         "# hf_garbage's `Plastic` is a material and covers containers and bags",
-        "# as well as bottles, and openimages' `Box` is the shape-labelled",
-        "# mapping 0002 has always flagged.",
+        "# as well as bottles, openimages' `Box` is the shape-labelled mapping",
+        "# 0002 has always flagged, and openimages' `Tin can` -> food_can sweeps",
+        "# in drink cans -- 50 of the 85 Open Images food_can images in the",
+        "# 2026-09-22 held-out plan were aluminium drink cans.",
         "#",
         "# Applied by rewriting label files in raw/ and in the held-out tree.",
         "# Nothing fingerprints a label file, so this disturbs no exclusion list,",
