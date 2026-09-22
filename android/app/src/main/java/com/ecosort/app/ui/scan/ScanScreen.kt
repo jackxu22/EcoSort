@@ -63,6 +63,7 @@ import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
 import com.ecosort.app.model.Detection
 import com.ecosort.app.model.GamificationTier
+import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
@@ -192,6 +193,17 @@ fun ScanScreen(
                         detection = detection,
                         autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
                         onSave = { viewModel.saveDetection(detection) },
+                    )
+                }
+
+                // Oldest first, each with its own 5-second window
+                // (ScanViewModel.expirePendingUndoAfterWindow) -- several
+                // detections logged in quick succession get independent rows
+                // and independent timers rather than sharing one.
+                uiState.pendingUndos.forEach { record ->
+                    UndoRow(
+                        record = record,
+                        onUndo = { viewModel.undoSave(record) },
                     )
                 }
 
@@ -461,6 +473,47 @@ private fun DetectionCard(
                     Text(stringResource(R.string.scan_save))
                 }
             }
+        }
+    }
+}
+
+/**
+ * One row per record still inside its undo window (WBS 2.4.2). Tapping Undo
+ * removes the row immediately -- the ViewModel treats a stale tap (the window
+ * already closed) as a no-op, so there is no error state to show here.
+ */
+@Composable
+private fun UndoRow(
+    record: ScanRecord,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(
+                    R.string.scan_undo_row_label,
+                    stringResource(record.category.displayNameRes()),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onUndo) {
+            Text(stringResource(R.string.scan_undo))
         }
     }
 }
