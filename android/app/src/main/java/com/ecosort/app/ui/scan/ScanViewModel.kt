@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -72,6 +73,7 @@ class ScanViewModel(
     private val repository: ScanHistoryRepository,
     private val detector: WasteDetector,
     private val userRepository: UserRepository,
+    private val scanModePreferences: ScanModePreferences,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemUTC(),
     private val cooldown: Duration = DEFAULT_COOLDOWN,
@@ -80,6 +82,17 @@ class ScanViewModel(
 
     private val _uiState = MutableStateFlow(ScanUiState())
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
+
+    /**
+     * Owns which mode is active and dispatches each frame's detections
+     * accordingly (SCRUM-54). Starts on QUICK and is corrected to whatever
+     * was persisted the moment the DataStore read in [init] completes; see
+     * [ModeRouter.restore].
+     */
+    private val modeRouter = ModeRouter(
+        scope = viewModelScope,
+        persist = { mode -> scanModePreferences.setMode(mode) },
+    )
 
     /**
      * One-shot level-up celebrations (SCRUM-62).
@@ -111,6 +124,24 @@ class ScanViewModel(
     private var resultsInWindow = 0
 
     init {
+        // Restores the persisted mode once, without re-persisting it -- see
+        // ModeRouter.restore. Until this completes, both the router and
+        // uiState read QUICK -- ScanUiState()'s own default, and also the
+        // mode a fresh install would show, so there is nothing to reconcile
+        // if a frame is analysed before this finishes.
+        //
+        // uiState is updated right here rather than via an ongoing collector
+        // on modeRouter.mode: setMode() below already updates uiState
+        // synchronously the moment the user acts, and a collector would make
+        // that update depend on a coroutine actually getting scheduled --
+        // true in production, but not guaranteed the instant a test dispatcher
+        // expects it.
+        viewModelScope.launch {
+            val persisted = scanModePreferences.mode.first()
+            modeRouter.restore(persisted)
+            _uiState.update { it.copy(mode = persisted) }
+        }
+
         // Live persisted row count, derived from the repository's record stream.
         viewModelScope.launch {
             repository.records
@@ -181,12 +212,31 @@ class ScanViewModel(
                 inferenceFps = measuredFps ?: it.inferenceFps,
             )
         }
-        detections
-            .filter { it.confidence >= CONFIDENCE_THRESHOLD }
-            .forEach { autoSave(it) }
+
+        // The overlay above reflects every frame in either mode -- Learn Mode
+        // still needs live boxes, just concealed ones (ScanScreen handles the
+        // concealment). Auto-save is the part that must not cross modes: only
+        // Quick Mode's consumer persists anything here.
+        modeRouter.route(
+            detections = detections,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            onQuick = { quickDetections, _, _ ->
+                quickDetections
+                    .filter { it.confidence >= CONFIDENCE_THRESHOLD }
+                    .forEach { autoSave(it) }
+            },
+            onLearn = { _, _, _ ->
+                // Learn Mode's own consumer -- the guess-before-reveal flow --
+                // is SCRUM-58/59. Until it lands, a real camera feed running
+                // behind Learn Mode must not silently write Quick-style
+                // records, so this is deliberately a no-op.
+            },
+        )
     }
 
     fun setMode(mode: ScanMode) {
+        modeRouter.setMode(mode)
         _uiState.update { it.copy(mode = mode) }
     }
 
@@ -299,6 +349,7 @@ class ScanViewModel(
                     repository = app.container.scanHistoryRepository,
                     detector = app.container.wasteDetector,
                     userRepository = app.container.userRepository,
+                    scanModePreferences = app.container.scanModePreferences,
                 )
             }
         }
