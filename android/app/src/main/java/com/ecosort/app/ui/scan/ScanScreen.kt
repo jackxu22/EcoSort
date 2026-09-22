@@ -110,6 +110,16 @@ fun ScanScreen(
         }
     }
 
+    // The correct-guess payoff for Learn Mode (WBS 2.4.3): fires once per
+    // reveal that turns out correct. Keyed on the reveal itself (not just
+    // "correct == true") so dismissing and getting a fresh correct reveal
+    // later re-fires it rather than being seen as the same key.
+    LaunchedEffect(uiState.learnReveal) {
+        if (uiState.learnReveal?.correct == true) {
+            playLearnCorrectFeedback(context)
+        }
+    }
+
     celebratedTier?.let { tier ->
         LevelUpDialog(tier = tier, onDismiss = { celebratedTier = null })
     }
@@ -231,7 +241,13 @@ fun ScanScreen(
                 }
             }
             ScanMode.LEARN -> {
-                LearnModeContent(modifier = Modifier.fillMaxWidth())
+                LearnModeContent(
+                    target = uiState.learnTarget,
+                    reveal = uiState.learnReveal,
+                    onGuess = viewModel::submitLearnGuess,
+                    onDismissReveal = viewModel::dismissLearnReveal,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -240,13 +256,14 @@ fun ScanScreen(
             onModeChange = viewModel::setMode,
         )
 
-        if (uiState.mode == ScanMode.QUICK) {
-            Button(
-                onClick = viewModel::simulateDetection,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.scan_simulate))
-            }
+        // Useful as a dev/QA tool in either mode now -- Learn Mode's
+        // guess-before-reveal loop is otherwise only exercisable by pointing
+        // a real camera at a real object.
+        Button(
+            onClick = viewModel::simulateDetection,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.scan_simulate))
         }
     }
 }
