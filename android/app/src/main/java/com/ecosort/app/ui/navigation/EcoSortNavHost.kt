@@ -7,8 +7,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.ecosort.app.ui.auth.LoginScreen
 import com.ecosort.app.ui.auth.RegisterScreen
+import com.ecosort.app.ui.challenge.ChallengeScreen
 import com.ecosort.app.ui.history.HistoryScreen
 import com.ecosort.app.ui.impact.ImpactScreen
+import com.ecosort.app.ui.leaderboard.LeaderboardScreen
 import com.ecosort.app.ui.learn.LearnScreen
 import com.ecosort.app.ui.scan.ScanScreen
 
@@ -25,6 +27,20 @@ object AuthDestinations {
     const val REGISTER = "auth/register"
 }
 
+/**
+ * Routes for the Multi-Sort Challenge and its leaderboard (WBS 2.4.4/2.5,
+ * SCRUM-60/99).
+ *
+ * Pushed from the Learn tab rather than given their own bottom-bar spot, for
+ * the same reason [AuthDestinations] is separate: neither is a place a user
+ * lands on cold start, and giving the bottom bar a route it never needs to
+ * filter out keeps [TopLevelDestination] exactly the four tabs it is.
+ */
+object LearnDestinations {
+    const val CHALLENGE = "learn/challenge"
+    const val LEADERBOARD = "learn/leaderboard"
+}
+
 @Composable
 fun EcoSortNavHost(
     navController: NavHostController,
@@ -36,8 +52,27 @@ fun EcoSortNavHost(
         modifier = modifier,
     ) {
         composable(TopLevelDestination.SCAN.route) { ScanScreen() }
-        composable(TopLevelDestination.LEARN.route) { LearnScreen() }
+        composable(TopLevelDestination.LEARN.route) {
+            LearnScreen(
+                onNavigateToChallenge = { navController.navigate(LearnDestinations.CHALLENGE) },
+                onNavigateToLeaderboard = { navController.navigate(LearnDestinations.LEADERBOARD) },
+            )
+        }
         composable(TopLevelDestination.HISTORY.route) { HistoryScreen() }
+
+        // Pushed from LearnScreen's Multi-Sort Challenge entry card; both pop
+        // back to Learn rather than navigating forward, same as the auth pair
+        // below.
+        composable(LearnDestinations.CHALLENGE) {
+            ChallengeScreen(
+                onNavigateToLeaderboard = {
+                    navController.navigate(LearnDestinations.LEADERBOARD) {
+                        popUpTo(TopLevelDestination.LEARN.route)
+                    }
+                },
+            )
+        }
+        composable(LearnDestinations.LEADERBOARD) { LeaderboardScreen() }
         composable(TopLevelDestination.IMPACT.route) {
             ImpactScreen(
                 onNavigateToLogin = { navController.navigate(AuthDestinations.LOGIN) },
