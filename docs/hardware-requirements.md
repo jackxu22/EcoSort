@@ -32,7 +32,7 @@ not to produce numbers.
 
 | ID | Requirement | Status |
 |----|-------------|--------|
-| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.6259** — below target, and over 12 of 18 classes only |
+| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.885** over 9 of 11 classes — clears the bar on a test set that is not the one the bar was written against; read NFR1 below before quoting it |
 | NFR2 | Performance: ≥30 FPS camera preview with ≥15 FPS inference (frame-skip) on the reference device | inference **~15 FPS, met**; preview rate not measured |
 | NFR3 | Responsiveness: ≤3 s from app launch to first inference | not measured |
 
@@ -49,7 +49,7 @@ leaving a bar the hardware clears trivially.
 |---|---|
 | Measured | ~15 FPS |
 | Device | POCO F6 (see above) |
-| Model | `models/0.1.0`, 18 classes (`classes_version` 0.5.0) |
+| Model | `models/0.1.0` as of 2026-08, 18 classes (`classes_version` 0.5.0) — two class cuts and four retrains ago; the FPS figure has not been re-measured since |
 | Instrument | `AI n fps` readout on the Scan tab, counted over a one-second window in `ScanViewModel` |
 | Duration | short observation only — not a sustained run |
 
@@ -77,14 +77,35 @@ The readout covers the inference half only. The preview rate has to be counted
 where the frames arrive, in `WasteImageAnalyzer.analyze()`, before sampling
 discards half of them.
 
-### NFR1 — measured, below target
+### NFR1 — clears the bar, on a ruler that has changed
 
-`models/0.1.0/model_card.json` records `heldout_map50` **0.6259** and
-`heldout_map50_95` 0.4812, scored over **12 of the 18 classes**; the remaining
-six have no instances in the held-out set and are absent from the average rather
-than scored zero in it. The headline figure is therefore both **below the 0.85
-target** and **not an average over the full class list**. Both facts have to
-appear together wherever it is quoted.
+`models/0.1.0/model_card.json` records `heldout_map50` **0.885** and
+`heldout_map50_95` 0.729 (run `yolo26n_320-8`, 2026-09-23), scored over **9 of
+the 11 classes**. `fruit` and `food_waste` have no held-out instances because
+the carve deliberately skipped them — their labels have never been reviewed and
+whether the classes survive is undecided — so they are absent from the average
+rather than scored zero in it.
+
+**Do not report "NFR1 met" without the sentence that follows it.** The number
+crossed 0.85 at the same moment the test set changed, and most of the movement
+is the test set:
+
+- the held-out set was re-carved on 2026-09-23 and reviewed image by image. It
+  now excludes images crowded with one class and boxes under 2% of the frame,
+  because neither is what a phone held at arm's length sees. `cardboard_box`
+  alone went 0.534 → 0.824 on that change, against a measured recall of 83% on
+  single-box images and 28% on crowded ones — the model did not improve, the
+  question did.
+- it covers 9 classes, not 11, and the two left out were the two worst.
+- `food_can`'s labels were corrected: 615 drink cans that used to be scored
+  under it are `aluminum_can` now.
+
+No comparison with the earlier 0.6259 is available in either direction: each
+model trained on images in the other's held-out set. What the number supports
+is a narrower claim than NFR1 as written — **on one object, correctly
+labelled, large enough to see, the model reaches 0.885 over nine classes** —
+and the honest gap is that no test set in this project was shot on the
+reference device at all. See README.md, "Where the model stands".
 
 ## Delegate note
 

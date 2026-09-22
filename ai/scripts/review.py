@@ -242,11 +242,15 @@ def tag_splits(dataset) -> None:
 def near_duplicates(threshold: float) -> int:
     """Find images that are near-copies of each other and tag them for review.
 
-    merge.dedupe() already removes byte-identical images, and across the four
+    merge.dedupe() already removes byte-identical images, and across the six
     sources it currently finds none. What a hash cannot see is the same photo
     re-encoded, resized or lightly augmented -- which is exactly what happens
     when one public dataset is a re-export of another. Training on both copies
     inflates the held-out score without the model having learnt anything.
+
+    Run it whenever the library grows: 06_carve_heldout.py refuses to carve
+    until the coverage stamp matches the library it is looking at. Last run
+    2026-09-23 over 19,393 images, 5,807 near-duplicates in 1,806 clusters.
 
     This embeds every image and clusters by distance, so those survive. It only
     tags; deciding what to throw out stays a human call, and --apply is what
