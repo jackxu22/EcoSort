@@ -101,6 +101,63 @@ data class UserState(
     }
 
     /**
+     * Reverses [afterScan] for the same scan (WBS 2.4.2's 5-second undo).
+     *
+     * XP and lifetime impact are simple running totals -- [afterScan] only
+     * ever adds to them -- so subtracting the exact amount that call added is
+     * correct no matter what else has landed on the profile since. [mergedWith]
+     * needs `max` because two devices don't know each other's order; this
+     * needs nothing like that, because it is undoing one specific addition.
+     *
+     * The streak fields are different: [streakAfter] is a state machine keyed
+     * on calendar days, not a running total, so there is no delta to subtract.
+     * [previousStreak], [previousLongestStreak] and [previousLastActiveTimestamp]
+     * restore exactly what those three fields were the instant before this
+     * scan ran. That is only sound for a same-day, few-seconds-later undo --
+     * the only kind the app offers -- because the streak can change on at most
+     * the *first* scan of a new calendar day: nothing else could also have
+     * changed it inside a five-second window, and every scan after the first
+     * on a given day already leaves these three fields untouched regardless of
+     * what order the scans landed in.
+     *
+     * That restoration is guarded, not unconditional: it only happens when
+     * [lastActiveTimestamp] on `this` (the *current* profile) still equals
+     * [scanCapturedAtEpochMs] -- the undone scan's own timestamp. That equality
+     * holds exactly when nothing has touched the profile since this scan, and
+     * fails the instant a later scan has, because that later scan would have
+     * overwritten [lastActiveTimestamp] with its own. When it fails, the three
+     * streak fields are left exactly as they are: some other, still-standing
+     * scan is now the reason they hold what they hold, and this undo must not
+     * take credit -- or blame -- for that. The cost of that caution is narrow:
+     * if this scan was itself the one that crossed a day boundary, and a second
+     * scan landed on the same new day before the undo, the streak increment
+     * stays credited a little longer than strictly earned. That is a smaller
+     * and safer defect than erasing a later scan's legitimate activity, which
+     * is what restoring the snapshot unconditionally would do.
+     */
+    fun afterUndoingScan(
+        category: WasteCategory,
+        correctness: Boolean?,
+        scanCapturedAtEpochMs: Long,
+        previousStreak: Int,
+        previousLongestStreak: Int,
+        previousLastActiveTimestamp: Long,
+    ): UserState {
+        val xp = accumulatedXp - XP_PER_SCAN -
+            if (correctness == true) XP_PER_CORRECT_ANSWER else 0
+        val noLaterScanHasLanded = lastActiveTimestamp == scanCapturedAtEpochMs
+        return copy(
+            currentStreak = if (noLaterScanHasLanded) previousStreak else currentStreak,
+            longestStreak = if (noLaterScanHasLanded) previousLongestStreak else longestStreak,
+            accumulatedXp = xp,
+            currentLevel = levelFor(xp),
+            totalCo2Saved = totalCo2Saved - ImpactFactors.co2Kg(category),
+            totalWaterSaved = totalWaterSaved - ImpactFactors.waterLitres(category),
+            lastActiveTimestamp = if (noLaterScanHasLanded) previousLastActiveTimestamp else lastActiveTimestamp,
+        )
+    }
+
+    /**
      * Reconciles this local profile with the copy pulled from Firestore.
      *
      * Every field is resolved by maximum: the same scan cannot be counted twice
