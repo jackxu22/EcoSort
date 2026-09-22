@@ -8,6 +8,13 @@ Supervisor-confirmed direction, keep the common classes and drop the rest.
 **Read "What the cut actually bought" before quoting any score.** The headline
 went 0.614 → 0.667 and almost all of that is arithmetic, not learning.
 
+**2026-09-22: `cardboard_box` was diagnosed, and one fix ruled out.** It is not
+mainly missing labels. The model already finds 83% of cardboard in images
+holding one box — the app's actual use — and collapses to 28% in warehouse and
+moving-house scenes. Dropping those scenes was tried and made cardboard *worse*
+(0.686 → 0.638 on identical images), so it was reverted the same day. Open
+question 2 has the full account and what is left to try.
+
 What is still open is the second decision: **whether the processed images get
 committed to this repo, and in what shape.** The user intends to keep adding
 public sources, and some of what is already here cannot be re-fetched. See
@@ -80,7 +87,7 @@ held-out mAP50        0.667 over ALL 11 classes — no footnote any more
 | config | version |
 |---|---|
 | `ai/configs/classes.yaml` | 0.7.0 — 11 classes |
-| `ai/configs/label_map.yaml` | 0.9.0 — 5 sources, one per-source filter override |
+| `ai/configs/label_map.yaml` | 0.11.0 — 5 sources, one per-source filter override; `crowd_limits` present but empty |
 | `models/0.1.0/` | 11 classes, overwritten in place |
 
 Dataset: 18,160 images in `raw/` across five sources, 5,426 dropped as
@@ -276,20 +283,6 @@ the `ext4.vhdx`, which is on C:, which had 58 GB free at 88% used, and which
 only ever grows.** Deleting inside WSL does not give the space back. Committing
 5.34 GB costs the WSL side ~8.6 GB that is hard to reclaim.
 
-### The ordering that matters more than any of the above
-
-**Git history is permanent. Cut the classes first, then archive.**
-
-Commit the images now and cut afterwards, and every image belonging to a
-deleted class stays in the history forever, reachable by every clone, and the
-only way out is a history rewrite across four people's checkouts.
-
-This is the third time the same shape of mistake has shown up in this project,
-and the previous two are already written down two sections apart: map the
-classes before measuring redundancy and most of the mapping is wasted; import
-first and dedupe after and 399 redundant images stay. **Git is the strongest
-version of "you cannot clean it up afterwards" in the whole pipeline.**
-
 ### Do not zip it and push
 
 The obvious move is to zip `raw/` and commit the zip. It is the worst of the
@@ -362,6 +355,12 @@ reachable by every clone, removable only by a rewrite across four checkouts.
 The 0.7.0 cut has now made this concrete twice over: it deleted 309 images'
 worth of relevance, and it made TACO's 366 unmapped boxes moot. Both would have
 been archived for nothing.
+
+It is the same shape of mistake this project keeps meeting, and the earlier
+two are written down elsewhere in this file: map the classes before measuring
+redundancy and most of the mapping is wasted; import first and dedupe after
+and 399 redundant images stay. **Git is the strongest version of "you cannot
+clean it up afterwards" in the whole pipeline.**
 
 Licensing is worth one look before anything is published: TACO's annotations
 are MIT but its images are Flickr-hosted under assorted licences, and Open
@@ -775,22 +774,81 @@ before/after in "What the cut actually bought" stayed clean. **That reason has
 now expired.** One config line, one merge, one retrain — about 30 minutes for a
 clean A/B on the two worst classes.
 
-### 2. `cardboard_box` — the mapping is the remaining explanation
+**Fix the shuffle before running that A/B, or any other.** `apply_class_caps`
+shuffles `range(len(unique))` — list positions, not images. Change anything
+else about the candidate list, even in an unrelated class, and the same seed
+now picks a *different* set of fruit and food_waste images to drop. Their box
+counts still land on 1500, so nothing looks wrong, but the training set behind
+those two classes has quietly changed. Found on 2026-09-22: excluding cardboard
+scenes moved train+val by 50 more images than the exclusion itself accounted
+for. It confounds every experiment until the order is keyed on the image hash
+instead of the list index.
 
-0.576, third worst, on the largest training class in the set. Four things have
-been tried and none moved it:
+### 2. `cardboard_box` — diagnosed on 2026-09-22, and one fix already ruled out
 
-- 122 boxes of material-named cardboard from Roboflow
-- a hand review that rejected 482 boxes as product photography
-- the recarve that made its held-out set the same kind of image as its training
-  set, which sent the score **down**, 0.643 → 0.548
-- the 0.7.0 cut, which moved it 0.548 → 0.576, inside the noise
+0.576 on the full held-out set. Five things have now been tried and none
+moved it: 122 material-named Roboflow boxes, a hand review rejecting 482
+boxes as product photography, a recarve (0.643 → 0.548), the 0.7.0 cut
+(→ 0.576, noise) and — new — excluding crowded scenes, which made it worse.
 
-Failing on its own distribution is the hardest of those to explain away. 92% of
-its training data is Open Images `Box`, and
-[0002](docs/decisions/0002-label-mapping.md) says to narrow or drop it. Any cut
-that reaches it changes the `class_caps` arithmetic for everything else, so do
-question 1 first.
+**What it actually is, measured on the held-out set with the shipped model:**
+
+| cardboard boxes in the image | recall |
+|---|---|
+| 1 | **83%** |
+| 2–3 | 55% |
+| 4–9 | 28% |
+| 10+ | 28% |
+
+The model is already good at the case the app has — one item held up to a
+phone. The score is dragged down by Open Images scenes of warehouses,
+moving-house rooms and shelving. 125 of 250 held-out cardboard boxes were
+missed, and 83 of those misses sit in images holding four or more.
+
+Looked at by eye, image by image, the other two suspected causes are both real
+and both smaller:
+
+- **Missing labels.** Of the 24 highest-confidence cardboard predictions that
+  matched no ground truth, about 8 were genuine unlabelled boxes — typically a
+  shelf of boxes behind a labelled foreground object, which Open Images left
+  unannotated. The hypothesis the user started from; true, but it explains a
+  slice of the false positives and none of the 50% recall.
+- **Wrong labels.** A plywood film-promo crate, a wooden instrument case, one
+  box drawn on a man's jumper — all ground truth `cardboard_box`. And the model
+  has learned the same lesson: it fires on box-SHAPED things, a toaster, a
+  nightstand, a window frame. That is 0002's shape-vs-material problem, still
+  visible in the predictions.
+
+**Ruled out: dropping the crowded scenes.** Tried as `crowd_limits:
+cardboard_box: 4` and reverted the same day — the full record, with numbers,
+is in `label_map.yaml` beside the now-empty setting. On identical held-out
+images, cardboard went 0.686 → 0.638. The crowds are messy, but they are still
+where most of the cardboard examples are.
+
+**The definition is now settled, by the user:** `cardboard_box` is a
+**material**, not a shape. Shipping boxes, pizza boxes, printed product
+boxes, flat cardboard and gift boxes are all in; wood, plastic and metal are
+out however box-shaped. Not narrowed, because narrowing would thin the class
+and the bin only cares about material anyway. Record this in `classes.yaml`
+the next time that file changes.
+
+What that leaves, in order of cost:
+
+1. **Remove the wrong labels.** Few, cheap, and they are actively teaching
+   "box-shaped = cardboard". Needs a mechanism that does not exist yet:
+   `relabel.txt` can change a box's class but cannot delete one box and keep
+   the image. Build it keyed on the raw hash, like `relabel.txt`.
+2. **Add the clearly missing labels** in non-crowded images, model-proposed
+   and confirmed by hand in FiftyOne. Same mechanism, adding instead of
+   removing. Held-out first — 112 images, and it sets every score.
+3. **Narrow Open Images `Box`**, 0002's standing recommendation. It is 92% of
+   the class and the source of the wooden crates. The largest change and the
+   one most likely to cost volume; measure before and after on images it does
+   not touch.
+
+Side finding, not acted on: in the same audit, a row of energy-drink cans was
+ground truth `food_can`. Open Images `Tin can` → `food_can` is probably
+sweeping in drink cans, the same shape-labelling problem one class over.
 
 ### 3. What TACO still has, now that two of the four are moot
 
