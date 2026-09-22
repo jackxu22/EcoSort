@@ -1216,3 +1216,25 @@ def test_hand_edited_conclusion_contradicts_the_probe(tmp_path):
         _model_dir(tmp_path, lambda c: c["output"].update(nms_required=True))
     )
     assert any("probe measured" in p for p in problems)
+
+
+def test_the_manifest_records_which_classes_were_not_measured(tmp_path, test_set):
+    """--skip-class writes them into the note, and the eval reads them back:
+    a class nobody carved is a decision, not a missing dataset."""
+    from ecosort.integrity import read_not_measured
+
+    f = tmp_path / "manifest.txt"
+    write_manifest(sorted((tmp_path / "test").glob("*.jpg")), f,
+                   note="carved by 06, seed=0; not measured: food_waste, fruit")
+
+    assert read_not_measured(f) == {"food_waste", "fruit"}
+
+
+def test_a_manifest_without_the_note_reports_nothing_skipped(tmp_path, test_set):
+    from ecosort.integrity import read_not_measured
+
+    f = tmp_path / "manifest.txt"
+    write_manifest(sorted((tmp_path / "test").glob("*.jpg")), f, note="carved by 06")
+
+    assert read_not_measured(f) == set()
+    assert read_not_measured(tmp_path / "nope.txt") == set()

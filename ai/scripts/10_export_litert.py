@@ -55,8 +55,17 @@ def _layout(shape: list[int]) -> str:
 
 
 def _default_probe_image() -> Path | None:
-    """First held-out image, if this machine has the dataset. Best-effort: the
-    export venv can legitimately run on a machine with no data checked out."""
+    """The BUSIEST held-out image, if this machine has the dataset.
+
+    The probe measures whether the graph already applies NMS, which it can only
+    see if the model returns several detections of one class. This used to take
+    the first image in sort order, and twice in a row that was a frame the model
+    finds nothing in -- so `nms_required` shipped unmeasured and was fixed by
+    hand both times. Most labels is the cheapest stand-in for most detections.
+
+    Best-effort: the export venv can legitimately run on a machine with no data
+    checked out.
+    """
     try:
         from ecosort.integrity import IMAGE_SUFFIXES
         from ecosort.paths import load_paths
@@ -66,10 +75,15 @@ def _default_probe_image() -> Path | None:
         return None
     if not test_dir.is_dir():
         return None
-    return next(
-        (p for p in sorted(test_dir.rglob("*")) if p.suffix.lower() in IMAGE_SUFFIXES),
-        None,
-    )
+
+    def labels(image: Path) -> int:
+        label = test_dir / "labels" / (image.stem + ".txt")
+        if not label.is_file():
+            return 0
+        return sum(1 for line in label.read_text(encoding="utf-8-sig").splitlines() if line.strip())
+
+    images = [p for p in sorted(test_dir.rglob("*")) if p.suffix.lower() in IMAGE_SUFFIXES]
+    return max(images, key=labels, default=None)
 
 
 def _iou(a, b) -> float:

@@ -42,7 +42,7 @@ import yaml
 import _bootstrap
 
 from ecosort.classes import load_classes
-from ecosort.integrity import MANIFEST_PATH, assert_test_set_current
+from ecosort.integrity import MANIFEST_PATH, assert_test_set_current, read_not_measured
 from ecosort.measurement import (
     MIN_HELDOUT_INSTANCES,
     count_instances,
@@ -236,10 +236,27 @@ def main() -> int:
         )
         print(f"{TAG} That is the number to quote.")
 
-    if unmeasurable:
-        listed = ", ".join(f"{n} ({instances[n]})" for n in unmeasurable)
+    # A class with no instances because the carve skipped it is a decision;
+    # one with too few because the sources hold too few is a data problem.
+    # Reporting the first as the second sends the reader looking for a dataset
+    # that was never missing.
+    skipped = sorted(read_not_measured() & set(names))
+    thin = [n for n in unmeasurable if n not in skipped]
+
+    if skipped:
         print(
-            f"\n{TAG} {len(unmeasurable)} class(es) are excluded from it, with "
+            f"\n{TAG} {len(skipped)} class(es) were skipped at the carve, so "
+            f"they are not measured here on purpose: {', '.join(skipped)}"
+        )
+        print(
+            f"{TAG} They still train. This run says nothing about them, "
+            f"neither that they work nor that they do not."
+        )
+
+    if thin:
+        listed = ", ".join(f"{n} ({instances[n]})" for n in thin)
+        print(
+            f"\n{TAG} {len(thin)} class(es) are excluded from it, with "
             f"fewer than {MIN_HELDOUT_INSTANCES} held-out instances: {listed}"
         )
         print(
@@ -250,11 +267,12 @@ def main() -> int:
             f"carve."
         )
 
-    if unevaluated:
+    silent = [n for n in unevaluated if n not in skipped]
+    if silent:
         print(
-            f"{TAG} {len(unevaluated)} class(es) have no held-out instances at "
+            f"{TAG} {len(silent)} class(es) have no held-out instances at "
             f"all, so they are absent from every average above rather than "
-            f"scored zero in one: {', '.join(unevaluated)}"
+            f"scored zero in one: {', '.join(silent)}"
         )
 
     payload = {

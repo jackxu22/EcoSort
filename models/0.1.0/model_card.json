@@ -1,8 +1,8 @@
 {
   "version": "0.1.0",
   "classes_version": "0.7.0",
-  "trained_at": "2026-09-22T12:25:57+00:00",
-  "source_weights": "/home/goeyqihang/ecosort-runs/yolo26n_320-7/weights/best.pt",
+  "trained_at": "2026-09-22T19:05:53+00:00",
+  "source_weights": "/home/goeyqihang/ecosort-runs/yolo26n_320-8/weights/best.pt",
   "input": {
     "shape": [
       1,
@@ -28,11 +28,11 @@
     "nms_iou": 0.6,
     "probe": {
       "coords": "pixels",
-      "probe_coord_extent": 320.85,
+      "probe_coord_extent": 320.14,
       "nms_required": false,
-      "probe_worst_iou": 0.167,
-      "probe_detections": 19,
-      "probe_source": "IMG_1277_Original_jpeg.rf.ZlIweDPXv1rxM3nas3fn.jpg",
+      "probe_worst_iou": 0.23,
+      "probe_detections": 50,
+      "probe_source": "0f3626ac8c188c06.jpg",
       "probe_classes_integral": true,
       "probe_score_ranked": true
     }
@@ -55,72 +55,72 @@
     "val_map50": null,
     "val_map50_95": null,
     "heldout_head": "one2many+nms",
-    "heldout_map50": 0.6671,
-    "heldout_map50_95": 0.5216,
-    "heldout_classes_scored": 11,
+    "heldout_map50": 0.8854,
+    "heldout_map50_95": 0.7287,
+    "heldout_classes_scored": 9,
     "heldout_classes_total": 11,
     "heldout_min_instances": 30,
-    "heldout_map50_all_classes": 0.6671,
-    "heldout_map50_95_all_classes": 0.5216,
-    "heldout_unmeasurable": [],
-    "heldout_unevaluated": [],
+    "heldout_map50_all_classes": 0.8854,
+    "heldout_map50_95_all_classes": 0.7287,
+    "heldout_unmeasurable": [
+      "fruit",
+      "food_waste"
+    ],
+    "heldout_unevaluated": [
+      "fruit",
+      "food_waste"
+    ],
     "heldout_instances": {
-      "plastic_bottle": 155,
-      "plastic_bag": 148,
-      "aluminum_can": 95,
-      "food_can": 260,
-      "glass_bottle": 190,
-      "cardboard_box": 250,
-      "paper_sheet": 99,
-      "fruit": 257,
-      "food_waste": 251,
-      "plastic_food_container": 46,
-      "snack_bag": 33
+      "plastic_bottle": 125,
+      "plastic_bag": 110,
+      "aluminum_can": 141,
+      "food_can": 94,
+      "glass_bottle": 134,
+      "cardboard_box": 167,
+      "paper_sheet": 70,
+      "fruit": 0,
+      "food_waste": 0,
+      "plastic_food_container": 51,
+      "snack_bag": 43
     },
     "heldout_per_class": {
       "plastic_bottle": {
-        "map50": 0.726,
-        "map50_95": 0.6304
+        "map50": 0.9504,
+        "map50_95": 0.8332
       },
       "plastic_bag": {
-        "map50": 0.4457,
-        "map50_95": 0.2902
+        "map50": 0.8284,
+        "map50_95": 0.5937
       },
       "aluminum_can": {
-        "map50": 0.7432,
-        "map50_95": 0.5472
+        "map50": 0.8387,
+        "map50_95": 0.6802
       },
       "food_can": {
-        "map50": 0.6594,
-        "map50_95": 0.4928
+        "map50": 0.7799,
+        "map50_95": 0.7066
       },
       "glass_bottle": {
-        "map50": 0.7525,
-        "map50_95": 0.6162
+        "map50": 0.9298,
+        "map50_95": 0.803
       },
       "cardboard_box": {
-        "map50": 0.5345,
-        "map50_95": 0.3517
+        "map50": 0.8242,
+        "map50_95": 0.6134
       },
       "paper_sheet": {
-        "map50": 0.7556,
-        "map50_95": 0.6119
+        "map50": 0.8905,
+        "map50_95": 0.7007
       },
-      "fruit": {
-        "map50": 0.4976,
-        "map50_95": 0.3115
-      },
-      "food_waste": {
-        "map50": 0.4656,
-        "map50_95": 0.3213
-      },
+      "fruit": null,
+      "food_waste": null,
       "plastic_food_container": {
-        "map50": 0.7927,
-        "map50_95": 0.699
+        "map50": 0.9322,
+        "map50_95": 0.8034
       },
       "snack_bag": {
-        "map50": 0.965,
-        "map50_95": 0.8651
+        "map50": 0.9945,
+        "map50_95": 0.8242
       }
     }
   }

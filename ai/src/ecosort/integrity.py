@@ -153,6 +153,28 @@ def read_manifest(manifest: Path = MANIFEST_PATH) -> set[str]:
     return _parse_hashes(manifest)
 
 
+NOT_MEASURED_KEY = "not measured:"
+
+
+def read_not_measured(manifest: Path = MANIFEST_PATH) -> set[str]:
+    """Classes the carve deliberately left out of the held-out set.
+
+    06_carve_heldout.py --skip-class records them in the manifest note. The
+    eval reads them so it can tell a decision from a data problem: a class with
+    no held-out instances because nobody carved any needs a decision, and one
+    with too few because the sources hold too few needs more data. Reporting
+    the first as the second sent the last reader looking for a dataset that was
+    never missing.
+    """
+    if not manifest.exists():
+        return set()
+    for line in comment_lines(manifest):
+        _, marker, rest = line.partition(NOT_MEASURED_KEY)
+        if marker:
+            return {name.strip() for name in rest.split(",") if name.strip()}
+    return set()
+
+
 def write_manifest(
     test_images: Iterable[Path],
     manifest: Path = MANIFEST_PATH,
