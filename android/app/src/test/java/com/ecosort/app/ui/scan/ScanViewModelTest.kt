@@ -14,12 +14,14 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -56,6 +58,7 @@ class ScanViewModelTest {
     // only thing that can raise a celebration.
     private val repository = FakeScanHistoryRepository(
         onRecorded = { scan -> userRepository.foldScan(scan, zone) },
+        onUndone = { scan -> userRepository.unfoldScan(scan) },
     )
 
     private val detector = object : WasteDetector {
@@ -65,12 +68,12 @@ class ScanViewModelTest {
 
     private val scanModePreferences = FakeScanModePreferences()
 
-    private fun viewModel() = ScanViewModel(
+    private fun viewModel(ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher()) = ScanViewModel(
         repository = repository,
         detector = detector,
         userRepository = userRepository,
         scanModePreferences = scanModePreferences,
-        ioDispatcher = UnconfinedTestDispatcher(),
+        ioDispatcher = ioDispatcher,
         clock = clock,
     )
 
@@ -503,5 +506,126 @@ class ScanViewModelTest {
         assertEquals(100, profile.accumulatedXp)
         assertEquals(GamificationTier.ECO_NOVICE, profile.tier)
         assertEquals(1, profile.xpToNextLevel)
+    }
+
+    // --- zero-friction auto-log undo (WBS 2.4.2) ------------------------------
+
+    @Test
+    fun autoSavedRecord_entersPendingUndosImmediately() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        assertEquals(listOf("plastic"), viewModel.uiState.value.pendingUndos.map { it.label })
+    }
+
+    /** Several detections logged in quick succession each get their own row. */
+    @Test
+    fun severalDetectionsInQuickSuccession_eachGetsItsOwnPendingUndoRow() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        clock.now = clock.now.plusMillis(50)
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+        clock.now = clock.now.plusMillis(50)
+        viewModel.onDetections(listOf(detection("metal", confidence = 0.9f)))
+
+        assertEquals(
+            listOf("plastic", "glass", "metal"),
+            viewModel.uiState.value.pendingUndos.map { it.label },
+        )
+    }
+
+    @Test
+    fun undo_removesTheRowDeletesTheRecordAndReversesTheProfile() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        val xpAfterSave = userRepository.currentUserState().accumulatedXp
+        val pending = viewModel.uiState.value.pendingUndos.single()
+
+        viewModel.undoSave(pending)
+
+        assertEquals(emptyList<ScanRecord>(), viewModel.uiState.value.pendingUndos)
+        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+        assertEquals(
+            xpAfterSave - UserState.XP_PER_SCAN,
+            userRepository.currentUserState().accumulatedXp,
+        )
+    }
+
+    /** Undo must work correctly when several items are logged in quick succession. */
+    @Test
+    fun undoingOneOfSeveralPendingRows_leavesTheOthersAloneAndPersisted() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        clock.now = clock.now.plusMillis(50)
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+
+        val plasticRecord = viewModel.uiState.value.pendingUndos.first { it.label == "plastic" }
+        viewModel.undoSave(plasticRecord)
+
+        assertEquals(listOf("glass"), viewModel.uiState.value.pendingUndos.map { it.label })
+        assertEquals(listOf("glass"), repository.records.first().map { it.label })
+    }
+
+    /**
+     * The undo affordance is only good for [ScanViewModel.UNDO_WINDOW]; past
+     * that the row leaves [ScanUiState.pendingUndos] on its own, and a tap
+     * arriving after that must not undo an already-settled record.
+     */
+    @Test
+    fun pendingUndo_expiresOnItsOwnAfterTheWindowAndAStaleTapIsANoOp() = runTest {
+        val viewModel = viewModel(ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        val saved = repository.records.first().single()
+
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds + 1)
+
+        assertEquals(emptyList<ScanRecord>(), viewModel.uiState.value.pendingUndos)
+
+        viewModel.undoSave(saved)
+
+        // Still there: the stale tap did not reach the repository.
+        assertEquals(listOf("plastic"), repository.records.first().map { it.label })
+    }
+
+    /** Independent timers: undoing one row before its window closes must not affect another's clock. */
+    @Test
+    fun eachPendingRow_hasItsOwnIndependentExpiryTimer() = runTest {
+        val viewModel = viewModel(ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2)
+        clock.now = clock.now.plusMillis(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2)
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+
+        // Halfway through glass's window, plastic's has fully elapsed and closed.
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2 + 1)
+        assertEquals(listOf("glass"), viewModel.uiState.value.pendingUndos.map { it.label })
+
+        // Now glass's window closes too.
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2 + 1)
+        assertEquals(emptyList<ScanRecord>(), viewModel.uiState.value.pendingUndos)
     }
 }
