@@ -32,7 +32,7 @@ not to produce numbers.
 
 | ID | Requirement | Status |
 |----|-------------|--------|
-| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.885** over 9 of 11 classes — clears the bar on a test set that is not the one the bar was written against; read NFR1 below before quoting it |
+| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.885** by ultralytics' standard protocol, **0.830** as the app runs the shipped model — 9 of 11 classes. Clears the bar by the first, misses it by the second, on a test set that is not the one the bar was written against; read NFR1 below before quoting either |
 | NFR2 | Performance: ≥30 FPS camera preview with ≥15 FPS inference (frame-skip) on the reference device | inference **~15 FPS, met**; preview rate not measured |
 | NFR3 | Responsiveness: ≤3 s from app launch to first inference | not measured |
 
@@ -77,7 +77,7 @@ The readout covers the inference half only. The preview rate has to be counted
 where the frames arrive, in `WasteImageAnalyzer.analyze()`, before sampling
 discards half of them.
 
-### NFR1 — clears the bar, on a ruler that has changed
+### NFR1 — 0.885 by the standard protocol, 0.830 as the app runs it
 
 `models/0.1.0/model_card.json` records `heldout_map50` **0.885** and
 `heldout_map50_95` 0.729 (run `yolo26n_320-8`, 2026-09-23), scored over **9 of
@@ -86,9 +86,42 @@ the carve deliberately skipped them — their labels have never been reviewed an
 whether the classes survive is undecided — so they are absent from the average
 rather than scored zero in it.
 
-**Do not report "NFR1 met" without the sentence that follows it.** The number
-crossed 0.85 at the same moment the test set changed, and most of the movement
-is the test set:
+**That is the `.pt` through ultralytics' validator. The file the phone runs
+scores 0.830** on the same 797 images, measured by `score_litert.py` the way
+the app runs it ([ADR 0005](decisions/0005-full-int8-measured.md)):
+
+| | mAP50 | mAP50-95 |
+|---|---|---|
+| `.pt`, ultralytics val — the model card, `09_eval_heldout.py` | 0.885 | 0.729 |
+| shipped w8a32 `.tflite`, as the app runs it — `score_litert.py` | **0.830** | 0.680 |
+
+None of the gap is quantization, and none of it is the model. Taken apart on
+the `.pt`, one change at a time:
+
+| protocol | mAP50 |
+|---|---|
+| ultralytics val | 0.885 |
+| square letterbox, as the app feeds every frame | 0.879 |
+| one class per box, as the exported graph keeps | 0.849 |
+| confidence floor 0.25, as compiled into the graph ([0004](decisions/0004-inference-head.md)) | 0.825 |
+| the shipped w8a32 `.tflite` under the same protocol | 0.830 |
+
+The two large steps are properties of the export. ultralytics' validator lets
+one box count once for every class it scores, and keeps boxes down to conf
+0.001; the fused head keeps one class per box and cannot emit anything under
+0.25. The resize kernel is not a factor — three were tried and land within
+0.005 of each other — and w8a32 costs nothing against FP32 (+0.005).
+
+**Which number NFR1 means is a decision for the team, not a measurement.** The
+requirement says "mAP@50 on the held-out test set" and names no protocol.
+0.885 is the convention every published YOLO figure follows, and the one to
+use against the literature. 0.830 is what someone using the app gets on this
+set. Quote the one that fits the claim, and name it; quoting 0.885 as the app's
+accuracy overstates it by 0.055.
+
+**Do not report "NFR1 met" without the sentence that follows it.** The standard
+figure crossed 0.85 at the same moment the test set changed, and most of the
+movement is the test set:
 
 - the held-out set was re-carved on 2026-09-23 and reviewed image by image. It
   now excludes images crowded with one class and boxes under 2% of the frame,
@@ -101,11 +134,12 @@ is the test set:
   under it are `aluminum_can` now.
 
 No comparison with the earlier 0.6259 is available in either direction: each
-model trained on images in the other's held-out set. What the number supports
+model trained on images in the other's held-out set. What the numbers support
 is a narrower claim than NFR1 as written — **on one object, correctly
-labelled, large enough to see, the model reaches 0.885 over nine classes** —
-and the honest gap is that no test set in this project was shot on the
-reference device at all. See README.md, "Where the model stands".
+labelled, large enough to see, the model reaches 0.885 over nine classes by
+the standard protocol, and 0.830 as the app runs it** — and the honest gap is
+that no test set in this project was shot on the reference device at all. See
+README.md, "Where the model stands".
 
 ## Delegate note
 

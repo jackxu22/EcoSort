@@ -136,6 +136,13 @@ make eval WEIGHTS=~/ecosort-runs/yolo26n_320-8/weights/best.pt VERSION=0.1.0
 is what `09_eval_heldout.py` prints and what `model_card.json` records as
 `heldout_map50`.
 
+**As the app runs it, the shipped `.tflite` scores 0.830** (mAP50-95 0.680) on
+the same images. The difference is protocol, not the model and not
+quantization: the exported graph keeps one class per box and nothing under
+conf 0.25, where ultralytics' validator does neither. Say which figure you are
+quoting; the breakdown is in
+[docs/hardware-requirements.md](docs/hardware-requirements.md), NFR1.
+
 ### What that number is, and what it is not
 
 **It cannot be compared with the 0.667 this README used to carry, and the two
@@ -431,5 +438,8 @@ either means re-exporting.
 - [docs/decisions/0004-inference-head.md](docs/decisions/0004-inference-head.md)
   — why the NMS-free head was measured, rejected, and replaced with one-to-many
   plus fused NMS
+- [docs/decisions/0005-full-int8-measured.md](docs/decisions/0005-full-int8-measured.md)
+  — full int8 measured against the shipped w8a32 and rejected, and why the
+  app scores 0.830 where the model card says 0.885
 - [docs/model_card.schema.json](docs/model_card.schema.json) — the `models/`
   handoff contract

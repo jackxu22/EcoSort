@@ -6,6 +6,10 @@
   not source one; the reference device is now the POCO F6 (Snapdragon 8s
   Gen 3) — see `docs/hardware-requirements.md`, which is authoritative for
   every performance figure.
+- **Note (2026-09-23)**: full int8 has now been measured, calibrated on
+  training images rather than the held-out set, and rejected: it loses
+  accuracy, is not faster, and the XNNPACK delegate mis-executes it. w8a32
+  stays. See [0005](0005-full-int8-measured.md).
 - **Affects**: `ai/configs/train_yolo26n.yaml`, `10_export_litert.py`, the
   `models/` contract, the experiments chapter of the report
 
