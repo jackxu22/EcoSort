@@ -12,6 +12,13 @@ classes:
   - plastic_bottle      # 0
   - plastic_bag         # 1
   # --- Metal ---
+  #
+  # The line between these two is the DRINK, not the metal: aluminum_can is a
+  # beverage can, food_can is a food tin. Settled the hard way on 2026-09-23,
+  # when a review of Open Images `Tin can` found 615 of ~1,050 images were
+  # soft-drink and beer cans mapped to food_can. Steel drink cans still go in
+  # aluminum_can and aluminium food tins still go in food_can; nobody sorting
+  # rubbish reads the alloy, and both halves of that pair are rare.
   - aluminum_can        # 2
   - food_can            # 3
   # --- Glass ---
@@ -22,6 +29,18 @@ classes:
   # hesitate between two labels for one object.
   - glass_bottle        # 4
   # --- Paper ---
+  #
+  # cardboard_box is a MATERIAL, not a shape, decided by the user on
+  # 2026-09-22 after the class was diagnosed: shipping boxes, pizza boxes,
+  # printed product boxes, flat cardboard and gift boxes are all in; wood,
+  # plastic and metal are out however box-shaped. Not narrowed to shipping
+  # cartons, because narrowing thins the class and the bin only cares about
+  # the material.
+  #
+  # The model has learned the shape instead, and so has Open Images, which is
+  # 85% of the class: wooden crates, a plywood film-promo box and a Japanese
+  # marquetry puzzle box have all come back labelled cardboard_box in review.
+  # Those are the ones to reject; see 0002 on narrowing `Box`.
   - cardboard_box       # 5
   - paper_sheet         # 6
   # --- Organic ---

@@ -132,6 +132,23 @@ sources:
       # annotations against Drink can's 229. That count was the validation
       # split. The train split has 2988 -- 40x more, and 8.8x what food_can
       # currently trains on.
+      #
+      # ⚠ 2026-09-23: THE ARGUMENT ABOVE IS WRONG, and it took a year of
+      # scores to notice. `Tin can` is a material name, but Open Images does
+      # not use it as one: 615 of the ~1,050 images reviewed by hand under it
+      # are aluminium DRINK cans -- Fanta, Coca-Cola, Mahou, Pokka, Minute
+      # Maid. 58% of the class. They are in relabel.txt as
+      # `food_can=aluminum_can` and the label files are corrected, so this
+      # mapping is safe for what is imported TODAY.
+      #
+      # It is not safe for a re-fetch. Re-running 01 brings the same images
+      # back under `Tin can`, and relabel.txt corrects the ones already
+      # judged -- but anything new arrives mislabelled again, and nothing
+      # raises. Before the next Open Images fetch, either review what comes
+      # in or split the mapping by looking, the way roboflow_verdicts.txt
+      # handles `can`. The general lesson is 0002's, one level deeper: a
+      # source class name that sounds material-specific is still the source's
+      # word for it, not a measurement.
       Tin can: food_can
       Plastic bag: plastic_bag
       Apple: fruit
