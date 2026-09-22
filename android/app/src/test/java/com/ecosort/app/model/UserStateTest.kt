@@ -203,6 +203,120 @@ class UserStateTest {
         assertEquals(now, after.lastActiveTimestamp)
     }
 
+    // --- undo (WBS 2.4.2) -----------------------------------------------------
+
+    @Test
+    fun `undoing a scan subtracts exactly the xp and impact it added`() {
+        val before = state(xp = 50)
+        val scanAt = at(10)
+        val after = before.afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = scanAt, zone)
+
+        val undone = after.afterUndoingScan(
+            category = WasteCategory.METAL,
+            correctness = null,
+            scanCapturedAtEpochMs = scanAt,
+            previousStreak = before.currentStreak,
+            previousLongestStreak = before.longestStreak,
+            previousLastActiveTimestamp = before.lastActiveTimestamp,
+        )
+
+        assertEquals(before, undone)
+    }
+
+    @Test
+    fun `undoing a correct learn mode answer subtracts the bonus too`() {
+        val before = state(xp = 50)
+        val scanAt = at(10)
+        val after = before.afterScan(WasteCategory.GLASS, correctness = true, nowEpochMs = scanAt, zone)
+
+        val undone = after.afterUndoingScan(
+            category = WasteCategory.GLASS,
+            correctness = true,
+            scanCapturedAtEpochMs = scanAt,
+            previousStreak = before.currentStreak,
+            previousLongestStreak = before.longestStreak,
+            previousLastActiveTimestamp = before.lastActiveTimestamp,
+        )
+
+        assertEquals(before.accumulatedXp, undone.accumulatedXp)
+    }
+
+    /** The level column must never disagree with the xp undo left behind. */
+    @Test
+    fun `undoing a scan that crossed a tier boundary demotes the level too`() {
+        val before = state(xp = GamificationTier.ECO_NOVICE.maxXp - UserState.XP_PER_SCAN + 1)
+        val scanAt = at(10)
+        val after = before.afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = scanAt, zone)
+        assertEquals(2, after.currentLevel)
+
+        val undone = after.afterUndoingScan(
+            category = WasteCategory.METAL,
+            correctness = null,
+            scanCapturedAtEpochMs = scanAt,
+            previousStreak = before.currentStreak,
+            previousLongestStreak = before.longestStreak,
+            previousLastActiveTimestamp = before.lastActiveTimestamp,
+        )
+
+        assertEquals(before.accumulatedXp, undone.accumulatedXp)
+        assertEquals(1, undone.currentLevel)
+    }
+
+    /** Nothing else has touched the profile since, so the streak restores exactly. */
+    @Test
+    fun `undoing the only scan of the day restores the streak fields exactly`() {
+        val before = state(streak = 3, longest = 5, lastActive = at(9))
+        val scanAt = at(10)
+        val after = before.afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = scanAt, zone)
+        assertEquals(4, after.currentStreak)
+
+        val undone = after.afterUndoingScan(
+            category = WasteCategory.METAL,
+            correctness = null,
+            scanCapturedAtEpochMs = scanAt,
+            previousStreak = before.currentStreak,
+            previousLongestStreak = before.longestStreak,
+            previousLastActiveTimestamp = before.lastActiveTimestamp,
+        )
+
+        assertEquals(before, undone)
+    }
+
+    /**
+     * The scenario the ticket calls out by name: two different items logged in
+     * quick succession, the first one undone. Its xp must come back out even
+     * though the second scan landed on top of it in between -- and the second
+     * scan's own contribution to the streak and "last active" must survive,
+     * which is exactly the guard [UserState.afterUndoingScan] documents.
+     */
+    @Test
+    fun `undoing the first of two rapid scans leaves the second scan's xp and streak intact`() {
+        val before = state(xp = 0, streak = 0, longest = 0)
+        val firstScanAt = at(10)
+        val secondScanAt = at(10, hour = 12, minute = 1)
+        val afterFirst = before.afterScan(WasteCategory.METAL, correctness = null, nowEpochMs = firstScanAt, zone)
+        val afterSecond = afterFirst.afterScan(WasteCategory.PLASTIC, correctness = null, nowEpochMs = secondScanAt, zone)
+
+        val undoneFirst = afterSecond.afterUndoingScan(
+            category = WasteCategory.METAL,
+            correctness = null,
+            scanCapturedAtEpochMs = firstScanAt,
+            previousStreak = before.currentStreak,
+            previousLongestStreak = before.longestStreak,
+            previousLastActiveTimestamp = before.lastActiveTimestamp,
+        )
+
+        // Only the first scan's xp is gone; the second scan's is still there.
+        assertEquals(UserState.XP_PER_SCAN, undoneFirst.accumulatedXp)
+        // The guard fires: lastActiveTimestamp no longer matches the first
+        // scan's own timestamp (the second scan moved it), so the streak
+        // fields are left exactly as the second scan set them rather than
+        // rolled back to before either scan happened.
+        assertEquals(afterSecond.currentStreak, undoneFirst.currentStreak)
+        assertEquals(afterSecond.longestStreak, undoneFirst.longestStreak)
+        assertEquals(afterSecond.lastActiveTimestamp, undoneFirst.lastActiveTimestamp)
+    }
+
     // --- conflict resolution (SCRUM-98) --------------------------------------
 
     @Test

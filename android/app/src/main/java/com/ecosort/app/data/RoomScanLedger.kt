@@ -31,6 +31,31 @@ class RoomScanLedger(
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) : ScanLedger {
 
+    /**
+     * What [unrecordScanTransaction] needs to reverse the streak fields that
+     * [UserState.afterScan] can't express as a running total: the profile
+     * exactly as it stood the instant before a given scan folded into it. See
+     * [UserState.afterUndoingScan] for why XP and lifetime impact don't need
+     * this at all -- they're subtracted straight from whatever the profile
+     * currently holds.
+     *
+     * In memory only, on purpose: the undo affordance this backs
+     * ([ScanViewModel]'s 5-second window) never survives a process restart
+     * either, so persisting this would outlive every caller that could ever
+     * read it. Bounded by [MAX_PENDING_RECEIPTS] rather than left to grow for
+     * the life of the process -- a receipt nobody claims within the undo
+     * window is simply never claimed, and the eldest ones are the safest to
+     * drop first.
+     */
+    private val pendingReceipts = object : LinkedHashMap<Long, UserState>(
+        MAX_PENDING_RECEIPTS,
+        0.75f,
+        /* accessOrder = */ false,
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, UserState>) =
+            size > MAX_PENDING_RECEIPTS
+    }
+
     override suspend fun recordScanTransaction(scan: ScanRecord): Long {
         // Resolved *before* the transaction opens. Reading the identity can
         // touch FirebaseAuth, and holding an exclusive database transaction
@@ -50,8 +75,35 @@ class RoomScanLedger(
             // isSynced defaults to false, so the sync engine picks the row up.
             val rowId = scanRecordDao.insert(scan.toEntity())
             accumulateDay(date, category, scan.correctness)
-            accumulateProfile(userId, category, scan.correctness, capturedAtEpochMs)
+            val previousProfile = accumulateProfile(userId, category, scan.correctness, capturedAtEpochMs)
+            synchronized(pendingReceipts) { pendingReceipts[rowId] = previousProfile }
             rowId
+        }
+    }
+
+    override suspend fun unrecordScanTransaction(scan: ScanRecord) {
+        val userId = identityProvider.currentIdentity().id
+        val category = WasteCategory.fromLabel(scan.label)
+        val capturedAtEpochMs = scan.capturedAt.toEpochMilli()
+        val date = DailyStats.dateKey(scan.capturedAt, zone)
+        // Claimed (removed) here, not just read: an undo is one-shot, and a
+        // second call for the same row -- there shouldn't be one, but the row
+        // is already gone by then regardless -- must not reverse the profile
+        // twice.
+        val previousProfile = synchronized(pendingReceipts) { pendingReceipts.remove(scan.id) }
+
+        database.withTransaction {
+            scanRecordDao.deleteById(scan.id)
+            reverseDay(date, category, scan.correctness)
+            if (previousProfile != null) {
+                reverseProfile(userId, category, scan.correctness, capturedAtEpochMs, previousProfile)
+            }
+            // else: this process has no receipt for the row -- the undo window
+            // technically stayed open longer than five seconds, or the process
+            // restarted in between. The row is still deleted either way, which
+            // is what "undo" promised; leaving the profile alone is the safer
+            // failure than guessing at a reversal with nothing to check it
+            // against.
         }
     }
 
@@ -93,15 +145,79 @@ class RoomScanLedger(
      * The read-modify-write is safe because it runs inside the transaction:
      * Room hands the whole block to a single writer connection, so no second
      * scan can read the same old profile and overwrite this one.
+     *
+     * @return the profile as it stood *before* this scan, so
+     * [recordScanTransaction] can hand it to [pendingReceipts] for a possible
+     * later undo.
      */
     private suspend fun accumulateProfile(
         userId: String,
         category: WasteCategory,
         correctness: Boolean?,
         capturedAtEpochMs: Long,
-    ) {
+    ): UserState {
         val previous = userStateDao.getUserState(userId)?.toModel() ?: UserState.empty(userId)
         val next = previous.afterScan(category, correctness, capturedAtEpochMs, zone)
         userStateDao.upsert(next.toEntity())
+        return previous
+    }
+
+    /**
+     * [accumulateDay]'s inverse: the same delta, subtracted. `incrementFor` is
+     * a single `UPDATE ... SET x = x + ?`, so this is exact and commutative
+     * regardless of what other scans have landed on the same day since --
+     * unlike the profile, the day's counters never needed a snapshot to undo.
+     *
+     * A `0` row count (the day's row is gone, or was never created) is not
+     * treated as an error: [unrecordScanTransaction] tolerates a day it can no
+     * longer find rather than failing the whole undo over a bucket that,
+     * either way, no longer credits this scan.
+     */
+    private suspend fun reverseDay(
+        date: String,
+        category: WasteCategory,
+        correctness: Boolean?,
+    ) {
+        val delta = DailyStats.empty(date).afterScan(category, correctness)
+        dailyStatsDao.incrementFor(
+            date = date,
+            plasticDelta = -delta.plasticCount,
+            paperDelta = -delta.paperCount,
+            metalDelta = -delta.metalCount,
+            glassDelta = -delta.glassCount,
+            organicDelta = -delta.organicCount,
+            totalDelta = -delta.totalScans,
+            correctDelta = -delta.correctCount,
+            incorrectDelta = -delta.incorrectCount,
+        )
+    }
+
+    /**
+     * [accumulateProfile]'s inverse, given the receipt that call produced.
+     * Reads the *current* profile rather than trusting [previousProfile]
+     * verbatim -- see [UserState.afterUndoingScan] for why that matters when a
+     * second scan has landed in between.
+     */
+    private suspend fun reverseProfile(
+        userId: String,
+        category: WasteCategory,
+        correctness: Boolean?,
+        capturedAtEpochMs: Long,
+        previousProfile: UserState,
+    ) {
+        val current = userStateDao.getUserState(userId)?.toModel() ?: return
+        val reversed = current.afterUndoingScan(
+            category = category,
+            correctness = correctness,
+            scanCapturedAtEpochMs = capturedAtEpochMs,
+            previousStreak = previousProfile.currentStreak,
+            previousLongestStreak = previousProfile.longestStreak,
+            previousLastActiveTimestamp = previousProfile.lastActiveTimestamp,
+        )
+        userStateDao.upsert(reversed.toEntity())
+    }
+
+    private companion object {
+        const val MAX_PENDING_RECEIPTS = 50
     }
 }

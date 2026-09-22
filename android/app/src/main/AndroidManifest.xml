@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- required=true: the app is camera-first, so devices without one shouldn't install it from Play. -->
     <uses-feature android:name="android.hardware.camera" android:required="true" />
+    <!-- Normal permission, granted at install time — the correct-guess haptic in
+         Learn Mode (ui/scan/LearnFeedback.kt, WBS 2.4.3) needs no runtime prompt. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".EcoSortApplication"

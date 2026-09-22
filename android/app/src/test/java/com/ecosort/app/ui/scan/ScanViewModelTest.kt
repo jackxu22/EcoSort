@@ -10,16 +10,19 @@ import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.UserState
+import com.ecosort.app.model.WasteCategory
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +61,7 @@ class ScanViewModelTest {
     // only thing that can raise a celebration.
     private val repository = FakeScanHistoryRepository(
         onRecorded = { scan -> userRepository.foldScan(scan, zone) },
+        onUndone = { scan -> userRepository.unfoldScan(scan) },
     )
 
     private val detector = object : WasteDetector {
@@ -65,11 +69,17 @@ class ScanViewModelTest {
         override suspend fun detect(image: Bitmap): List<Detection> = emptyList()
     }
 
-    private fun viewModel(tracker: BoxTracker = BoxTracker()) = ScanViewModel(
+    private val scanModePreferences = FakeScanModePreferences()
+
+    private fun viewModel(
+        ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(),
+        tracker: BoxTracker = BoxTracker(),
+    ) = ScanViewModel(
         repository = repository,
         detector = detector,
         userRepository = userRepository,
-        ioDispatcher = UnconfinedTestDispatcher(),
+        scanModePreferences = scanModePreferences,
+        ioDispatcher = ioDispatcher,
         clock = clock,
         tracker = tracker,
     )
@@ -81,8 +91,17 @@ class ScanViewModelTest {
         box: NormalizedBox = NormalizedBox(0.25f, 0.25f, 0.75f, 0.75f),
     ) = Detection(label = label, confidence = confidence, boundingBox = box)
 
-    /** Somewhere the default box does not overlap, for a second, distinct object. */
+    /**
+     * Three mutually non-overlapping boxes, for tests that need two or three
+     * genuinely *distinct* objects in frame.
+     *
+     * Position is what makes objects distinct now (SCRUM-100), not the label:
+     * two sightings in the same place are one object the detector has changed
+     * its mind about, however different their labels. Tests that want separate
+     * rows therefore have to put their objects in separate places.
+     */
     private val elsewhere = NormalizedBox(0.8f, 0.8f, 0.95f, 0.95f)
+    private val elsewhereAgain = NormalizedBox(0.05f, 0.8f, 0.2f, 0.95f)
 
     /**
      * Takes every object out of view for long enough that the tracker drops
@@ -218,7 +237,7 @@ class ScanViewModelTest {
      */
     @Test
     fun anObjectCarriedOutOfFrameIsReleased() = runTest {
-        val viewModel = viewModel(BoxTracker(maxMissedFrames = 50, smoothing = 1f))
+        val viewModel = viewModel(tracker = BoxTracker(maxMissedFrames = 50, smoothing = 1f))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
@@ -531,6 +550,54 @@ class ScanViewModelTest {
         assertEquals(ScanMode.LEARN, viewModel.uiState.value.mode)
     }
 
+    /** SCRUM-61: a cold start reopens on whichever mode was last chosen. */
+    @Test
+    fun mode_restoresWhateverWasPersisted() = runTest {
+        scanModePreferences.setMode(ScanMode.LEARN)
+
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        assertEquals(ScanMode.LEARN, viewModel.uiState.value.mode)
+    }
+
+    /** SCRUM-61: a user-initiated switch writes through so the next cold start finds it. */
+    @Test
+    fun setMode_writesThroughToPreferences() = runTest {
+        val viewModel = viewModel()
+
+        viewModel.setMode(ScanMode.LEARN)
+
+        assertEquals(ScanMode.LEARN, scanModePreferences.stored.value)
+    }
+
+    /**
+     * SCRUM-54's whole point: a real camera feed left running behind Learn
+     * Mode must not silently write Quick-style auto-saved records. Quick Mode
+     * right after must still work -- proving the router recovers cleanly
+     * rather than latching into a broken state.
+     */
+    @Test
+    fun learnMode_suppressesAutoSaveButQuickModeStillWorksAfterSwitchingBack() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.setMode(ScanMode.LEARN)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.95f)))
+        assertEquals(0, repository.records.first().size)
+        // The overlay still reflects what the camera found -- only persistence
+        // is withheld in Learn Mode.
+        assertEquals(listOf("plastic"), viewModel.uiState.value.detections.map { it.label })
+
+        viewModel.setMode(ScanMode.QUICK)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.95f)))
+        assertEquals(1, repository.records.first().size)
+    }
+
     // --- level-up celebration (SCRUM-62) --------------------------------------
 
     /**
@@ -640,5 +707,355 @@ class ScanViewModelTest {
         assertEquals(100, profile.accumulatedXp)
         assertEquals(GamificationTier.ECO_NOVICE, profile.tier)
         assertEquals(1, profile.xpToNextLevel)
+    }
+
+    // --- zero-friction auto-log undo (WBS 2.4.2) ------------------------------
+
+    @Test
+    fun autoSavedRecord_entersPendingUndosImmediately() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        assertEquals(listOf("plastic"), viewModel.uiState.value.pendingUndos.map { it.label })
+    }
+
+    /** Several detections logged in quick succession each get their own row. */
+    @Test
+    fun severalDetectionsInQuickSuccession_eachGetsItsOwnPendingUndoRow() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Three separate objects, so three separate places -- see [elsewhere].
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        clock.now = clock.now.plusMillis(50)
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+            ),
+        )
+        clock.now = clock.now.plusMillis(50)
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+                detection("metal", confidence = 0.9f, box = elsewhereAgain),
+            ),
+        )
+
+        assertEquals(
+            listOf("plastic", "glass", "metal"),
+            viewModel.uiState.value.pendingUndos.map { it.label },
+        )
+    }
+
+    @Test
+    fun undo_removesTheRowDeletesTheRecordAndReversesTheProfile() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        val xpAfterSave = userRepository.currentUserState().accumulatedXp
+        val pending = viewModel.uiState.value.pendingUndos.single()
+
+        viewModel.undoSave(pending)
+
+        assertEquals(emptyList<ScanRecord>(), viewModel.uiState.value.pendingUndos)
+        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+        assertEquals(
+            xpAfterSave - UserState.XP_PER_SCAN,
+            userRepository.currentUserState().accumulatedXp,
+        )
+    }
+
+    /** Undo must work correctly when several items are logged in quick succession. */
+    @Test
+    fun undoingOneOfSeveralPendingRows_leavesTheOthersAloneAndPersisted() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Two separate objects, so two separate places -- see [elsewhere].
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        clock.now = clock.now.plusMillis(50)
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+            ),
+        )
+
+        val plasticRecord = viewModel.uiState.value.pendingUndos.first { it.label == "plastic" }
+        viewModel.undoSave(plasticRecord)
+
+        assertEquals(listOf("glass"), viewModel.uiState.value.pendingUndos.map { it.label })
+        assertEquals(listOf("glass"), repository.records.first().map { it.label })
+    }
+
+    /**
+     * The undo affordance is only good for [ScanViewModel.UNDO_WINDOW]; past
+     * that the row leaves [ScanUiState.pendingUndos] on its own, and a tap
+     * arriving after that must not undo an already-settled record.
+     */
+    @Test
+    fun pendingUndo_expiresOnItsOwnAfterTheWindowAndAStaleTapIsANoOp() = runTest {
+        val viewModel = viewModel(ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        val saved = repository.records.first().single()
+
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds + 1)
+
+        assertEquals(emptyList<ScanRecord>(), viewModel.uiState.value.pendingUndos)
+
+        viewModel.undoSave(saved)
+
+        // Still there: the stale tap did not reach the repository.
+        assertEquals(listOf("plastic"), repository.records.first().map { it.label })
+    }
+
+    /**
+     * Undo and de-duplication have to agree about what is logged.
+     *
+     * The track lock exists because the row exists; undoing takes the row away,
+     * so the lock has to go with it. Without the release, the object would sit
+     * in frame still marked logged and refuse to be scanned again -- the user
+     * would have to physically move it out of view and back to undo their undo.
+     */
+    @Test
+    fun undoingReleasesTheTrackSoTheObjectCanBeLoggedAgain() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        val saved = repository.records.first().single()
+        viewModel.undoSave(saved)
+
+        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+        assertFalse(viewModel.uiState.value.detections.single().isLogged)
+
+        // The very same object, never having left the frame, logs again.
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        assertEquals(1, repository.records.first().size)
+        assertTrue(viewModel.uiState.value.detections.single().isLogged)
+    }
+
+    /** Independent timers: undoing one row before its window closes must not affect another's clock. */
+    @Test
+    fun eachPendingRow_hasItsOwnIndependentExpiryTimer() = runTest {
+        val viewModel = viewModel(ioDispatcher = UnconfinedTestDispatcher(testScheduler))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Two separate objects, so two separate places -- see [elsewhere].
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2)
+        clock.now = clock.now.plusMillis(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2)
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+            ),
+        )
+
+        // Halfway through glass's window, plastic's has fully elapsed and closed.
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2 + 1)
+        assertEquals(listOf("glass"), viewModel.uiState.value.pendingUndos.map { it.label })
+
+        // Now glass's window closes too.
+        advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2 + 1)
+        assertEquals(emptyList<ScanRecord>(), viewModel.uiState.value.pendingUndos)
+    }
+    // --- guess-before-reveal Learn Mode (WBS 2.4.3) -------------------------
+
+    /**
+     * The first confident frame after entering Learn Mode becomes the
+     * question -- [ScanViewModel.onDetections]'s `onLearn` branch locks it
+     * onto [ScanUiState.learnTarget] rather than auto-saving it.
+     */
+    @Test
+    fun learnMode_confidentDetection_locksTarget() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.setMode(ScanMode.LEARN)
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        assertEquals("plastic", viewModel.uiState.value.learnTarget?.label)
+        // Locking a question is not persisting one.
+        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+    }
+
+    /**
+     * A below-threshold frame must not become the question either -- same
+     * [ScanViewModel.CONFIDENCE_THRESHOLD] gate Quick Mode's auto-save uses.
+     */
+    @Test
+    fun learnMode_lowConfidenceDetection_doesNotLockTarget() = runTest {
+        val viewModel = viewModel()
+        viewModel.setMode(ScanMode.LEARN)
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)))
+
+        assertNull(viewModel.uiState.value.learnTarget)
+    }
+
+    /**
+     * Once a target is locked it must not be silently swapped out from under
+     * an in-flight guess or reveal by the next frame -- only
+     * [ScanViewModel.dismissLearnReveal] unlocks it.
+     */
+    @Test
+    fun learnMode_targetStaysLockedWhileActive() = runTest {
+        val viewModel = viewModel()
+        viewModel.setMode(ScanMode.LEARN)
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        val firstTarget = viewModel.uiState.value.learnTarget
+
+        // A different, equally confident detection arrives on the next frame.
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.95f)))
+
+        assertEquals(firstTarget, viewModel.uiState.value.learnTarget)
+    }
+
+    /**
+     * A correct guess reveals as correct and persists a [ScanRecord] with
+     * `correctness = true`, which is what makes
+     * [com.ecosort.app.model.UserState.afterScan]'s existing correct-answer
+     * bonus apply -- no XP math is special-cased in the ViewModel itself.
+     */
+    @Test
+    fun submitLearnGuess_correctGuess_revealsCorrectAndAwardsBonusXp() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.setMode(ScanMode.LEARN)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
+
+        assertEquals(true, viewModel.uiState.value.learnReveal?.correct)
+        val saved = repository.records.first().single()
+        assertEquals("plastic", saved.label)
+        assertEquals(true, saved.correctness)
+
+        val profile = userRepository.observeUserState(userRepository.currentUserId).first()
+        assertEquals(UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER, profile.accumulatedXp)
+    }
+
+    /**
+     * A wrong guess still reveals (so the user sees the right answer) but
+     * persists `correctness = false`, earning only the base per-scan XP.
+     */
+    @Test
+    fun submitLearnGuess_incorrectGuess_revealsIncorrectAndAwardsBaseXpOnly() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.setMode(ScanMode.LEARN)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        viewModel.submitLearnGuess(WasteCategory.GLASS)
+
+        assertEquals(false, viewModel.uiState.value.learnReveal?.correct)
+        val saved = repository.records.first().single()
+        assertEquals(false, saved.correctness)
+
+        val profile = userRepository.observeUserState(userRepository.currentUserId).first()
+        assertEquals(UserState.XP_PER_SCAN, profile.accumulatedXp)
+    }
+
+    /** No question locked yet -- the grid is disabled, and a stray tap must be a no-op. */
+    @Test
+    fun submitLearnGuess_withNoTargetLocked_isNoOp() = runTest {
+        val viewModel = viewModel()
+        viewModel.setMode(ScanMode.LEARN)
+
+        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
+
+        assertNull(viewModel.uiState.value.learnReveal)
+        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+    }
+
+    /**
+     * The grid is disabled once a reveal is showing, but this guard is what
+     * actually stops a double-submit race from persisting a second record
+     * for the same question.
+     */
+    @Test
+    fun submitLearnGuess_whileRevealAlreadyShowing_isNoOp() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.setMode(ScanMode.LEARN)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
+
+        // A second tap while the reveal for the first guess is still showing.
+        viewModel.submitLearnGuess(WasteCategory.GLASS)
+
+        assertEquals(WasteCategory.PLASTIC, viewModel.uiState.value.learnReveal?.guess)
+        assertEquals(1, repository.records.first().size)
+    }
+
+    /** Dismissing the reveal unlocks the target so the next confident frame becomes the next question. */
+    @Test
+    fun dismissLearnReveal_clearsStateAndUnlocksNextTarget() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.setMode(ScanMode.LEARN)
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
+
+        viewModel.dismissLearnReveal()
+
+        assertNull(viewModel.uiState.value.learnTarget)
+        assertNull(viewModel.uiState.value.learnReveal)
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+        assertEquals("glass", viewModel.uiState.value.learnTarget?.label)
+    }
+
+    /**
+     * Mode isolation the other way round from
+     * [learnMode_suppressesAutoSaveButQuickModeStillWorksAfterSwitchingBack]:
+     * Quick Mode must never populate Learn Mode's question state, confident
+     * detection or not.
+     */
+    @Test
+    fun quickMode_neverPopulatesLearnState() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.95f)))
+
+        assertNull(viewModel.uiState.value.learnTarget)
+        assertNull(viewModel.uiState.value.learnReveal)
     }
 }

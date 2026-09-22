@@ -12,15 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,102 +30,60 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ecosort.app.R
+import com.ecosort.app.model.Detection
 import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
-import kotlinx.coroutines.delay
 
 /**
- * Learn Mode / Multi-Sort Challenge skeleton (SCRUM-93).
+ * Guess-before-reveal Learn Mode (WBS 2.4.3, merging SCRUM-58/59).
  *
- * Entirely mock: the "target" category is picked locally, the countdown and
- * combo tag are decoration, and nothing here is persisted --
- * [com.ecosort.app.model.ScanRecord.correctness] is reserved for whichever
- * follow-up ticket wires this into real detections and Room. The point of
- * this pass is the interaction shape (guess, reveal, next) and the visual
- * language, for the M1 demo.
+ * [target] is [ScanViewModel]'s currently locked detection -- the same real
+ * camera feed Quick Mode auto-saves from, just concealed on screen by
+ * [DetectionOverlay]'s `concealLabel` instead of shown. This content only
+ * ever compares a guess against [target]; it has no target of its own to
+ * pick, unlike the SCRUM-93 mock this replaced.
  */
 @Composable
-fun LearnModeContent(modifier: Modifier = Modifier) {
-    var target by remember { mutableStateOf(WasteCategory.detectable.random()) }
-    var guess by remember { mutableStateOf<WasteCategory?>(null) }
-
+fun LearnModeContent(
+    target: Detection?,
+    reveal: LearnGuessResult?,
+    onGuess: (WasteCategory) -> Unit,
+    onDismissReveal: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        ChallengeHeader()
-        QuestionPromptCard()
-        Viewfinder(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            title = stringResource(R.string.learn_viewfinder_title),
-            subtitle = stringResource(R.string.learn_viewfinder_subtitle),
-        )
-        CategoryGrid(onGuess = { category -> guess = category })
-    }
-
-    guess?.let { picked ->
-        RevealDialog(
-            picked = picked,
-            target = target,
-            onDismiss = {
-                guess = null
-                target = WasteCategory.detectable.random()
-            },
+        QuestionPromptCard(hasTarget = target != null)
+        CategoryGrid(
+            // Disabled with nothing to guess on, and while a reveal for the
+            // last guess is still showing -- both close the same
+            // double-submit gap ScanViewModel.submitLearnGuess also guards.
+            enabled = target != null && reveal == null,
+            onGuess = onGuess,
         )
     }
-}
 
-/** 30s loop plus a static combo tag -- both mock, neither reads real game state yet. */
-@Composable
-private fun ChallengeHeader(modifier: Modifier = Modifier) {
-    // Ticks a real number down rather than just animating a ring: a demo
-    // audience reads "12" faster than it reads a sweep angle.
-    var secondsLeft by remember { mutableStateOf(CHALLENGE_SECONDS) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1_000)
-            secondsLeft = if (secondsLeft <= 1) CHALLENGE_SECONDS else secondsLeft - 1
-        }
-    }
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(
-                progress = { secondsLeft / CHALLENGE_SECONDS.toFloat() },
-                modifier = Modifier.size(48.dp),
-                strokeWidth = 4.dp,
-            )
-            Text(text = "$secondsLeft", style = MaterialTheme.typography.labelLarge)
-        }
-        AssistChip(
-            onClick = {},
-            label = { Text(stringResource(R.string.learn_combo_multiplier, MOCK_COMBO)) },
-            leadingIcon = {
-                Icon(
-                    Icons.Filled.EmojiEvents,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-        )
+    reveal?.let {
+        RevealDialog(reveal = it, onDismiss = onDismissReveal)
     }
 }
 
 @Composable
-private fun QuestionPromptCard(modifier: Modifier = Modifier) {
+private fun QuestionPromptCard(hasTarget: Boolean, modifier: Modifier = Modifier) {
     Card(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = stringResource(R.string.learn_question_prompt),
+            text = stringResource(
+                if (hasTarget) R.string.learn_question_prompt else R.string.learn_awaiting_target
+            ),
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -140,6 +94,7 @@ private fun QuestionPromptCard(modifier: Modifier = Modifier) {
 /** Two per row; a lone last button gets a spacer rather than stretching to fill the row. */
 @Composable
 private fun CategoryGrid(
+    enabled: Boolean,
     onGuess: (WasteCategory) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -155,6 +110,7 @@ private fun CategoryGrid(
                 row.forEach { category ->
                     CategoryButton(
                         category = category,
+                        enabled = enabled,
                         onClick = { onGuess(category) },
                         modifier = Modifier.weight(1f),
                     )
@@ -170,6 +126,7 @@ private fun CategoryGrid(
 @Composable
 private fun CategoryButton(
     category: WasteCategory,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -183,6 +140,7 @@ private fun CategoryButton(
 
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         interactionSource = interactionSource,
         modifier = modifier
             .scale(scale)
@@ -197,13 +155,32 @@ private fun CategoryButton(
     }
 }
 
+/**
+ * The guess-before-reveal payoff (WBS 2.4.3): an animated correct/incorrect
+ * icon, the real category [reveal.target] actually was, and -- only when the
+ * guess was wrong -- a disposal tip. The sound/vibration reward for a correct
+ * guess is fired from [ScanScreen] via [playLearnCorrectFeedback], not here;
+ * this dialog only draws the visual half of the feedback.
+ */
 @Composable
 private fun RevealDialog(
-    picked: WasteCategory,
-    target: WasteCategory,
+    reveal: LearnGuessResult,
     onDismiss: () -> Unit,
 ) {
-    val correct = picked == target
+    val correct = reveal.correct
+    val target = reveal.target.category
+
+    // Scales in from small rather than arriving at full size with the
+    // dialog's own fade, the same trick LevelUpDialog uses -- the movement is
+    // what reads as a reaction to the guess, not just a static verdict.
+    var settled by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (settled) 1f else 0.4f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "learnRevealIconScale",
+    )
+    LaunchedEffect(reveal) { settled = true }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
@@ -211,6 +188,10 @@ private fun RevealDialog(
                 imageVector = if (correct) Icons.Filled.CheckCircle else Icons.Filled.Close,
                 contentDescription = null,
                 tint = if (correct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
             )
         },
         title = {
@@ -222,11 +203,17 @@ private fun RevealDialog(
                     text = stringResource(R.string.learn_reveal_answer, stringResource(target.displayNameRes())),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Text(
-                    text = stringResource(tipFor(target)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                // Only the wrong-guess case gets a tip -- a correct guess
+                // already gets the sound/vibration reward, and repeating
+                // advice the user just demonstrated they know would read as
+                // condescending, not educational.
+                if (!correct) {
+                    Text(
+                        text = stringResource(tipFor(target)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {
@@ -235,7 +222,7 @@ private fun RevealDialog(
     )
 }
 
-/** Mock disposal tips -- placeholder copy for the M1 demo, not the real advice engine. */
+/** Disposal tips shown on an incorrect guess. */
 private fun tipFor(category: WasteCategory): Int = when (category) {
     WasteCategory.PAPER -> R.string.learn_tip_paper
     WasteCategory.PLASTIC -> R.string.learn_tip_plastic
@@ -243,8 +230,3 @@ private fun tipFor(category: WasteCategory): Int = when (category) {
     WasteCategory.GLASS -> R.string.learn_tip_glass
     WasteCategory.ORGANIC, WasteCategory.UNKNOWN -> R.string.learn_tip_organic
 }
-
-
-
-private const val CHALLENGE_SECONDS = 30
-private const val MOCK_COMBO = 2

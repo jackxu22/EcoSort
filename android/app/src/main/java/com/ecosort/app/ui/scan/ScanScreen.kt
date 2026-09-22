@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -61,6 +62,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
 import com.ecosort.app.model.GamificationTier
+import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
@@ -108,6 +110,16 @@ fun ScanScreen(
         }
     }
 
+    // The correct-guess payoff for Learn Mode (WBS 2.4.3): fires once per
+    // reveal that turns out correct. Keyed on the reveal itself (not just
+    // "correct == true") so dismissing and getting a fresh correct reveal
+    // later re-fires it rather than being seen as the same key.
+    LaunchedEffect(uiState.learnReveal) {
+        if (uiState.learnReveal?.correct == true) {
+            playLearnCorrectFeedback(context)
+        }
+    }
+
     celebratedTier?.let { tier ->
         LevelUpDialog(tier = tier, onDismiss = { celebratedTier = null })
     }
@@ -131,85 +143,113 @@ fun ScanScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (uiState.mode == ScanMode.QUICK) {
-            Box(
+        // Mounted once, outside the mode branch below (SCRUM-54): CameraPreview
+        // binds CameraX and the LiteRT detector in a DisposableEffect keyed on
+        // the detector instance, not on the mode, so switching Quick<->Learn no
+        // longer tears the camera down and rebuilds it. What changes per mode is
+        // only how the overlay draws what the camera already found --
+        // concealLabel hides the category in Learn Mode, where the guess is the
+        // point.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            CameraPreview(
+                detector = detector,
+                onDetections = viewModel::onDetections,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                CameraPreview(
-                    detector = detector,
-                    onDetections = viewModel::onDetections,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(MaterialTheme.shapes.extraLarge),
-                    onPreviewFps = viewModel::onPreviewFps,
-                )
-                DetectionOverlay(
-                    detections = uiState.detections,
-                    frameWidth = uiState.frameWidth,
-                    frameHeight = uiState.frameHeight,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (uiState.frameWidth == 0) {
-                    Viewfinder(modifier = Modifier.fillMaxSize())
-                }
-                AssistChip(
-                    onClick = {},
-                    label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp),
-                )
-                ScanStatusRow(
-                    previewFps = uiState.previewFps,
-                    inferenceFps = uiState.inferenceFps,
-                    detectionCount = uiState.detectionCount,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp),
-                )
+                    .fillMaxSize()
+                    .clip(MaterialTheme.shapes.extraLarge),
+                onPreviewFps = viewModel::onPreviewFps,
+            )
+            DetectionOverlay(
+                detections = uiState.detections,
+                frameWidth = uiState.frameWidth,
+                frameHeight = uiState.frameHeight,
+                concealLabel = uiState.mode == ScanMode.LEARN,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (uiState.frameWidth == 0) {
+                Viewfinder(modifier = Modifier.fillMaxSize())
             }
-
-            uiState.detections.forEach { tracked ->
-                DetectionCard(
-                    detection = tracked,
-                    onSave = { viewModel.saveDetection(tracked) },
-                )
-            }
-
-            uiState.lastSaved?.let { record ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+            AssistChip(
+                onClick = {},
+                label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
+                leadingIcon = {
                     Icon(
                         Icons.Filled.CheckCircle,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
-                    Text(
-                        text = stringResource(
-                            R.string.scan_last_saved,
-                            stringResource(record.category.displayNameRes()),
-                            (record.confidence * 100).roundToInt(),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+            )
+            ScanStatusRow(
+                previewFps = uiState.previewFps,
+                inferenceFps = uiState.inferenceFps,
+                detectionCount = uiState.detectionCount,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp),
+            )
+        }
+
+        when (uiState.mode) {
+            ScanMode.QUICK -> {
+                uiState.detections.forEach { tracked ->
+                    DetectionCard(
+                        detection = tracked,
+                        onSave = { viewModel.saveDetection(tracked) },
                     )
                 }
+
+                // Oldest first, each with its own 5-second window
+                // (ScanViewModel.expirePendingUndoAfterWindow) -- several
+                // detections logged in quick succession get independent rows
+                // and independent timers rather than sharing one.
+                uiState.pendingUndos.forEach { record ->
+                    UndoRow(
+                        record = record,
+                        onUndo = { viewModel.undoSave(record) },
+                    )
+                }
+
+                uiState.lastSaved?.let { record ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.scan_last_saved,
+                                stringResource(record.category.displayNameRes()),
+                                (record.confidence * 100).roundToInt(),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-        } else {
-            LearnModeContent(modifier = Modifier.fillMaxWidth().weight(1f))
+            ScanMode.LEARN -> {
+                LearnModeContent(
+                    target = uiState.learnTarget,
+                    reveal = uiState.learnReveal,
+                    onGuess = viewModel::submitLearnGuess,
+                    onDismissReveal = viewModel::dismissLearnReveal,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
         ScanModeSwitcher(
@@ -217,13 +257,14 @@ fun ScanScreen(
             onModeChange = viewModel::setMode,
         )
 
-        if (uiState.mode == ScanMode.QUICK) {
-            Button(
-                onClick = viewModel::simulateDetection,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.scan_simulate))
-            }
+        // Useful as a dev/QA tool in either mode now -- Learn Mode's
+        // guess-before-reveal loop is otherwise only exercisable by pointing
+        // a real camera at a real object.
+        Button(
+            onClick = viewModel::simulateDetection,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.scan_simulate))
         }
     }
 }
@@ -284,11 +325,13 @@ private fun StatusPill(
 }
 
 /**
- * Quick versus Learn.
+ * Quick versus Learn -- the control [ModeRouter] acts on (SCRUM-54/61).
  *
- * SCRUM-34 asks for the control only; nothing downstream reads the mode yet.
- * The Learn interaction it gates is SCRUM-93, and the outcome it will record
- * already has a column in [com.ecosort.app.model.ScanRecord.correctness].
+ * Each segment carries its own icon in addition to M3's built-in
+ * selected/unselected styling, so the two modes read apart at a glance and
+ * not only once a user notices which segment is highlighted -- SCRUM-61's
+ * "unambiguous visual cues". [ScanRecord.correctness][com.ecosort.app.model.ScanRecord.correctness]
+ * is where the outcome this gates (SCRUM-58/59) gets recorded.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -303,6 +346,16 @@ private fun ScanModeSwitcher(
                 selected = mode == entry,
                 onClick = { onModeChange(entry) },
                 shape = SegmentedButtonDefaults.itemShape(index, ScanMode.entries.size),
+                icon = {
+                    Icon(
+                        imageVector = when (entry) {
+                            ScanMode.QUICK -> Icons.Filled.PhotoCamera
+                            ScanMode.LEARN -> Icons.AutoMirrored.Filled.MenuBook
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+                    )
+                },
             ) {
                 Text(
                     stringResource(
@@ -448,6 +501,47 @@ private fun DetectionCard(
                     Text(stringResource(R.string.scan_save))
                 }
             }
+        }
+    }
+}
+
+/**
+ * One row per record still inside its undo window (WBS 2.4.2). Tapping Undo
+ * removes the row immediately -- the ViewModel treats a stale tap (the window
+ * already closed) as a no-op, so there is no error state to show here.
+ */
+@Composable
+private fun UndoRow(
+    record: ScanRecord,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(
+                    R.string.scan_undo_row_label,
+                    stringResource(record.category.displayNameRes()),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onUndo) {
+            Text(stringResource(R.string.scan_undo))
         }
     }
 }

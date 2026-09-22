@@ -25,4 +25,17 @@ interface ScanLedger {
      * @return the id of the inserted `scan_records` row.
      */
     suspend fun recordScanTransaction(scan: ScanRecord): Long
+
+    /**
+     * Reverses [recordScanTransaction] for the row [scan] identifies (`scan.id`
+     * must be the id that call returned): deletes it and folds the same
+     * contribution back out of the day's counters and the profile, as one
+     * transaction (WBS 2.4.2's 5-second undo).
+     *
+     * A ledger is free to no-op the profile/day half of this if it no longer
+     * holds what it needs to reverse them correctly -- see
+     * [com.ecosort.app.model.UserState.afterUndoingScan] for why that can
+     * legitimately happen -- but the row itself must always end up deleted.
+     */
+    suspend fun unrecordScanTransaction(scan: ScanRecord)
 }

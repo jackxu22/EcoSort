@@ -18,14 +18,19 @@ import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.model.WasteCategory
 import java.time.Clock
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -34,11 +39,25 @@ import kotlinx.coroutines.launch
 /**
  * How the Scan tab behaves once something is recognised.
  *
- * QUICK reports and gets out of the way; LEARN is the guess-then-reveal loop
- * that [ScanRecord.correctness] already has a column for. Only the mode itself
- * lives here -- the Learn interaction is SCRUM-93.
+ * QUICK reports and gets out of the way; LEARN conceals the label and runs a
+ * guess-before-reveal loop instead (WBS 2.4.3) -- see
+ * [ScanUiState.learnTarget], [ScanUiState.learnReveal] and
+ * [ScanViewModel.submitLearnGuess]. Both write [ScanRecord.correctness];
+ * Quick Mode's auto-saves just leave it null.
  */
 enum class ScanMode { QUICK, LEARN }
+
+/**
+ * One completed guess in Learn Mode (WBS 2.4.3): what the camera actually
+ * found, and what the user picked. Held in [ScanUiState.learnReveal] for
+ * exactly as long as the reveal dialog is showing.
+ */
+data class LearnGuessResult(
+    val target: Detection,
+    val guess: WasteCategory,
+) {
+    val correct: Boolean get() = guess == target.category
+}
 
 data class ScanUiState(
     val detections: List<TrackedDetection> = emptyList(),
@@ -71,6 +90,23 @@ data class ScanUiState(
      */
     val frameWidth: Int = 0,
     val frameHeight: Int = 0,
+    /**
+     * Auto-saved records still inside their undo window (WBS 2.4.2), oldest
+     * first. Each entry gets its own [ScanViewModel.UNDO_WINDOW]-long timer
+     * started the moment it is auto-saved, so several detections logged in
+     * quick succession expire independently rather than sharing one clock.
+     */
+    val pendingUndos: List<ScanRecord> = emptyList(),
+    /**
+     * The detection Learn Mode's guess grid is currently asking about
+     * (WBS 2.4.3), concealed on screen behind its bounding box. Locked in
+     * place once picked -- see [ScanViewModel.onDetections] -- so the
+     * question doesn't change out from under the user mid-guess. Null means
+     * there is nothing confident enough in frame to guess on yet.
+     */
+    val learnTarget: Detection? = null,
+    /** Non-null for exactly as long as the reveal dialog for [learnTarget] is showing. */
+    val learnReveal: LearnGuessResult? = null,
 ) {
     /** Boxes currently on screen, which is what the badge reports. */
     val detectionCount: Int get() = detections.size
@@ -80,6 +116,7 @@ class ScanViewModel(
     private val repository: ScanHistoryRepository,
     private val detector: WasteDetector,
     private val userRepository: UserRepository,
+    private val scanModePreferences: ScanModePreferences,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemUTC(),
     private val tracker: BoxTracker = BoxTracker(),
@@ -87,6 +124,17 @@ class ScanViewModel(
 
     private val _uiState = MutableStateFlow(ScanUiState())
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
+
+    /**
+     * Owns which mode is active and dispatches each frame's detections
+     * accordingly (SCRUM-54). Starts on QUICK and is corrected to whatever
+     * was persisted the moment the DataStore read in [init] completes; see
+     * [ModeRouter.restore].
+     */
+    private val modeRouter = ModeRouter(
+        scope = viewModelScope,
+        persist = { mode -> scanModePreferences.setMode(mode) },
+    )
 
     /**
      * One-shot level-up celebrations (SCRUM-62).
@@ -123,6 +171,18 @@ class ScanViewModel(
      */
     private val loggedTrackIds = mutableSetOf<Int>()
 
+    /**
+     * Row id -> the track that wrote it, for as long as that row can still be
+     * undone (WBS 2.4.2). [undoSave] needs to release the lock its row took,
+     * and a [ScanRecord] carries no track id -- it is a database row, and has
+     * no business knowing about the camera.
+     *
+     * Concurrent because it is the one piece of this state written from the IO
+     * coroutine: the row id it is keyed on does not exist until the insert
+     * returns. Everything else here is touched only on the caller's thread.
+     */
+    private val undoableTracks = ConcurrentHashMap<Long, Int>()
+
     // Inference rate is counted over a whole second rather than from the gap
     // between two results. The gap swings far too much to read: sampling, the
     // busy-drop and thermal throttling all move it frame to frame.
@@ -130,6 +190,24 @@ class ScanViewModel(
     private var resultsInWindow = 0
 
     init {
+        // Restores the persisted mode once, without re-persisting it -- see
+        // ModeRouter.restore. Until this completes, both the router and
+        // uiState read QUICK -- ScanUiState()'s own default, and also the
+        // mode a fresh install would show, so there is nothing to reconcile
+        // if a frame is analysed before this finishes.
+        //
+        // uiState is updated right here rather than via an ongoing collector
+        // on modeRouter.mode: setMode() below already updates uiState
+        // synchronously the moment the user acts, and a collector would make
+        // that update depend on a coroutine actually getting scheduled --
+        // true in production, but not guaranteed the instant a test dispatcher
+        // expects it.
+        viewModelScope.launch {
+            val persisted = scanModePreferences.mode.first()
+            modeRouter.restore(persisted)
+            _uiState.update { it.copy(mode = persisted) }
+        }
+
         // Live persisted row count, derived from the repository's record stream.
         viewModelScope.launch {
             repository.records
@@ -199,14 +277,48 @@ class ScanViewModel(
             tracked.filterNot { it.hasLeftFrame }.mapTo(HashSet()) { it.trackId },
         )
 
-        // Persisted before the state update, so the very frame that logs an
-        // object also draws it as logged. The reverse order would show a bare
-        // box for one frame and then the badge -- a flicker on every scan.
-        tracked
-            .filterNot { it.isHeld }
-            .filter { it.confidence >= CONFIDENCE_THRESHOLD }
-            .filterNot { it.trackId in loggedTrackIds }
-            .forEach { persist(it) }
+        // Routed before the state update, so the very frame that logs an object
+        // also draws it as logged. The reverse order would show a bare box for
+        // one frame and then the badge -- a flicker on every scan.
+        //
+        // The overlay reflects every frame in either mode -- Learn Mode still
+        // needs live boxes, just concealed ones (ScanScreen handles the
+        // concealment), which is why tracking happens above the router rather
+        // than inside a branch of it. Persisting is the part that must not
+        // cross modes: only Quick Mode's consumer writes anything here.
+        //
+        // Both consumers read [tracked] rather than the raw detections the
+        // router hands them: de-duplication needs track ids, and Learn Mode's
+        // question should be asked about the smoothed box the user can see.
+        modeRouter.route(
+            detections = detections,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            onQuick = { _, _, _ ->
+                tracked
+                    .filterNot { it.isHeld }
+                    .filter { it.confidence >= CONFIDENCE_THRESHOLD }
+                    .filterNot { it.trackId in loggedTrackIds }
+                    .forEach { persist(it) }
+            },
+            onLearn = { _, _, _ ->
+                // The target stays locked once picked (WBS 2.4.3): an active
+                // guess or reveal must not be silently swapped out from under
+                // the user by the next frame. Only when there's nothing to
+                // guess on yet does a confident detection become the question.
+                // This is a state read plus at most one update -- no
+                // suspending work -- so it never stalls camera analysis.
+                if (_uiState.value.learnTarget == null) {
+                    tracked
+                        .filterNot { it.isHeld }
+                        .filter { it.confidence >= CONFIDENCE_THRESHOLD }
+                        .maxByOrNull { it.confidence }
+                        ?.let { candidate ->
+                            _uiState.update { it.copy(learnTarget = candidate.asDetection()) }
+                        }
+                }
+            },
+        )
 
         _uiState.update {
             it.copy(
@@ -230,7 +342,49 @@ class ScanViewModel(
     }
 
     fun setMode(mode: ScanMode) {
+        modeRouter.setMode(mode)
         _uiState.update { it.copy(mode = mode) }
+    }
+
+    /**
+     * Records the user's guess against the currently locked
+     * [ScanUiState.learnTarget] and shows the reveal (WBS 2.4.3). A tap with
+     * no target locked yet, or a second tap while a reveal is already
+     * showing, is a no-op -- the guess grid is disabled in the UI for both
+     * cases, but this guard is what actually prevents a double-submit race.
+     *
+     * Persists the same way Quick Mode does, through [ScanHistoryRepository],
+     * with [ScanRecord.correctness] set from the comparison: the XP bonus for
+     * a correct guess is [com.ecosort.app.model.UserState.afterScan]'s
+     * existing behavior, not anything special-cased here.
+     */
+    fun submitLearnGuess(guess: WasteCategory) {
+        val current = _uiState.value
+        val target = current.learnTarget ?: return
+        if (current.learnReveal != null) return
+
+        val result = LearnGuessResult(target = target, guess = guess)
+        _uiState.update { it.copy(learnReveal = result) }
+
+        viewModelScope.launch(ioDispatcher) {
+            repository.record(
+                ScanRecord(
+                    label = target.label,
+                    confidence = target.confidence,
+                    capturedAt = Instant.now(clock),
+                    modelVersion = detector.modelVersion,
+                    correctness = result.correct,
+                )
+            )
+        }
+    }
+
+    /**
+     * Dismisses the reveal and unlocks the target, so the next confident
+     * detection becomes the following question.
+     */
+    fun dismissLearnReveal() {
+        _uiState.update { it.copy(learnTarget = null, learnReveal = null) }
     }
 
     /**
@@ -302,7 +456,56 @@ class ScanViewModel(
         viewModelScope.launch(ioDispatcher) {
             val record = buildRecord(tracked)
             val id = repository.record(record)
-            _uiState.update { it.copy(lastSaved = record.copy(id = id)) }
+            val saved = record.copy(id = id)
+            undoableTracks[id] = tracked.trackId
+            _uiState.update {
+                it.copy(lastSaved = saved, pendingUndos = it.pendingUndos + saved)
+            }
+            expirePendingUndoAfterWindow(saved)
+        }
+    }
+
+    /**
+     * Drops [saved] from [ScanUiState.pendingUndos] once its undo window
+     * closes, unless [undoSave] already removed it. This only hides the undo
+     * affordance -- the record itself was already durable the moment
+     * [autoSave] persisted it, so there is nothing left to do to the row.
+     */
+    private fun expirePendingUndoAfterWindow(saved: ScanRecord) {
+        viewModelScope.launch(ioDispatcher) {
+            delay(UNDO_WINDOW)
+            undoableTracks.remove(saved.id)
+            _uiState.update {
+                it.copy(pendingUndos = it.pendingUndos.filterNot { pending -> pending.id == saved.id })
+            }
+        }
+    }
+
+    /**
+     * Undoes an auto-saved record while its undo affordance is still showing
+     * (WBS 2.4.2). A tap that loses the race with [expirePendingUndoAfterWindow]
+     * -- the row already left [ScanUiState.pendingUndos] -- is a no-op rather
+     * than an undo of something the user was no longer being offered.
+     */
+    fun undoSave(record: ScanRecord) {
+        val stillPending = _uiState.value.pendingUndos.any { it.id == record.id }
+        if (!stillPending) return
+
+        // Undoing takes the row away, so the lock that row justified has to go
+        // with it. Without this the object would sit in front of the camera
+        // still marked logged and refuse to be scanned again -- the user would
+        // have to physically move it out of frame and back to undo their undo.
+        undoableTracks.remove(record.id)?.let { trackId -> loggedTrackIds -= trackId }
+
+        _uiState.update {
+            it.copy(
+                pendingUndos = it.pendingUndos.filterNot { pending -> pending.id == record.id },
+                lastSaved = it.lastSaved?.takeUnless { last -> last.id == record.id },
+                detections = it.detections.stampLogged(),
+            )
+        }
+        viewModelScope.launch(ioDispatcher) {
+            repository.undo(record)
         }
     }
 
@@ -323,6 +526,12 @@ class ScanViewModel(
         /** Averaging window for the inference-rate readout. */
         const val FPS_WINDOW_MILLIS = 1000L
 
+        /**
+         * How long an auto-saved record stays undoable (WBS 2.4.2's
+         * "5-second undo affordance").
+         */
+        val UNDO_WINDOW: Duration = 5.seconds
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as EcoSortApplication
@@ -330,6 +539,7 @@ class ScanViewModel(
                     repository = app.container.scanHistoryRepository,
                     detector = app.container.wasteDetector,
                     userRepository = app.container.userRepository,
+                    scanModePreferences = app.container.scanModePreferences,
                 )
             }
         }

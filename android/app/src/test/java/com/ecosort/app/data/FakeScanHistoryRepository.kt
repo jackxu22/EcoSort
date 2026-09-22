@@ -13,10 +13,13 @@ import kotlinx.coroutines.flow.update
  * saved scan also moves the day's counters and the user's profile, atomically;
  * a test that cares about those side effects supplies a hook -- typically
  * `FakeUserRepository.foldScan` -- and one that does not gets a plain history
- * store, which is all most of them want.
+ * store, which is all most of them want. [onUndone] is the same idea for
+ * [undo] -- typically `FakeUserRepository.unfoldScan` -- for the 5-second
+ * auto-log undo (WBS 2.4.2).
  */
 class FakeScanHistoryRepository(
     private val onRecorded: (ScanRecord) -> Unit = {},
+    private val onUndone: (ScanRecord) -> Unit = {},
 ) : ScanHistoryRepository {
 
     private val store = MutableStateFlow<List<ScanRecord>>(emptyList())
@@ -33,6 +36,11 @@ class FakeScanHistoryRepository(
         store.update { it + stored }
         onRecorded(stored)
         return id
+    }
+
+    override suspend fun undo(scan: ScanRecord) {
+        store.update { records -> records.filterNot { it.id == scan.id } }
+        onUndone(scan)
     }
 
     override suspend fun delete(id: Long) {
