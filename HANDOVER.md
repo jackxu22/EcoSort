@@ -1,4 +1,12 @@
-# EcoSort handover — 2026-09-21
+# EcoSort handover — 2026-09-22
+
+**2026-09-22: a sixth source, `roboflow_plastic`, is in, and the model was
+re-shipped with it — on a tie, not a win.** Added to thicken `plastic_bottle`
+and `plastic_bag`; a clean A/B showed it did not move either on the held-out
+set, and lifted `plastic_food_container` +0.109. The held-out set holds none of
+that source's kind of image, so the question it was added for is still
+unanswered. Read "The plastic round" before adding anything else, and do the
+first item of "Next up" before the next training run.
 
 **The class cut is done.** 15 classes became 11: plastic_cup,
 plastic_bottle_cap, plastic_cutlery and straw are gone, the whole library was
@@ -79,19 +87,31 @@ what happened on 2026-09-21 instead.
 ## Where things stand
 
 ```
-make check            102 passed + `--verify-all ok 0.1.0`   (2026-09-21)
+make check            111 passed + `--verify-all ok 0.1.0`   (2026-09-22)
 android               testDebugUnitTest 194 passed            (2026-09-21)
-held-out mAP50        0.667 over ALL 11 classes — no footnote any more
+held-out mAP50        0.667 (mAP50-95 0.522) over ALL 11 classes
 ```
 
 | config | version |
 |---|---|
 | `ai/configs/classes.yaml` | 0.7.0 — 11 classes |
-| `ai/configs/label_map.yaml` | 0.11.0 — 5 sources, one per-source filter override; `crowd_limits` present but empty |
-| `models/0.1.0/` | 11 classes, overwritten in place |
+| `ai/configs/label_map.yaml` | 0.12.0 — 6 sources, one per-source filter override; `crowd_limits` present but empty |
+| `models/0.1.0/` | 11 classes, overwritten in place; from `yolo26n_320-7` since 2026-09-22 |
 
-Dataset: 18,160 images in `raw/` across five sources, 5,426 dropped as
-near-duplicates, 860 rejected by hand, 886 held out, **train 6,854 / val 748**.
+Dataset: 19,393 images in `raw/` across six sources, 5,426 dropped as
+near-duplicates, 1,053 rejected by hand, 886 held out, **train 7,786 /
+val 871**.
+
+⚠ **The near-duplicate pass has not seen `roboflow_plastic`.**
+`excluded_duplicates.txt` is still stamped `covered: 18160`, from before the
+import; the 1,233 new images were de-duplicated against the library by
+`probe_source.py` at import time and never by the central pass. The merge does
+not check the stamp and runs anyway; only `06_carve_heldout.py` refuses. First
+item of "Next up".
+
+The 2026-09-22 re-ship changed `ecosort.tflite` and `model_card.json` only.
+`labels.txt` is byte-identical, so the Android side needs a rebuild and
+nothing else.
 
 **Versioning is suspended.** `models/0.1.0` is overwritten on every retrain
 while the class list moves, so the version string does not distinguish builds.
@@ -172,6 +192,11 @@ directly — so its 48 were physically moved to
 `~/ecosort-data/test.rejected-0.7.0/`, and `test_manifest.txt` was re-stamped
 at 886 under classes 0.7.0.
 
+Both of those, and every `test.bak*`, were deleted by the user on 2026-09-22
+to make room for the plastic download. `~/ecosort-data/` now holds only
+`dataset/`, `raw/`, `test/`, `zoo/` and `.fiftyone/`, and **`test/` is the only
+copy of the held-out set.**
+
 ### Two things the cut falsified
 
 **TACO's 209 unmapped bottle caps and 157 straws are moot.** They were the
@@ -187,17 +212,122 @@ on the migrated library it now admits 10 boxes across all surviving classes,
 imported and only means anything before a re-fetch. The number is recorded in
 `label_map.yaml` beside the value.
 
+## The plastic round (2026-09-22)
+
+A Roboflow export the user found and downloaded,
+`goeys-workspace/plastic-jsgxs-b58ov`, CC BY 4.0, named `roboflow_plastic`.
+Single objects on floors, tables and plain backgrounds, shot on phones — the
+closest thing in the library to how the app is actually used.
+
+### What 8,468 files turned out to be
+
+**1,811 photographs.** The export's README says "no augmentation", which is
+true of the export and not of the images: they were rotated, re-lit and
+re-cropped upstream, several copies per photograph. `probe_source.py` — new
+this round, and the generalisation of the Roboflow probe whose build steps
+were never written down — joins copies on embedding distance **and** on
+Roboflow's `<stem>.rf.<hash>` filename stem, per original rather than
+transitively. (Transitive joining was tried first and chained 145 photographs
+into one cluster.)
+
+```
+8,468 files -> 8,466 distinct   -> 1,811 originals
+            -> 1,695 new, 116 already in the library      ai/data/roboflow_plastic_novelty.txt
+            -> 1,233 imported, 1,468 boxes                  after the class map and area bounds
+            -> 1,101 train on it                            after 132 rejected by hand
+```
+
+Mapped: `plastic bottle`, `plastic bag`, `plastic container`. Dropped: cup,
+straw and utensil (their classes are gone) and `object`. The reasons for each
+are in `label_map.yaml`.
+
+**Every container and every bottle/bag image was looked at by the user**, in
+`review.py`: 22 containers rejected (marketplace listings with dimensions drawn
+on, a catalog grid, a blank frame) and 110 bottles and bags (washed out to
+near-white, or not what the box claims). An automated washed-out detector —
+pixel spread inside the boxes, calibrated on the container verdicts — was
+tried alongside and found 6 of the 110. Do not rely on it.
+
+### The A/B, and why it had to wait for a fix
+
+`class_caps` used to shuffle list positions, so adding a source with **no fruit
+in it at all** re-drew which fruit and food_waste images trained, and an A/B on
+any source was confounded by it. Fixed first (`f07430c`): the draw is now keyed
+on each image's own hash. Then `07_merge_split.py --exclude-source` (`be2df64`)
+built the baseline from the same tree. The two datasets differ by exactly the
+1,101 images and nothing else — checked, not assumed.
+
+Scored in one process, on the same 886 held-out images, with the shipped head
+(`one2many+nms`, IoU 0.6):
+
+| class | held-out | shipped before `320-4` | baseline `320-6` | with new `320-7` | new data |
+|---|---|---|---|---|---|
+| `plastic_bottle` | 155 | 0.730 | 0.735 | 0.726 | −0.009 |
+| `plastic_bag` | 148 | 0.487 | 0.467 | 0.446 | −0.021 |
+| `aluminum_can` | 95 | 0.779 | 0.763 | 0.743 | −0.020 |
+| `food_can` | 260 | 0.690 | 0.668 | 0.659 | −0.009 |
+| `glass_bottle` | 190 | 0.717 | 0.748 | 0.752 | +0.004 |
+| `cardboard_box` | 250 | 0.576 | 0.575 | 0.534 | −0.041 |
+| `paper_sheet` | 99 | 0.793 | 0.765 | 0.756 | −0.009 |
+| `fruit` | 257 | 0.453 | 0.513 | 0.498 | −0.015 |
+| `food_waste` | 251 | 0.428 | 0.473 | 0.466 | −0.007 |
+| `plastic_food_container` | 46 | 0.717 | 0.684 | **0.793** | **+0.109** |
+| `snack_bag` | 33 | 0.965 | 0.965 | 0.965 | 0.000 |
+| **mAP50** | | 0.667 | 0.669 | 0.667 | |
+| **mAP50-95** | | 0.516 | 0.516 | 0.522 | |
+
+### How big noise is here — the most reusable number in this file
+
+`320-4` → `320-6` changed **only which fruit and food_waste images the caps
+drew** (the train/val split is hash-keyed, so nothing else moved). Classes whose
+data did not change at all still moved by up to 0.033 — `plastic_food_container`
+−0.033, `glass_bottle` +0.031, `paper_sheet` −0.028 — and fruit and food_waste
+moved +0.060 and +0.045 on a redraw of equal size.
+
+**So a single training run swings a class by 0.03–0.06 on its own.** Any
+per-class difference smaller than that, from any experiment, is not evidence.
+Against that yardstick the new source did one thing: `plastic_food_container`
++0.109, on 46 instances. The two classes it was added for, bottle and bag, did
+not move.
+
+### What this did not measure
+
+The held-out set was deliberately **not** re-carved, so the comparison stayed
+like-for-like. That means it holds **none** of `roboflow_plastic`'s kind of
+image. What was measured is whether single-object phone photos help on the
+other five sources' kind of image — warehouse shelves, beach litter, cluttered
+Open Images scenes. They do not. **Whether they help the app — one object held
+in front of a POCO F6 — nothing in this repo can measure.** The held-out set
+has never contained a frame from the target phone.
+
+Shipped anyway, as `yolo26n_320-7`: nothing fell outside noise, mAP50-95 is
+the highest of the three, and it carries the one real gain. That is "did not
+lose", not "won", and the commit message says so.
+
 ## Next up
 
 In the order that avoids rework:
 
-1. **Archive what cannot be re-fetched.** See "Archiving the data" below. The
-   first 342 MB of it is a plain `git add`, with no LFS and no tooling needed.
-2. **`class_caps`.** Still 1500 for `fruit` and `food_waste`, and the cut moved
-   the arithmetic under it again. Deliberately left alone during the cut so the
-   before/after above stayed clean. It is free to move now.
-3. **A new source, if one is wanted.** The rules in "Adding data" are unchanged,
-   and the first of them is the one this round just re-proved.
+1. **Run the near-duplicate pass.** `python ai/scripts/review.py
+   --near-duplicates`, ~7 min. The stamp still says 18,160 and the library is
+   19,393. `probe_source.py` joined copies of the *same* photograph; copies
+   *across* photographs — the same bag reshot on five floors — are this pass's
+   job, and it has not run. Expect it to drop some of the 1,101. Nothing can be
+   carved until it runs.
+2. **A test set shot on the target phone.** A few dozen real items, a few
+   frames each, different light, labelled. The only way to answer what the
+   plastic round could not, and the only held-out set that measures the app
+   rather than five public datasets. It must be carved out of nothing — keep it
+   separate from `test/`, and never let a fetcher or the merge see it.
+3. **Archive what cannot be re-fetched.** See "Archiving the data" below. The
+   first ~385 MB of it is a plain `git add`, with no LFS and no tooling needed.
+4. **`class_caps` ceiling.** The shuffle is fixed, so the experiment is clean
+   now — but the noise section above says a single run cannot see an effect
+   under ~0.06 on fruit or food_waste. Run it with two or three `seed:` values
+   per arm (`train_yolo26n.yaml` pins `seed: 0`; pass a copy with
+   `08_train.py --config`), or do not bother.
+5. **Another source, if one is wanted.** `probe_source.py` first; the rules in
+   "Adding data" are unchanged, and `--exclude-source` is how to measure it.
 
 Not on the AI side's plate: the Android work, including the unmerged
 `feat/scrum-49-iou-tracker` branch. The teammates own that.
@@ -206,7 +336,7 @@ Not on the AI side's plate: the Android work, including the unmerged
 
 The user wants the already-fetched, already-remapped images to live in this
 repo, so the dataset stops depending on fetchers that can rot, and intends to
-keep adding public sources on top. The risk is real. **Three of the five
+keep adding public sources on top. The risk is real. **Four of the six
 sources cannot be reproduced by `make data` alone:**
 
 | # | source | arrives how | reproducible? |
@@ -216,10 +346,12 @@ sources cannot be reproduced by `make data` alone:**
 | 03 | HF garbage | public parquet, no auth | **yes, automatic** |
 | 04 | Drinking Waste | Kaggle; the fetcher does **not** download, it raises and tells you to run `kaggle datasets download` after `kaggle auth login` | manual step |
 | 05 | Roboflow | expects an already-unpacked export under `<zoo>/roboflow/`; **the zip was deleted and the 16 GB tree is the only copy** | manual, and fragile |
+| 05 | Roboflow `--source roboflow_plastic` | same, under `<zoo>/roboflow_plastic/`; added 2026-09-22 | manual; check whether the zip survived |
 
 **And the images are not the fragile part — the judgements are.**
-`excluded_manual.txt` (921), `relabel.txt` (61), `roboflow_verdicts.txt` (285)
-and `test_manifest.txt` (886) are all keyed on the sha256 of specific bytes,
+`excluded_manual.txt` (1,053), `relabel.txt` (61), `roboflow_verdicts.txt`,
+`roboflow_novelty.txt`, `roboflow_plastic_novelty.txt` and
+`test_manifest.txt` (886) are all keyed on the sha256 of specific bytes,
 and re-running a fetcher is not guaranteed to reproduce the same bytes. Re-fetch
 TACO and every judgement that no longer matches goes **silently** back into the
 training set.
@@ -241,7 +373,8 @@ Measured 2026-09-21, apparent size:
 | `zoo/` | 26 GB | 26 GB | download cache | irrelevant, never commit |
 
 `raw/` by source: `openimages` 2.6 GB, `taco` 1.6 GB, `drinking_waste` 775 MB,
-`roboflow` 127 MB, `hf_garbage` 120 MB.
+`roboflow` 127 MB, `hf_garbage` 120 MB. Since then, `roboflow_plastic`: 1,233
+images, ~43 MB — the fetcher resizes on the way in, as it does for `roboflow`.
 
 **`du -sh *` misreports these**, which is worth knowing before quoting a number
 from it. 15,204 of `raw/`'s files are hard-linked into `dataset/`, and du counts
@@ -310,11 +443,12 @@ smallest**:
 | 1 | the judgement files in `ai/data/` | ~1.7 MB | **never** | **already in git** |
 | 2 | `test/` held-out | **215 MB** | never | **git, loose files** |
 | 2 | `raw/roboflow` | **127 MB** | no, the zip is gone | **git, loose files** |
+| 2 | `raw/roboflow_plastic` | **~43 MB** | only while the zip or `zoo/` tree survives | **git, loose files** |
 | 3 | `raw/taco` + `raw/drinking_waste` | 2.4 GB | Flickr rot / Kaggle login | Release assets |
 | 4 | `raw/openimages` + `raw/hf_garbage` | 2.7 GB | **yes, one command** | do not archive |
 
-**342 MB buys both irreplaceable pieces**, needs no LFS, no split pushes and no
-tooling. That is the step worth taking first and it is a plain `git add`.
+**~385 MB buys every irreplaceable piece**, needs no LFS, no split pushes and
+no tooling. That is the step worth taking first and it is a plain `git add`.
 
 Loose files rather than an archive, so that a future re-carve of `test/` adds
 only the images that actually changed — it has been rebuilt five times already
@@ -372,7 +506,8 @@ non-issue today** and a real one the moment it is not.
 Two habits, both cheap at the time and expensive later:
 
 1. **Cluster it against the library before mapping anything.** The rule this
-   project keeps re-learning.
+   project keeps re-learning. `python ai/scripts/probe_source.py <source>`
+   does it for any tree under `zoo/`.
 2. **Record whether it can be re-fetched automatically**, while you still
    remember. That one fact decides whether it needs archiving at all, and it is
    far cheaper to write down on import day than to excavate six months later.
@@ -385,7 +520,7 @@ The user asked to separate fetching from image processing. It is already
 separated, and the seam is `raw/`:
 
 ```
-ai/scripts/0N_fetch_*.py     52-72 lines: parse args, resolve paths, call the source
+ai/scripts/0N_fetch_*.py     46-71 lines: parse args, resolve paths, call the source
 ai/src/ecosort/sources/*.py  fetch + map + export a YOLO tree into raw/<source>/
         ---- raw/ ----       the boundary: per-source, already remapped to EcoSort ids
 ai/src/ecosort/merge.py      reads raw/, writes dataset/  (dedupe, split, relabel, caps)
@@ -413,16 +548,19 @@ straight into the `/mnt/` guard described above.
 04 fetch_drinking_waste   08 train
 ```
 
-`review.py` and `roboflow_review.py` carry no number on purpose: they are not
-pipeline steps. Adding a step means renumbering again, not a letter suffix.
+`review.py`, `roboflow_review.py` and `probe_source.py` carry no number on
+purpose: they are not pipeline steps. Adding a step means renumbering again,
+not a letter suffix. `05` fetches both Roboflow exports, picked with
+`--source`.
 
-The bracketed prefixes scripts print (`[09]`, `[03]`, …) are a fossil of an
-older numbering and mostly do not match their own file. Nothing depends on them.
+The bracketed prefix a script prints (`[09]`, `[review]`) is derived from its
+own filename by `_bootstrap.tag()`, so a renumber cannot leave it stale again.
 
 ### 2. Three hash spaces, and mixing them fails silently
 
 ```
-zoo/ hashes  ->  roboflow_verdicts.txt, roboflow_novelty.txt
+zoo/ hashes  ->  roboflow_verdicts.txt, roboflow_novelty.txt,
+                 roboflow_plastic_novelty.txt
                  read BEFORE the fetcher touches the image
 raw/ hashes  ->  relabel.txt, excluded_*.txt, test_manifest.txt, coverage stamps
                  computed AFTER the import, on what the merge reads
@@ -431,8 +569,8 @@ raw/ hashes  ->  relabel.txt, excluded_*.txt, test_manifest.txt, coverage stamps
 The Roboflow fetcher resizes on the way in, which changes the bytes. Look a
 resized image up in a zoo-keyed file and every lookup misses without raising.
 
-All four of those files need an explicit negation in `.gitignore` — `ai/data/*`
-is excluded wholesale. Forgetting one costs everyone except the person who
+Every one of those files needs an explicit negation in `.gitignore` — `ai/data/*`
+is excluded wholesale; `probe_source.py --write` checks for it. Forgetting one costs everyone except the person who
 added it. That has happened once already.
 
 ### 3. Appending a class is cheap; deleting one is not
@@ -475,35 +613,42 @@ two carves.
 
 ## Current model
 
-`models/0.1.0/`, from `~/ecosort-runs/yolo26n_320-4`. 100 epochs, no early
-stop, 0.42 hours on the RTX 5060. 2,498,594 parameters, 5.3 GFLOPs.
+`models/0.1.0/`, from `~/ecosort-runs/yolo26n_320-7`, shipped 2026-09-22.
+100 epochs, no early stop, 0.50 hours on the RTX 5060. 2,498,594 parameters,
+5.3 GFLOPs. Trained with `roboflow_plastic`; see "The plastic round" for why it
+replaced `320-4` on a tie.
 
-**mAP50 0.667** (mAP50-95 0.516) over **all 11 classes** — every one of them
-clears the 30-instance floor, so there is no second number to avoid quoting
-for the first time since 0.4.0.
+**mAP50 0.667** (mAP50-95 0.522) over **all 11 classes**, every one of them
+above the 30-instance floor.
 
 | class | mAP50 | mAP50-95 | held-out instances |
 |---|---|---|---|
-| `snack_bag` | **0.965** | 0.841 | 33 |
-| `paper_sheet` | 0.793 | 0.622 | 99 |
-| `aluminum_can` | 0.779 | 0.569 | 95 |
-| `plastic_bottle` | 0.730 | 0.626 | 155 |
-| `glass_bottle` | 0.717 | 0.602 | 190 |
-| `plastic_food_container` | 0.717 | 0.625 | 46 |
-| `food_can` | 0.690 | 0.525 | 260 |
-| `cardboard_box` | 0.576 | 0.380 | 250 |
-| `plastic_bag` | 0.487 | 0.304 | 148 |
-| `fruit` | 0.453 | 0.301 | 257 |
-| **`food_waste`** | **0.428** | 0.285 | 251 |
+| `snack_bag` | **0.965** | 0.865 | 33 |
+| `plastic_food_container` | 0.793 | 0.699 | 46 |
+| `paper_sheet` | 0.756 | 0.612 | 99 |
+| `glass_bottle` | 0.752 | 0.616 | 190 |
+| `aluminum_can` | 0.743 | 0.547 | 95 |
+| `plastic_bottle` | 0.726 | 0.630 | 155 |
+| `food_can` | 0.659 | 0.493 | 260 |
+| `cardboard_box` | 0.534 | 0.352 | 250 |
+| `fruit` | 0.498 | 0.311 | 257 |
+| `food_waste` | 0.466 | 0.321 | 251 |
+| **`plastic_bag`** | **0.446** | 0.290 | 148 |
 
-Val split for reference, which is a different and easier measurement: mAP50
-0.709, mAP50-95 0.569 over 748 images. **Do not quote the val number** — the
-held-out set is the one nothing trains on.
+**Do not quote the val number** — the held-out set is the one nothing trains
+on, and val now also shares near-copies with train until the near-duplicate
+pass runs over `roboflow_plastic`.
 
-`food_waste` and `fruit` are now the two worst, and both are capped classes
-sitting at 1500 boxes against a ceiling chosen for a class list that no longer
-exists. `cardboard_box` is third worst and remains the largest class in the
-set. See Open questions 1 and 2.
+`plastic_bag` is now the worst class, despite several hundred more boxes. The
+fruit and food_waste gains over the previous model came from the `class_caps`
+fix re-drawing which of their images train — a different sample of the same
+size, not more or better data. See the noise section of "The plastic round"
+before reading a trend into either. `cardboard_box` is
+still third worst and still the largest class; Open question 2.
+
+The export probe needed `--probe-image` again (see "Rebuilding"): 19
+detections on the 12-can frame, worst same-class IoU 0.167, `nms_required`
+false — the graph applies NMS, and the phone must not apply it twice.
 
 ---
 
@@ -520,8 +665,18 @@ work on images that were never going to be imported.
 `ecosort-roboflow-probe` is the FiftyOne dataset that pass produced. **Its build
 steps are not in the repo** — `roboflow_review.py` only loads it, and if it is
 missing the entire rebuild instruction is one line of stderr ("cluster
-zoo/roboflow against raw/"). Check it still exists before planning around it,
-and write the build down if it is going to be used again.
+zoo/roboflow against raw/"). Check it still exists before planning around it.
+
+**For any new source, use `probe_source.py` instead**, which is that pass
+written down and generalised. It clusters `zoo/<source>` against all of
+`raw/`, groups Roboflow augmentations by filename stem as well as by embedding,
+and with `--write` records one verdict per file in
+`ai/data/<source>_novelty.txt`. The plastic round was its first use.
+
+**And measure the source, do not assume it.** `07_merge_split.py
+--exclude-source <source>` builds the same dataset without it; train both and
+score them in one process. The plastic round is the worked example, and its
+result — the two classes it was bought for did not move — is the reason.
 
 **And do not trust the clustering to clean up after an import.** Threshold 0.2
 catches byte-identical copies completely and augmented copies only 90.4%. If a
@@ -536,16 +691,18 @@ candidate is mostly redundant, filter at import time the way
 | `taco` | annotations from GitHub, images from Flickr URLs | the set is a JSON manifest plus remote images |
 | `hf_garbage` | `pd.read_parquet` off the Hub | the set is a HuggingFace parquet |
 | `drinking_waste` | manual download, then read YOLO `.txt` | the set needs a login and ships YOLO already |
-| `roboflow` | manual download, read files directly, **no FiftyOne** | the set is too big to hold in a FiftyOne dataset at full size |
+| `roboflow`, `roboflow_plastic` | manual download, read files directly, **no FiftyOne** | the set is a Roboflow YOLO export — add an `Export` entry to `roboflow.py` rather than a new module |
 
 The first four all end the same way: build a FiftyOne dataset, filter it with
 views, `export(dataset_type=fo.types.YOLOv5Dataset)`. Copy `drinking_waste.py`
 for a YOLO-format download and `hf_garbage.py` for anything else.
 
-`roboflow.py` is the exception and only worth copying if the same constraint
-applies: 16.5 GB unpacked with a 108 MP image in it, which would not fit through
-a FiftyOne export at full size on a 24 GB WSL instance. It resizes on the way
-in, which is why it also has to read its verdict files on the *source* bytes.
+`roboflow.py` is the exception: 16.5 GB unpacked with a 108 MP image in it,
+which would not fit through a FiftyOne export at full size on a 24 GB WSL
+instance. It resizes on the way in, which is why it also has to read its
+verdict files on the *source* bytes. Each export it handles is one `Export`
+entry — workspace, expected class list, novelty file, verdict file — so a
+third Roboflow download is a data change, not a code change.
 
 ### More Open Images
 
@@ -580,7 +737,7 @@ Images more than either overlaps the material-aware sources.
 
 ### The order that avoids rework
 
-1. Probe and cluster the candidate. Count what is actually new.
+1. `probe_source.py` the candidate. Count what is actually new.
 2. Decide the class mapping — that is a taxonomy call and belongs to the user.
 3. Import. If the source is mostly redundant, filter at import.
 4. `review.py --near-duplicates` — the library grew, so the coverage stamp is
@@ -595,13 +752,15 @@ effect in the 2026-08-27 round.
 ### Things that will bite
 
 - **A new file keyed by hash needs its own `.gitignore` negation.** `ai/data/*`
-  is excluded wholesale and there are four negations already.
+  is excluded wholesale and there are seven negations already.
 - **Which hash space.** Read the file before the fetcher touches the image and
   it is a zoo hash; read it after and it is a raw hash. Mixing them misses every
   lookup without raising.
-- **`class_caps` is due a change anyway.** 1500 was set to match classes that
-  are now 823, 946 and 732. Any new data changes that arithmetic again, and so
-  does the class cut.
+- **"No augmentation" in a Roboflow README describes the export, not the
+  images.** `roboflow_plastic` said it and was 8,468 files of 1,811 photographs.
+- **Automatic quality filters found 6 of 110.** The user's hand review of the
+  plastic bottles and bags rejected 110; a pixel-spread detector calibrated on
+  the container review found 6. Budget for looking.
 
 ---
 
@@ -664,6 +823,10 @@ filters before importing. Both are forced.
 | `roboflow_verdicts.txt` | zoo hash | what `can` / `plastic_box` mean per image |
 | `label_map.yaml` roboflow block | class name | the other 13 source classes |
 
+`roboflow_plastic` goes through the same code with a novelty file of its own
+(`roboflow_plastic_novelty.txt`, from `probe_source.py`) and no verdict file —
+its three mapped classes are unambiguous by name.
+
 ### Why it filters on novelty rather than trusting the dedupe pass
 
 Importing whole and letting `review.py` sort it out is what every other fetcher
@@ -715,7 +878,7 @@ actually changed.
 
 ```bash
 python ai/scripts/05_fetch_roboflow.py --dry-run   # full funnel, ~45s, writes nothing
-python ai/scripts/05_fetch_roboflow.py             # ~1m50s
+python ai/scripts/05_fetch_roboflow.py             # ~1m50s; --source roboflow_plastic for the other
 
 python ai/scripts/review.py --build                # ~1m
 python ai/scripts/review.py --near-duplicates      # ~7m, GPU
@@ -723,19 +886,32 @@ python ai/scripts/review.py --near-duplicates      # ~7m, GPU
 make carve                                         # refuses if test.bak exists
 python ai/scripts/07_merge_split.py                # NOT `make data`
 
-make train                                         # ~25m
+make train                                         # ~30m
 make export WEIGHTS=~/ecosort-runs/<run>/weights/best.pt VERSION=0.1.0
 python ai/scripts/09_eval_heldout.py <weights> --write-card 0.1.0
 make check
 ```
 
+**Read the export's `nms_required` line.** The probe defaults to the first
+held-out image in sort order, which since the 0.7.0 migration is one the model
+finds nothing in, and then prints `NOT MEASURED`. Both 2026-09 ships hit it.
+Re-run step 10 on a frame with plenty in it, then re-run the eval — the export
+rewrites the card and clears its metrics:
+
+```bash
+CUDA_VISIBLE_DEVICES= ~/ecosort-venv-export/bin/python ai/scripts/10_export_litert.py \
+  <weights> --version 0.1.0 \
+  --probe-image ~/ecosort-data/test/images/IMG_1277_Original_jpeg.rf.ZlIweDPXv1rxM3nas3fn.jpg
+```
+
 `make carve` moves the previous held-out set to `test.bak` and refuses if one is
 already there. Archive it as `test.bak.<date>` rather than deleting — the
-held-out set is the one artifact no script and config can regenerate.
+held-out set is the one artifact no script and config can regenerate. **As of
+2026-09-22 there are no older copies left**, so the first re-carve is the one
+that makes a backup matter.
 
 If `classes.yaml` changed, `assert_test_set_current` will refuse the merge until
 the held-out labels match the new list. Re-carve, or migrate and re-stamp.
-**The class cut will trigger this.**
 
 ### Android
 
@@ -757,7 +933,16 @@ every class that goes.
 
 ## Open questions, in the order they matter
 
-### 1. `class_caps` is the cheapest experiment left, and it is now unblocked
+### 1. `class_caps` — the order is fixed, the ceiling is not
+
+**Update 2026-09-22.** The shuffle described at the end of this section is
+fixed (`f07430c`), and fixing it re-drew fruit and food_waste: 0.453 → 0.513
+and 0.428 → 0.473 on a same-sized different sample. So the numbers below are
+the old model's, and — more usefully — that jump is the measured size of noise
+on these two classes. A ceiling experiment has to beat ~0.06 to mean anything,
+which one run per arm cannot show. "Next up" item 4.
+
+The original note, kept for the reasoning:
 
 `fruit` and `food_waste` are the two worst classes at 0.453 and 0.428, and both
 are the only capped ones. 1500 was chosen to put them level with
@@ -786,8 +971,10 @@ instead of the list index.
 
 ### 2. `cardboard_box` — diagnosed on 2026-09-22, and one fix already ruled out
 
-0.576 on the full held-out set. Five things have now been tried and none
-moved it: 122 material-named Roboflow boxes, a hand review rejecting 482
+0.576 on the full held-out set with `320-4`; the recall table below is that
+model's. `320-7`, shipped since, reads 0.534 — −0.041 against its own
+baseline, inside the noise band, from a source with no cardboard in it. Five
+things have now been tried and none moved it: 122 material-named Roboflow boxes, a hand review rejecting 482
 boxes as product photography, a recarve (0.643 → 0.548), the 0.7.0 cut
 (→ 0.576, noise) and — new — excluding crowded scenes, which made it worse.
 
@@ -938,14 +1125,24 @@ the teammates' now, but the model it would measure is this one.
   the 9P mount is an order of magnitude slower than ext4. This is the guard the
   "commit the images" plan has to get past.
 - **WSL disk lives on C:.** `df` inside WSL reports the virtual disk's maximum,
-  not real space. The store is `ext4.vhdx` (~83 GB) and C: had 58 GB free. The
-  vhdx only grows — deleting inside WSL frees space *within* it and returns
-  nothing to Windows without `wsl --shutdown` plus a compact. Delete before
-  writing something large so the new data reuses the freed blocks.
-- Held-out backups: `test.bak` (1,031 images), `test.bak.2026-08-26` (908),
-  `test.bak.2026-08-23` (1,062), `test.bak.2026-08-22` (1,194).
+  not real space. The store is `ext4.vhdx` and C: had **35 GB free at 93%
+  used** on 2026-09-22, down from 58 GB. The vhdx only grows — deleting inside
+  WSL frees space *within* it and returns nothing to Windows without
+  `wsl --shutdown` plus a compact. Delete before writing something large so the
+  new data reuses the freed blocks.
+- **No held-out backups remain.** `test.bak*`, `test.rejected-0.7.0/` and the
+  pre-0.7.0 label tarball were deleted on 2026-09-22. `~/ecosort-data/test/` is
+  the only copy.
+- The FiftyOne `ecosort-review` dataset carries three saved views from the
+  plastic round — `roboflow_plastic_containers`, `roboflow_plastic_bottles`,
+  `roboflow_plastic_bags` — and a `box_spread` field. Both are gone on the next
+  `review.py --build`, which is fine: the verdicts are in `excluded_manual.txt`.
 - **The Roboflow zip was deleted**; the unpacked tree at
   `~/ecosort-data/zoo/roboflow/` (16 GB) is the only copy and must stay. The
   probe dataset's 31,338 filepaths point into it, the verdicts are keyed on its
   bytes, and re-importing with different filters needs it. Re-downloadable from
   Roboflow Universe if lost.
+- `~/ecosort-data/zoo/roboflow_plastic/` holds the unpacked plastic export and
+  is what `roboflow_plastic_novelty.txt` is keyed on. The `Zone.Identifier`
+  files Windows left in it were deleted; if it is ever re-copied from Windows,
+  delete them again before probing.
