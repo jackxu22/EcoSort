@@ -86,3 +86,16 @@ def test_a_class_with_few_images_takes_what_its_target_allows():
     pool = _pool(2000) + _pool(60, SNACK, "rf", prefix="s")
     sel = select(pool)
     assert sel.images[SNACK] == 15  # a quarter of 60
+
+
+def test_a_skipped_class_is_not_measured_at_all():
+    """Not merely undrawn: a held-out label file carries every box in its
+    image, so an image taken for another class would score the skipped one on
+    labels nobody has reviewed."""
+    shared = Candidate("shared", "dw", {FRUIT: 1, BOTTLE: 1})
+    pool = _pool(300) + _pool(300, BOTTLE, "dw", prefix="b") + [shared]
+    sel = select(pool, skip=frozenset({FRUIT}))
+
+    assert sel.images.get(FRUIT, 0) == 0 and sel.boxes.get(FRUIT, 0) == 0
+    assert "shared" not in _keys(pool, sel)
+    assert sel.images[BOTTLE] == 45  # 15% of the 300 that hold no fruit

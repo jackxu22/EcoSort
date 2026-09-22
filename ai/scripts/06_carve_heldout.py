@@ -184,6 +184,16 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true", help="report without writing")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument(
+        "--skip-class",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="do not measure this class yet: it is given no share of the set, "
+        "and any image holding it is left out entirely, because a held-out "
+        "label file carries every box in its image. Repeatable. The class "
+        "stays in training.",
+    )
     ap.add_argument("--json", type=Path, help="dump the plan for inspection")
     args = ap.parse_args()
 
@@ -221,9 +231,18 @@ def main() -> int:
     if skipped:
         print(f"{TAG} {skipped} excluded image(s) left out of the pool entirely")
 
+    names_to_id = {name: cid for cid, name in enumerate(names)}
+    unknown = [n for n in args.skip_class if n not in names_to_id]
+    if unknown:
+        print(f"{TAG} --skip-class names no such class: {', '.join(unknown)}",
+              file=sys.stderr)
+        return 1
+    skip = frozenset(names_to_id[n] for n in args.skip_class)
+
     sel = select(
         [Candidate(_hash(e["pair"].image), e["source"], e["counts"]) for e in pool],
         seed=args.seed,
+        skip=skip,
     )
     held_idx = sel.chosen
 
@@ -235,6 +254,9 @@ def main() -> int:
         e, t = sel.eligible.get(cid, 0), sel.target.get(cid, 0)
         n, b = sel.images.get(cid, 0), sel.boxes.get(cid, 0)
         status = ""
+        if cid in skip:
+            print(f"{name:<24}{e:>9}{t:>8}{n:>8}{b:>7}   skipped; stays in training")
+            continue
         # Measurability is about instances, which is what the eval counts.
         if not is_measurable(b):
             status = unmeasurable_label()
@@ -281,6 +303,8 @@ def main() -> int:
         note=(
             f"carved by 06_carve_heldout.py, seed={args.seed}, from a library of "
             f"{len(library_images(raw_root))} images covered by excluded_duplicates.txt"
+            + (f"; not measured: {', '.join(sorted(args.skip_class))}"
+               if args.skip_class else "")
         ),
     )
     print(f"{TAG} wrote {count} images and re-stamped the manifest")

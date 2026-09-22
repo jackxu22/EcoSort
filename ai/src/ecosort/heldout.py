@@ -88,6 +88,7 @@ def select(
     max_images: int = TARGET_MAX,
     min_images: int = TARGET_MIN,
     crowd: int = CROWD,
+    skip: frozenset[int] = frozenset(),
 ) -> Selection:
     """Choose the held-out images, scarcest class first.
 
@@ -95,6 +96,13 @@ def select(
     the least freedom; the abundant ones can be topped up afterwards. Within a
     class, the next image comes from whichever source is furthest below its
     share, and within a source, in hash order.
+
+    `skip` holds classes that are not to be measured yet -- a class whose
+    labels have not been reviewed, or one that may be cut. An image holding
+    one is left out of the set entirely rather than merely not drawn for it:
+    the held-out label file carries every box in the image, so an image taken
+    for another class would score the skipped one through the back door, on
+    exactly the labels that are not trusted. It stays in training either way.
     """
     rank = [
         hashlib.sha256(f"{seed}:{c.key}".encode()).digest() for c in candidates
@@ -104,7 +112,7 @@ def select(
         lambda: collections.defaultdict(list)
     )
     for i, c in enumerate(candidates):
-        if is_eligible(c.counts, crowd):
+        if is_eligible(c.counts, crowd) and not c.counts.keys() & skip:
             for cid in c.counts:
                 by_class[cid][c.source].append(i)
 
