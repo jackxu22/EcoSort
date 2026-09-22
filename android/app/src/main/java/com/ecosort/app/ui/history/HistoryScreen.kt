@@ -31,6 +31,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.ui.common.CategoryDisc
+import com.ecosort.app.ui.common.DisposalBin
+import com.ecosort.app.ui.common.tagColor
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
 import java.time.Instant

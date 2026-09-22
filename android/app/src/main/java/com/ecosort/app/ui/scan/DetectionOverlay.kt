@@ -8,18 +8,25 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ecosort.app.R
 import com.ecosort.app.model.TrackedDetection
+import com.ecosort.app.ui.common.DisposalBin
 import com.ecosort.app.ui.common.displayNameRes
+import com.ecosort.app.ui.common.disposalBin
+import com.ecosort.app.ui.common.icon
 import com.ecosort.app.ui.common.markerColor
+import com.ecosort.app.ui.common.tagColor
 import kotlin.math.roundToInt
 
 /**
@@ -68,6 +75,11 @@ fun DetectionOverlay(
     val loggedLabel = stringResource(R.string.scan_box_logged)
     val textMeasurer = rememberTextMeasurer()
     val concealedColor = MaterialTheme.colorScheme.primary
+
+    // One painter per bin rather than per box: rememberVectorPainter is a
+    // composable and cannot be called from the draw scope, and there are only
+    // ever three of these however many objects are in frame.
+    val binPainters = DisposalBin.entries.associateWith { rememberVectorPainter(it.icon()) }
 
     Canvas(modifier) {
         val fit = PreviewFit.of(frameWidth, frameHeight, size.width, size.height)
@@ -157,9 +169,44 @@ fun DetectionOverlay(
                     topLeft = Offset(loggedLeft + padding, chipTop + padding / 2),
                 )
             }
+
+            // Where it goes, on the object it belongs to (SCRUM-51). Sits at
+            // the box's bottom-left, the one corner the category chip and the
+            // logged chip both leave free.
+            val bin = detection.category.disposalBin()
+            val painter = binPainters[bin] ?: continue
+            val badge = BADGE_SIZE_DP.dp.toPx()
+            // Clamped into the Canvas rather than to the box: an object at the
+            // very edge of frame has a box that is partly off-screen, and a
+            // badge pinned to it would be half-cut or invisible. Clamping to
+            // what the user can actually see keeps the advice readable, which
+            // matters more than the badge sitting exactly on the corner.
+            val badgeLeft = (left).coerceIn(0f, (size.width - badge).coerceAtLeast(0f))
+            val badgeTop = (top + height - badge)
+                .coerceIn(0f, (size.height - badge).coerceAtLeast(0f))
+
+            drawRoundRect(
+                color = bin.tagColor(),
+                topLeft = Offset(badgeLeft, badgeTop),
+                size = Size(badge, badge),
+                cornerRadius = corner,
+            )
+            translate(left = badgeLeft + badge * BADGE_INSET, top = badgeTop + badge * BADGE_INSET) {
+                with(painter) {
+                    draw(
+                        size = Size(badge * (1f - 2 * BADGE_INSET), badge * (1f - 2 * BADGE_INSET)),
+                        colorFilter = ColorFilter.tint(Color.White),
+                    )
+                }
+            }
         }
     }
 }
+
+private const val BADGE_SIZE_DP = 30
+
+/** Padding around the glyph, as a fraction of the badge. */
+private const val BADGE_INSET = 0.18f
 
 /**
  * A fixed green rather than a theme colour: this is drawn over live camera
