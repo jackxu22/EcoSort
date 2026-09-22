@@ -6,7 +6,7 @@ the rules the module docstring lists, each pinned at its boundary."""
 
 from __future__ import annotations
 
-from ecosort.heldout import Candidate, is_eligible, select, target_for
+from ecosort.heldout import MIN_BOX_AREA, Candidate, is_eligible, select, target_for
 
 FRUIT, BOTTLE, SNACK = 7, 0, 10
 
@@ -48,11 +48,29 @@ def test_crowded_images_are_never_held_out():
     chosen = _keys(pool, select(pool))
 
     assert chosen and all(k.startswith("t") for k in chosen)
-    assert is_eligible({FRUIT: 3}) and not is_eligible({FRUIT: 4})
+    assert is_eligible(Candidate("a", "oi", {FRUIT: 3}))
+    assert not is_eligible(Candidate("a", "oi", {FRUIT: 4}))
 
 
 def test_a_crowd_of_another_class_also_disqualifies():
-    assert not is_eligible({BOTTLE: 1, FRUIT: 5})
+    assert not is_eligible(Candidate("a", "oi", {BOTTLE: 1, FRUIT: 5}))
+
+
+def test_an_image_holding_anything_tiny_is_out_whole():
+    """A speck of litter on grass is not what the app sees, and the label file
+    carries it whatever class the image was drawn for."""
+    big, small = MIN_BOX_AREA, MIN_BOX_AREA - 0.001
+    assert is_eligible(Candidate("a", "oi", {FRUIT: 1}, big))  # the bar is inclusive
+    assert not is_eligible(Candidate("a", "oi", {FRUIT: 1}, small))
+    # smallest_box is the smallest of them all, so a big box cannot rescue it
+    assert not is_eligible(Candidate("a", "oi", {FRUIT: 1, BOTTLE: 1}, small))
+
+
+def test_tiny_images_are_left_out_of_the_draw():
+    pool = ([Candidate(f"s{i}", "oi", {FRUIT: 1}, 0.001) for i in range(500)]
+            + [Candidate(f"o{i}", "oi", {FRUIT: 1}, 0.5) for i in range(500)])
+    chosen = _keys(pool, select(pool))
+    assert chosen and all(k.startswith("o") for k in chosen)
 
 
 def test_the_quota_counts_images_not_boxes():

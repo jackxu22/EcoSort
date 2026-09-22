@@ -52,7 +52,7 @@ from pathlib import Path
 import _bootstrap
 
 from ecosort.classes import load_classes
-from ecosort.heldout import CROWD, Candidate, select
+from ecosort.heldout import CROWD, MIN_BOX_AREA, Candidate, select
 from ecosort.integrity import (
     IMAGE_SUFFIXES,
     library_fingerprint,
@@ -162,12 +162,14 @@ def build_pool(raw_root: Path):
         source = export.relative_to(raw_root).parts[0]
         for pair in collect_pairs(export):
             counts: dict[int, int] = {}
+            smallest = 1.0
             if pair.label is not None and pair.label.exists():
                 for line in pair.label.read_text(encoding="utf-8-sig").splitlines():
                     line = line.strip()
                     if line:
-                        cid = int(line.split()[0])
-                        counts[cid] = counts.get(cid, 0) + 1
+                        cid, _, _, w, h = line.split()
+                        counts[int(cid)] = counts.get(int(cid), 0) + 1
+                        smallest = min(smallest, float(w) * float(h))
             if not counts:
                 continue
             if is_crowded(counts, crowd):
@@ -176,7 +178,8 @@ def build_pool(raw_root: Path):
             if excluded and _hash(pair.image) in excluded:
                 skipped += 1
                 continue
-            pool.append({"pair": pair, "source": source, "counts": counts})
+            pool.append({"pair": pair, "source": source, "counts": counts,
+                         "smallest": smallest})
     return pool, names, skipped
 
 
@@ -240,7 +243,8 @@ def main() -> int:
     skip = frozenset(names_to_id[n] for n in args.skip_class)
 
     sel = select(
-        [Candidate(_hash(e["pair"].image), e["source"], e["counts"]) for e in pool],
+        [Candidate(_hash(e["pair"].image), e["source"], e["counts"], e["smallest"])
+         for e in pool],
         seed=args.seed,
         skip=skip,
     )
@@ -264,8 +268,8 @@ def main() -> int:
         elif n < t:
             status = "short of target; pool exhausted"
         print(f"{name:<24}{e:>9}{t:>8}{n:>8}{b:>7}   {status}")
-    print(f"{TAG} eligible = images with fewer than {CROWD} boxes of every class; "
-          "the rest stay in training")
+    print(f"{TAG} eligible = images with fewer than {CROWD} boxes of every class "
+          f"and no box under {MIN_BOX_AREA:.0%} of the frame; the rest stay in training")
 
     if unmeasurable:
         print(
