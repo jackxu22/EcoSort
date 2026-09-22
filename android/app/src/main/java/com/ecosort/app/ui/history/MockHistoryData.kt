@@ -3,14 +3,20 @@ package com.ecosort.app.ui.history
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
 import com.ecosort.app.R
+import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.WasteCategory
 import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 /**
- * Mock data layer for the M1 History & Stats skeleton.
+ * Read-model types for the History & Stats tab (WBS 2.6 / 2.7), plus the
+ * adapter that turns a real [ScanRecord] into one.
  *
- * Everything in this file is hard-coded so the screen layout, interactions and
- * visual hierarchy can be validated before the real Room-backed queries land.
+ * [MockScanItem] kept its name from the M1 demo skeleton this screen used to
+ * render exclusively; it is still what the screen draws, just populated from
+ * [HistoryViewModel]'s real records now instead of a hard-coded list.
  */
 
 /** Time-window options for the filter chips; the screen keeps one selected. */
@@ -32,6 +38,21 @@ fun DisposalBin.tagColor(): Color = when (this) {
     DisposalBin.RECYCLABLE -> Color(0xFF1E88E5)
     DisposalBin.ORGANIC -> Color(0xFF8D6E63)
     DisposalBin.GENERAL -> Color(0xFF757575)
+}
+
+/**
+ * Which stream a category's disposal advice points at. Coarser than
+ * [WasteCategory] on purpose -- the tag is about where the item goes, not
+ * what it is made of.
+ */
+fun WasteCategory.disposalBin(): DisposalBin = when (this) {
+    WasteCategory.PAPER,
+    WasteCategory.PLASTIC,
+    WasteCategory.METAL,
+    WasteCategory.GLASS,
+    -> DisposalBin.RECYCLABLE
+    WasteCategory.ORGANIC -> DisposalBin.ORGANIC
+    WasteCategory.UNKNOWN -> DisposalBin.GENERAL
 }
 
 /** One mock scan entry rendered in the history list. */
@@ -89,129 +110,35 @@ fun computeStats(items: List<MockScanItem>): MockHistoryStats {
     return MockHistoryStats(totalScanned = items.size, accuracy = accuracy, breakdown = breakdown)
 }
 
-/**
- * Hard-coded sample entries per window, newest first. Timestamps are offsets
- * from [now] so the "Today" / "Yesterday" labels stay truthful whenever the
- * demo is run.
- */
-fun mockItemsFor(window: TimeWindowFilter, now: Instant = Instant.now()): List<MockScanItem> {
-    val today = listOf(
-        MockScanItem(
-            id = 1,
-            rawLabel = "Plastic Bottle",
-            category = WasteCategory.PLASTIC,
-            capturedAt = now.minusSeconds(1 * 3600L + 5 * 60),
-            confidence = 0.94f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 2,
-            rawLabel = "Cardboard Box",
-            category = WasteCategory.PAPER,
-            capturedAt = now.minusSeconds(3 * 3600L + 20 * 60),
-            confidence = 0.88f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 3,
-            rawLabel = "Food Waste",
-            category = WasteCategory.ORGANIC,
-            capturedAt = now.minusSeconds(5 * 3600L + 45 * 60),
-            confidence = 0.91f,
-            bin = DisposalBin.ORGANIC,
-            wasCorrect = true,
-        ),
-    )
-    val thisWeek = listOf(
-        MockScanItem(
-            id = 4,
-            rawLabel = "Aluminum Can",
-            category = WasteCategory.METAL,
-            capturedAt = now.minusSeconds(26 * 3600L),
-            confidence = 0.96f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 5,
-            rawLabel = "Glass Bottle",
-            category = WasteCategory.GLASS,
-            capturedAt = now.minusSeconds(2 * 86400L + 30 * 60),
-            confidence = 0.85f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = false,
-        ),
-        MockScanItem(
-            id = 6,
-            rawLabel = "Paper Cup",
-            category = WasteCategory.PAPER,
-            capturedAt = now.minusSeconds(3 * 86400L + 4 * 3600L),
-            confidence = 0.79f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 7,
-            rawLabel = "Foam Food Container",
-            category = WasteCategory.PLASTIC,
-            capturedAt = now.minusSeconds(4 * 86400L + 3600L),
-            confidence = 0.62f,
-            bin = DisposalBin.GENERAL,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 8,
-            rawLabel = "Fruit",
-            category = WasteCategory.ORGANIC,
-            capturedAt = now.minusSeconds(6 * 86400L + 3 * 3600L),
-            confidence = 0.93f,
-            bin = DisposalBin.ORGANIC,
-            wasCorrect = true,
-        ),
-    )
-    val earlier = listOf(
-        MockScanItem(
-            id = 9,
-            rawLabel = "Food Can",
-            category = WasteCategory.METAL,
-            capturedAt = now.minusSeconds(9 * 86400L + 5 * 3600L),
-            confidence = 0.90f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 10,
-            rawLabel = "Plastic Bag",
-            category = WasteCategory.PLASTIC,
-            capturedAt = now.minusSeconds(12 * 86400L + 2 * 3600L),
-            confidence = 0.71f,
-            bin = DisposalBin.GENERAL,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 11,
-            rawLabel = "Paper Sheet",
-            category = WasteCategory.PAPER,
-            capturedAt = now.minusSeconds(15 * 86400L + 6 * 3600L),
-            confidence = 0.97f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = true,
-        ),
-        MockScanItem(
-            id = 12,
-            rawLabel = "Beverage Carton",
-            category = WasteCategory.PAPER,
-            capturedAt = now.minusSeconds(20 * 86400L + 3 * 3600L),
-            confidence = 0.83f,
-            bin = DisposalBin.RECYCLABLE,
-            wasCorrect = true,
-        ),
-    )
-    return when (window) {
-        TimeWindowFilter.TODAY -> today
-        TimeWindowFilter.THIS_WEEK -> today + thisWeek
-        TimeWindowFilter.ALL_TIME -> today + thisWeek + earlier
-    }
+/** Whether [capturedAt] falls inside this window, evaluated against [now] in [zone]. */
+fun TimeWindowFilter.includes(
+    capturedAt: Instant,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): Boolean = when (this) {
+    TimeWindowFilter.TODAY ->
+        capturedAt.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()
+    // Rolling 7 days rather than a calendar week -- "this week" resetting at
+    // midnight Monday would make an item vanish from the filter with no scan
+    // having happened, which reads as a bug.
+    TimeWindowFilter.THIS_WEEK -> !capturedAt.isBefore(now.minus(7, ChronoUnit.DAYS))
+    TimeWindowFilter.ALL_TIME -> true
 }
+
+/** Adapts a persisted [ScanRecord] to what this screen renders. */
+fun ScanRecord.toMockItem(): MockScanItem = MockScanItem(
+    id = id,
+    rawLabel = label.toDisplayLabel(),
+    category = category,
+    capturedAt = capturedAt,
+    confidence = confidence,
+    bin = category.disposalBin(),
+    wasCorrect = correctness,
+)
+
+/** "plastic_bottle" -> "Plastic Bottle"; already-title-cased category labels pass through unchanged. */
+private fun String.toDisplayLabel(): String = split('_', ' ')
+    .filter { it.isNotBlank() }
+    .joinToString(" ") { word ->
+        word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+    }
