@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.10.0"
+version: "0.11.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
 # than at fetch time -- the fetchers run independently and none of them knows
@@ -45,45 +45,50 @@ class_caps:
 # The merge and the carve apply it through the same is_crowded(), so the two
 # cannot disagree about what is crowded.
 #
-# cardboard_box, added 2026-09-22. Measured on the held-out set with the
-# 0.7.0 model, cardboard recall by how many cardboard boxes share the image:
+# EMPTY ON PURPOSE. It was tried for cardboard_box and taken back out; the
+# machinery and its tests are kept because more sources are coming and a
+# crowded source is a plausible problem again. Read what happened first.
 #
-#   1 box       83%      <- one item held up to a phone: the app's actual use
-#   2-3 boxes   55%
-#   4-9 boxes   28%
-#   10+ boxes   28%
+# --- 2026-09-22: cardboard_box: 4, tried and reverted ----------------------
 #
-# The four-plus scenes are warehouses, rooms full of moving boxes, piles and
-# shelving -- nothing like how EcoSort is used, which is review.py's own
-# rejection criterion. They are also where the labelling is worst: looked at
-# by eye, those images carry the most unlabelled boxes (Open Images annotated
-# the foreground and left the shelf behind it) and a share of plain wrong
-# ones (plywood film-promo crates, a wooden instrument case, one box drawn on
-# a man's jumper). Relabelling them would be the most expensive labelling in
-# the library, spent on the scene the app will never see.
+# The case for it. cardboard_box sat at 0.576, and held-out recall by how many
+# cardboard boxes share the image was 83% for one box, 55% for two or three and
+# 28% for four or more. The four-plus images are warehouses, moving-house rooms
+# and shelving -- nothing like one item held up to a phone -- and looked at by
+# eye they also carried the most unlabelled boxes and a share of wrong ones
+# (plywood film crates, a wooden instrument case). Excluding them cost 287 raw
+# images and 2,105 of 4,505 cardboard boxes, and 2 boxes of every other class
+# together.
 #
-# What it costs, counted before it was applied:
+# The result, both models on the SAME 870 held-out images and the shipped
+# one2many+nms head, so the only variable is what the model trained on:
 #
-#   raw/      287 images, 2,105 of 4,505 cardboard boxes (46.7%)
-#   held-out   16 images,   115 of   250 cardboard boxes (46.0%)
-#   every other class together: 2 boxes
+#                            with crowds   without    change
+#   cardboard_box              0.686        0.638     -0.048
+#   overall mAP50              0.678        0.685     +0.007
+#   one-box cardboard recall   55/66        53/66     -2 boxes
+#   2-3-box cardboard recall   38/69        32/69     -6 boxes
 #
-# Few images, many boxes -- that is what a crowd is. cardboard_box keeps about
-# 2,400 training boxes, still more than twice plastic_bottle or plastic_bag,
-# and was 29% of the whole training set before this.
+# The class it was for got worse, on the images it could not touch. The
+# crowded scenes were messy, but they were still teaching the model what
+# cardboard looks like, and a thousand fewer examples of it cost more than the
+# noise in them. The end2end head agreed (-0.054). Reverted, as the criterion
+# written here before the retrain said to.
 #
-# READ THIS BEFORE COMPARING SCORES. Excluding the hardest images raises the
-# held-out cardboard score without the model changing at all -- recall goes
-# from 50% to about 69% on scope alone. The honest before/after is the recall
-# on held-out images holding ONE cardboard box, which this rule does not touch:
-# 83.3% (55 of 66) with the 0.7.0 model. If that number drops after retraining
-# without these images, the crowd scenes were teaching the model what
-# cardboard looks like, and this block should come back out.
+# Two things from it worth keeping:
 #
-# 4 is where the recall cliff is. 3 would also take some ordinary three-box
-# scenes (55% recall, a different regime); 5 would keep some four-box crowds.
-crowd_limits:
-  cardboard_box: 4
+# - Most OTHER classes rose slightly (glass_bottle +0.055, aluminum_can
+#   +0.028, food_can +0.025), so overall stayed flat. Plausibly cardboard,
+#   29% of training, stopped dominating the loss. That is a rebalancing effect,
+#   and if it is real the tool for it is a class_caps entry for cardboard_box,
+#   not this. It is NOT established: single-run noise, and class_caps' shuffle
+#   reordering which fruit/food_waste images survive whenever the candidate
+#   list changes length, both sit on top of it.
+# - Before quoting a score across a change to this block, compare on images the
+#   block cannot touch. Excluding the hardest images raised the held-out
+#   cardboard score by +0.110 with no retraining at all, purely by changing
+#   what was measured.
+crowd_limits: {}
 
 filters:
   # One box covering 5+ objects. Poison for us: the model never learns where a
