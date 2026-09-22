@@ -33,6 +33,14 @@ def main() -> int:
         "exit. Only for when the test set itself changes; commit that change "
         "separately with a justification.",
     )
+    ap.add_argument(
+        "--exclude-source",
+        action="append",
+        default=[],
+        metavar="SOURCE",
+        help="leave a source out of this merge -- to train a baseline without "
+        "it, for instance. Repeatable. The source stays in raw/ untouched.",
+    )
     args = ap.parse_args()
 
     paths = load_paths()
@@ -55,12 +63,28 @@ def main() -> int:
         )
         return 0
 
-    raw_dirs = merge.find_export_dirs(paths.path("data_root") / "raw")
+    raw_root = paths.path("data_root") / "raw"
+    raw_dirs = merge.find_export_dirs(raw_root)
     if not raw_dirs:
-        print(f"{TAG} no exports found under <data_root>/raw; run `make data`, or a "
-            f"single fetcher 01-05, first",
-              file=sys.stderr)
+        print(
+            f"{TAG} no exports found under <data_root>/raw; run `make data`, "
+            f"or a single fetcher 01-05, first",
+            file=sys.stderr,
+        )
         return 1
+
+    if args.exclude_source:
+        present = {d.relative_to(raw_root).parts[0] for d in raw_dirs}
+        unknown = sorted(set(args.exclude_source) - present)
+        if unknown:
+            # A typo here would merge the source it was meant to leave out,
+            # and the baseline would silently be the treatment.
+            print(f"{TAG} --exclude-source {unknown}: no such source in raw/ "
+                  f"(present: {sorted(present)})", file=sys.stderr)
+            return 1
+        raw_dirs = [d for d in raw_dirs
+                    if d.relative_to(raw_root).parts[0] not in args.exclude_source]
+        print(f"{TAG} EXCLUDING {sorted(args.exclude_source)} from this merge")
 
     dataset_dir = paths.path("dataset")
     print(f"{TAG} merging {len(raw_dirs)} export(s) -> {dataset_dir}")
