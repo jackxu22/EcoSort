@@ -25,7 +25,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -35,7 +37,7 @@ class ScanViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    /** Controllable clock so cooldown windows can be advanced deterministically. */
+    /** Controllable clock so the frame-rate windows can be advanced deterministically. */
     private class MutableClock(start: Instant) : Clock() {
         var now: Instant = start
         override fun instant(): Instant = now
@@ -69,20 +71,46 @@ class ScanViewModelTest {
 
     private val scanModePreferences = FakeScanModePreferences()
 
-    private fun viewModel(ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher()) = ScanViewModel(
+    private fun viewModel(
+        ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(),
+        tracker: BoxTracker = BoxTracker(),
+    ) = ScanViewModel(
         repository = repository,
         detector = detector,
         userRepository = userRepository,
         scanModePreferences = scanModePreferences,
         ioDispatcher = ioDispatcher,
         clock = clock,
+        tracker = tracker,
     )
 
-    private fun detection(label: String, confidence: Float) = Detection(
-        label = label,
-        confidence = confidence,
-        boundingBox = NormalizedBox(0.25f, 0.25f, 0.75f, 0.75f),
-    )
+    /** One object, always in the same place: consecutive calls are the same track. */
+    private fun detection(
+        label: String,
+        confidence: Float,
+        box: NormalizedBox = NormalizedBox(0.25f, 0.25f, 0.75f, 0.75f),
+    ) = Detection(label = label, confidence = confidence, boundingBox = box)
+
+    /**
+     * Three mutually non-overlapping boxes, for tests that need two or three
+     * genuinely *distinct* objects in frame.
+     *
+     * Position is what makes objects distinct now (SCRUM-100), not the label:
+     * two sightings in the same place are one object the detector has changed
+     * its mind about, however different their labels. Tests that want separate
+     * rows therefore have to put their objects in separate places.
+     */
+    private val elsewhere = NormalizedBox(0.8f, 0.8f, 0.95f, 0.95f)
+    private val elsewhereAgain = NormalizedBox(0.05f, 0.8f, 0.2f, 0.95f)
+
+    /**
+     * Takes every object out of view for long enough that the tracker drops
+     * it, so the next sighting is a new object with a new id. This is how the
+     * tests say "a different scan" now that nothing is keyed on the clock.
+     */
+    private fun ScanViewModel.clearView() {
+        repeat(BoxTracker.DEFAULT_MAX_MISSED_FRAMES + 1) { onDetections(emptyList()) }
+    }
 
     @Test
     fun highConfidenceDetection_isAutoPersisted() = runTest {
@@ -111,29 +139,139 @@ class ScanViewModelTest {
 
         // UI still shows the detection box, but nothing reaches the repository.
         assertEquals(listOf("glass"), viewModel.uiState.value.detections.map { it.label })
+        assertFalse(viewModel.uiState.value.detections.single().isLogged)
         assertEquals(emptyList<ScanRecord>(), repository.records.first())
         assertNull(viewModel.uiState.value.lastSaved)
     }
 
+    // --- de-duplication by track (SCRUM-100) -----------------------------------
+
+    /**
+     * The headline acceptance criterion: a bottle held in front of the camera
+     * for ten seconds at fifteen analysed frames a second is one row, not a
+     * hundred and fifty. Confidence is jittered so the test cannot pass by
+     * accident on value equality.
+     */
     @Test
-    fun duplicateDetectionWithinCooldown_insertsOnlyOnce() = runTest {
+    fun aSteadyObjectIsPersistedExactlyOnce() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        repeat(150) { frame ->
+            val confidence = 0.86f + (frame % 10) / 100f
+            viewModel.onDetections(listOf(detection("metal", confidence = confidence)))
+        }
+
+        assertEquals(1, repository.records.first().size)
+    }
+
+    /**
+     * The label cooldown this replaces had a bug this test would have caught:
+     * two bottles side by side share a label, so it logged one of them and
+     * silently swallowed the other. Objects are identified by where they are,
+     * not by what they are.
+     */
+    @Test
+    fun twoObjectsWithTheSameLabelAreBothPersisted() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("plastic", confidence = 0.9f, box = elsewhere),
+            ),
+        )
+
+        assertEquals(2, repository.records.first().size)
+    }
+
+    /** Second acceptance criterion: take it away, bring it back, it scans again. */
+    @Test
+    fun anObjectThatLeavesAndReturnsIsPersistedAgain() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         viewModel.onDetections(listOf(detection("metal", confidence = 0.9f)))
-        // Consecutive frames of the same object fall inside the cooldown window.
-        viewModel.onDetections(listOf(detection("metal", confidence = 0.92f)))
-        viewModel.onDetections(listOf(detection("metal", confidence = 0.95f)))
-
         assertEquals(1, repository.records.first().size)
 
-        // After the cooldown expires the same label is persisted again.
-        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+        viewModel.clearView()
         viewModel.onDetections(listOf(detection("metal", confidence = 0.9f)))
 
         assertEquals(2, repository.records.first().size)
+    }
+
+    /**
+     * Briefly lost is not gone. Five missed frames is a third of a second of
+     * the detector blinking, and the object is still there: it must not be
+     * logged a second time when the detector picks it back up.
+     */
+    @Test
+    fun anObjectBrieflyLostIsNotPersistedAgain() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("metal", confidence = 0.9f)))
+        repeat(BoxTracker.DEFAULT_MAX_MISSED_FRAMES) { viewModel.onDetections(emptyList()) }
+        viewModel.onDetections(listOf(detection("metal", confidence = 0.9f)))
+
+        assertEquals(1, repository.records.first().size)
+    }
+
+    /**
+     * The "viewfinder exit" half of the release rule. The tracker carries a
+     * moving object past the frame edge; once the whole box is outside, the
+     * object has left and its id is released even though the tracker still
+     * holds the track. A generous miss budget keeps expiry out of the picture
+     * so this exercises the exit rule alone -- in practice the two usually
+     * agree within a few frames, since nothing the detector returns can
+     * overlap a box that is entirely off-screen.
+     */
+    @Test
+    fun anObjectCarriedOutOfFrameIsReleased() = runTest {
+        val viewModel = viewModel(tracker = BoxTracker(maxMissedFrames = 50, smoothing = 1f))
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Moving right at 0.2 of the frame per analysed frame.
+        viewModel.onDetections(listOf(detection("metal", 0.9f, NormalizedBox(0.3f, 0.3f, 0.9f, 0.7f))))
+        viewModel.onDetections(listOf(detection("metal", 0.9f, NormalizedBox(0.5f, 0.3f, 1.0f, 0.7f))))
+        assertEquals(1, repository.records.first().size)
+        assertTrue(viewModel.uiState.value.detections.single().isLogged)
+
+        // Coasts to left = 0.7, 0.9, 1.1: fully outside on the third frame,
+        // and released on that same frame while the track itself lives on.
+        repeat(3) { viewModel.onDetections(emptyList()) }
+        val gone = viewModel.uiState.value.detections.single()
+        assertTrue(gone.hasLeftFrame)
+        assertFalse(gone.isLogged)
+
+        // Back in frame from the same side. It cannot overlap the off-screen
+        // box, so it is a new object -- and it logs.
+        viewModel.onDetections(listOf(detection("metal", 0.9f, NormalizedBox(0.6f, 0.3f, 1.0f, 0.7f))))
+        assertEquals(2, repository.records.first().size)
+    }
+
+    /** The AR badge is drawn off this flag, so it has to be set on the frame that logs. */
+    @Test
+    fun theLoggedStateReachesTheUiOnTheSameFrame() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        assertTrue(viewModel.uiState.value.detections.single().isLogged)
     }
 
     @Test
@@ -148,34 +286,31 @@ class ScanViewModelTest {
         viewModel.onDetections(listOf(detection("paper", confidence = 0.9f)))
         assertEquals(1, viewModel.uiState.value.savedCount)
 
-        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+        viewModel.clearView()
         viewModel.onDetections(listOf(detection("glass", confidence = 0.88f)))
         assertEquals(2, viewModel.uiState.value.savedCount)
     }
 
     @Test
-    fun manualSaveAfterAutoSave_doesNotInsertDuplicate() = runTest {
+    fun manualSaveOfALoggedObject_doesNothing() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
-        val autoSavedDetection = detection("plastic", confidence = 0.9f)
-        viewModel.onDetections(listOf(autoSavedDetection))
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
         assertEquals(1, repository.records.first().size)
 
-        // The card button for an auto-saved detection must not duplicate the row.
-        viewModel.saveDetection(autoSavedDetection)
+        // The card button for a logged object must not duplicate the row,
+        // however many times it is pressed.
+        val tracked = viewModel.uiState.value.detections.single()
+        viewModel.saveDetection(tracked)
+        viewModel.saveDetection(tracked)
         assertEquals(1, repository.records.first().size)
-
-        // Once the cooldown expires, a manual save of the same label is allowed again.
-        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
-        viewModel.saveDetection(autoSavedDetection)
-        assertEquals(2, repository.records.first().size)
     }
 
     @Test
-    fun manualSave_persistsLowConfidenceAndReservesCooldown() = runTest {
+    fun manualSave_persistsLowConfidenceAndLocksTheTrack() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
@@ -184,17 +319,19 @@ class ScanViewModelTest {
         // Below the threshold nothing auto-saves; the manual path persists it.
         viewModel.onDetections(listOf(detection("paper", confidence = 0.5f)))
         assertEquals(0, repository.records.first().size)
-        viewModel.saveDetection(detection("paper", confidence = 0.5f))
+        viewModel.saveDetection(viewModel.uiState.value.detections.single())
         assertEquals(0.5f, repository.records.first().single().confidence)
         assertEquals("paper", viewModel.uiState.value.lastSaved?.label)
+        // And the card flips to "Logged" without waiting for the next frame.
+        assertTrue(viewModel.uiState.value.detections.single().isLogged)
 
-        // The manual save reserved the label: an immediate high-confidence frame
-        // of the same label must not insert a second row.
+        // The manual save locked the track: the detector gaining confidence in
+        // the same object must not insert a second row.
         viewModel.onDetections(listOf(detection("paper", confidence = 0.9f)))
         assertEquals(1, repository.records.first().size)
 
-        // After the cooldown the label can be persisted again.
-        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+        // A new object of the same label is a new row.
+        viewModel.clearView()
         viewModel.onDetections(listOf(detection("paper", confidence = 0.9f)))
         assertEquals(2, repository.records.first().size)
     }
@@ -203,16 +340,18 @@ class ScanViewModelTest {
      * The model runs over every second frame and misses the odd one between,
      * so an empty frame is usually a gap rather than news. Clearing on the
      * first one makes a steady object flicker.
+     *
+     * The hold is counted in frames rather than milliseconds, because the gap
+     * being bridged is a sampling gap -- see [BoxTracker].
      */
     @Test
-    fun emptyFrameWithinHold_keepsTheLastBoxes() = runTest {
+    fun aMissedFrameKeepsTheLastBoxes() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
-        clock.now = clock.now.plusMillis(100)
         viewModel.onDetections(emptyList(), 640, 480)
 
         assertEquals(listOf("glass"), viewModel.uiState.value.detections.map { it.label })
@@ -220,34 +359,59 @@ class ScanViewModelTest {
 
     /** Held, not pinned: point the camera away and the boxes have to go. */
     @Test
-    fun emptyFrameAfterHold_clearsTheBoxes() = runTest {
+    fun enoughMissedFramesClearTheBoxes() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
-        clock.now = clock.now.plusMillis(
-            ScanViewModel.DEFAULT_DETECTION_HOLD.inWholeMilliseconds + 1
-        )
-        viewModel.onDetections(emptyList(), 640, 480)
+        repeat(BoxTracker.DEFAULT_MAX_MISSED_FRAMES + 1) {
+            viewModel.onDetections(emptyList(), 640, 480)
+        }
 
         assertEquals(emptyList<String>(), viewModel.uiState.value.detections.map { it.label })
     }
 
+    /**
+     * The tracker is what the Scan screen now draws from, so the id has to
+     * reach the UI and stay put while the object does.
+     */
     @Test
-    fun aNewSightingReplacesTheHeldBoxesImmediately() = runTest {
+    fun aSteadyObjectKeepsOneTrackIdAcrossFrames() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
 
         viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
-        clock.now = clock.now.plusMillis(100)
+        val first = viewModel.uiState.value.detections.single().trackId
+        repeat(10) {
+            viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
+        }
+
+        assertEquals(1, viewModel.uiState.value.detections.size)
+        assertEquals(first, viewModel.uiState.value.detections.single().trackId)
+    }
+
+    /**
+     * Same position, new label: the model changed its mind about one object
+     * rather than the object being swapped, so the box is relabelled in place.
+     */
+    @Test
+    fun aNewLabelInTheSamePlaceRelabelsTheTrack() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)), 640, 480)
+        val trackId = viewModel.uiState.value.detections.single().trackId
         viewModel.onDetections(emptyList(), 640, 480)
         viewModel.onDetections(listOf(detection("metal", confidence = 0.5f)), 640, 480)
 
         assertEquals(listOf("metal"), viewModel.uiState.value.detections.map { it.label })
+        assertEquals(trackId, viewModel.uiState.value.detections.single().trackId)
     }
 
     /**
@@ -264,12 +428,12 @@ class ScanViewModelTest {
         viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)), 640, 480)
         assertEquals(1, repository.records.first().size)
 
-        // Well past the auto-save cooldown, so a second insert would be allowed
-        // if the held box were being treated as a fresh sighting.
-        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
         viewModel.onDetections(emptyList(), 640, 480)
 
         assertEquals(1, repository.records.first().size)
+        // Still drawn, still marked logged: the badge must not blink off on a
+        // frame the detector merely missed.
+        assertTrue(viewModel.uiState.value.detections.single().isLogged)
     }
 
     /** The analysed frame size has to survive a frame that found nothing. */
@@ -305,6 +469,42 @@ class ScanViewModelTest {
         clock.now = clock.now.plusMillis(ScanViewModel.FPS_WINDOW_MILLIS)
         viewModel.onDetections(emptyList(), 640, 480)
 
+        assertEquals(16, viewModel.uiState.value.inferenceFps)
+    }
+
+    /**
+     * The preview rate is the >=30 FPS half of NFR2 and is measured in the
+     * analyzer, before sampling drops anything. It has to reach the UI as its
+     * own number: folded into [ScanUiState.inferenceFps] there would be no way
+     * to tell a slow camera apart from a slow model.
+     */
+    @Test
+    fun previewRate_isReportedSeparatelyFromTheInferenceRate() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onPreviewFps(30)
+
+        assertEquals(30, viewModel.uiState.value.previewFps)
+        assertEquals(0, viewModel.uiState.value.inferenceFps)
+    }
+
+    /** Analysed frames move the inference rate and must leave the camera's alone. */
+    @Test
+    fun analysedFrames_doNotChangeThePreviewRate() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onPreviewFps(30)
+        repeat(15) { viewModel.onDetections(emptyList(), 640, 480) }
+        clock.now = clock.now.plusMillis(ScanViewModel.FPS_WINDOW_MILLIS)
+        viewModel.onDetections(emptyList(), 640, 480)
+
+        assertEquals(30, viewModel.uiState.value.previewFps)
         assertEquals(16, viewModel.uiState.value.inferenceFps)
     }
 
@@ -427,7 +627,7 @@ class ScanViewModelTest {
         viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
         assertEquals(emptyList<GamificationTier>(), celebrations)
 
-        clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+        viewModel.clearView()
         viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
 
         assertEquals(listOf(GamificationTier.RECYCLING_SCOUT), celebrations)
@@ -445,7 +645,7 @@ class ScanViewModelTest {
 
         repeat(3) { index ->
             if (index > 0) {
-                clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+                viewModel.clearView()
             }
             viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
         }
@@ -498,7 +698,7 @@ class ScanViewModelTest {
 
         repeat(10) { index ->
             if (index > 0) {
-                clock.now = clock.now.plusSeconds(ScanViewModel.DEFAULT_COOLDOWN.inWholeSeconds + 1)
+                viewModel.clearView()
             }
             viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
         }
@@ -531,11 +731,23 @@ class ScanViewModelTest {
             viewModel.uiState.collect()
         }
 
+        // Three separate objects, so three separate places -- see [elsewhere].
         viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
         clock.now = clock.now.plusMillis(50)
-        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+            ),
+        )
         clock.now = clock.now.plusMillis(50)
-        viewModel.onDetections(listOf(detection("metal", confidence = 0.9f)))
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+                detection("metal", confidence = 0.9f, box = elsewhereAgain),
+            ),
+        )
 
         assertEquals(
             listOf("plastic", "glass", "metal"),
@@ -572,9 +784,15 @@ class ScanViewModelTest {
             viewModel.uiState.collect()
         }
 
+        // Two separate objects, so two separate places -- see [elsewhere].
         viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
         clock.now = clock.now.plusMillis(50)
-        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+            ),
+        )
 
         val plasticRecord = viewModel.uiState.value.pendingUndos.first { it.label == "plastic" }
         viewModel.undoSave(plasticRecord)
@@ -608,6 +826,35 @@ class ScanViewModelTest {
         assertEquals(listOf("plastic"), repository.records.first().map { it.label })
     }
 
+    /**
+     * Undo and de-duplication have to agree about what is logged.
+     *
+     * The track lock exists because the row exists; undoing takes the row away,
+     * so the lock has to go with it. Without the release, the object would sit
+     * in frame still marked logged and refuse to be scanned again -- the user
+     * would have to physically move it out of view and back to undo their undo.
+     */
+    @Test
+    fun undoingReleasesTheTrackSoTheObjectCanBeLoggedAgain() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        val saved = repository.records.first().single()
+        viewModel.undoSave(saved)
+
+        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+        assertFalse(viewModel.uiState.value.detections.single().isLogged)
+
+        // The very same object, never having left the frame, logs again.
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+
+        assertEquals(1, repository.records.first().size)
+        assertTrue(viewModel.uiState.value.detections.single().isLogged)
+    }
+
     /** Independent timers: undoing one row before its window closes must not affect another's clock. */
     @Test
     fun eachPendingRow_hasItsOwnIndependentExpiryTimer() = runTest {
@@ -616,10 +863,16 @@ class ScanViewModelTest {
             viewModel.uiState.collect()
         }
 
+        // Two separate objects, so two separate places -- see [elsewhere].
         viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
         advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2)
         clock.now = clock.now.plusMillis(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2)
-        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", confidence = 0.9f),
+                detection("glass", confidence = 0.9f, box = elsewhere),
+            ),
+        )
 
         // Halfway through glass's window, plastic's has fully elapsed and closed.
         advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2 + 1)

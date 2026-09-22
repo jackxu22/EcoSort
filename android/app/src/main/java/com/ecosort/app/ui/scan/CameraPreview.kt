@@ -50,6 +50,7 @@ fun CameraPreview(
     detector: WasteDetector,
     onDetections: (List<Detection>, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
+    onPreviewFps: (Int) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -96,7 +97,7 @@ fun CameraPreview(
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
 
-            val frameAnalyzer = WasteImageAnalyzer(detector, scope, onDetections)
+            val frameAnalyzer = WasteImageAnalyzer(detector, scope, onDetections, onPreviewFps)
             imageAnalysis.setAnalyzer(executor, frameAnalyzer)
             analyzer = frameAnalyzer
             analysis = imageAnalysis

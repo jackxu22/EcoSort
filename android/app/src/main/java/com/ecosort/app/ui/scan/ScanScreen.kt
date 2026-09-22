@@ -61,9 +61,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
-import com.ecosort.app.model.Detection
 import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.ScanRecord
+import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
@@ -161,6 +161,7 @@ fun ScanScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(MaterialTheme.shapes.extraLarge),
+                onPreviewFps = viewModel::onPreviewFps,
             )
             DetectionOverlay(
                 detections = uiState.detections,
@@ -188,6 +189,7 @@ fun ScanScreen(
                     .padding(12.dp),
             )
             ScanStatusRow(
+                previewFps = uiState.previewFps,
                 inferenceFps = uiState.inferenceFps,
                 detectionCount = uiState.detectionCount,
                 modifier = Modifier
@@ -198,11 +200,10 @@ fun ScanScreen(
 
         when (uiState.mode) {
             ScanMode.QUICK -> {
-                uiState.detections.forEach { detection ->
+                uiState.detections.forEach { tracked ->
                     DetectionCard(
-                        detection = detection,
-                        autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
-                        onSave = { viewModel.saveDetection(detection) },
+                        detection = tracked,
+                        onSave = { viewModel.saveDetection(tracked) },
                     )
                 }
 
@@ -269,18 +270,22 @@ fun ScanScreen(
 }
 
 /**
- * Inference rate and how many boxes are on screen, over the preview.
+ * Both frame rates and how many boxes are on screen, over the preview.
  *
- * These are instruments, not decoration. Between them they separate the two
- * failures that look identical from the viewfinder: the detector finding
- * nothing (count 0), and the detector finding things the overlay fails to draw
- * (count above 0, no boxes). The rate is the >=15 FPS half of NFR2.
+ * These are instruments, not decoration. Between them they separate three
+ * failures that look identical from the viewfinder: the camera itself running
+ * slow (CAM below 30), the model failing to keep up with it (AI below 15), and
+ * the detector finding things the overlay fails to draw (count above 0, no
+ * boxes). The two rates are the whole of NFR2, and SCRUM-49 deliberately
+ * decouples them -- reading either alone cannot tell a slow model apart from a
+ * slow camera, which is the entire reason both are here rather than one.
  *
- * Both readouts are monospaced with a floor on their width, so a value crossing
- * 9 to 10 does not shift what sits beside it.
+ * All three readouts are monospaced with a floor on their width, so a value
+ * crossing 9 to 10 does not shift what sits beside it.
  */
 @Composable
 private fun ScanStatusRow(
+    previewFps: Int,
     inferenceFps: Int,
     detectionCount: Int,
     modifier: Modifier = Modifier,
@@ -290,6 +295,7 @@ private fun ScanStatusRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        StatusPill(text = stringResource(R.string.scan_preview_fps, previewFps), minWidth = 62.dp)
         StatusPill(text = stringResource(R.string.scan_inference_fps, inferenceFps), minWidth = 62.dp)
         StatusPill(text = stringResource(R.string.scan_detection_count, detectionCount), minWidth = 62.dp)
     }
@@ -431,10 +437,15 @@ internal fun Viewfinder(
     }
 }
 
+/**
+ * One row per object in view. The right-hand side reads the object's actual
+ * logged state rather than guessing it from the confidence: a low-confidence
+ * object the user saved by hand is logged, and a high-confidence one the
+ * de-duplication declined is not. Guessing showed "Auto-saved" for both.
+ */
 @Composable
 private fun DetectionCard(
-    detection: Detection,
-    autoSaved: Boolean,
+    detection: TrackedDetection,
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -468,7 +479,7 @@ private fun DetectionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (autoSaved) {
+            if (detection.isLogged) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -480,7 +491,7 @@ private fun DetectionCard(
                         modifier = Modifier.size(18.dp),
                     )
                     Text(
-                        text = stringResource(R.string.scan_auto_saved),
+                        text = stringResource(R.string.scan_logged),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )

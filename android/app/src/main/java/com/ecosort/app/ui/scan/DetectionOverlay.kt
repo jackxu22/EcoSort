@@ -17,7 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ecosort.app.R
-import com.ecosort.app.model.Detection
+import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
 import kotlin.math.roundToInt
@@ -29,10 +29,17 @@ import kotlin.math.roundToInt
  * that frame sits inside the view -- see [PreviewFit], and the `FIT_CENTER`
  * note in [CameraPreview]. Overlay this on the preview at exactly the same
  * size, or the two coordinate systems stop agreeing.
+ *
+ * These are tracked boxes, so what is drawn is the smoothed position rather
+ * than the detector's raw one, and a box the detector missed this frame is
+ * still drawn from its coasted position. Both are why the overlay no longer
+ * blinks between analysed frames. A coasted box is drawn identically to an
+ * observed one on purpose: alternating any visual state with the detector's
+ * hit-and-miss pattern would put the flicker straight back in.
  */
 @Composable
 fun DetectionOverlay(
-    detections: List<Detection>,
+    detections: List<TrackedDetection>,
     frameWidth: Int,
     frameHeight: Int,
     modifier: Modifier = Modifier,
@@ -58,6 +65,7 @@ fun DetectionOverlay(
             )
         }
     }
+    val loggedLabel = stringResource(R.string.scan_box_logged)
     val textMeasurer = rememberTextMeasurer()
     val concealedColor = MaterialTheme.colorScheme.primary
 
@@ -66,6 +74,9 @@ fun DetectionOverlay(
         val strokeWidth = 3.dp.toPx()
         val corner = CornerRadius(8.dp.toPx())
         val padding = 4.dp.toPx()
+        val chipStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        // Same text on every logged box, so measured once rather than per box.
+        val loggedMeasured = textMeasurer.measure(text = loggedLabel, style = chipStyle)
 
         if (concealLabel) {
             for (detection in detections) {
@@ -104,10 +115,7 @@ fun DetectionOverlay(
                 style = Stroke(width = strokeWidth),
             )
 
-            val measured = textMeasurer.measure(
-                text = label,
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-            )
+            val measured = textMeasurer.measure(text = label, style = chipStyle)
             val chipWidth = measured.size.width + padding * 2
             val chipHeight = measured.size.height + padding
             // Above the box when there is room, tucked inside it when there is
@@ -124,6 +132,38 @@ fun DetectionOverlay(
                 color = Color.White,
                 topLeft = Offset(left + padding, chipTop + padding / 2),
             )
+
+            // The logged state sits at the box's other top corner, in a colour
+            // that means "done" rather than the category's. It is a second chip
+            // rather than a change to the box itself: recolouring or dimming the
+            // outline would fight the category colours SCRUM-51 is about to make
+            // load-bearing, and a box that dims the instant it is logged reads as
+            // the detector losing confidence, not as a success.
+            if (detection.isLogged) {
+                val loggedWidth = loggedMeasured.size.width + padding * 2
+                // Right-aligned to the box, but never past its left edge on a
+                // narrow box -- the two chips then simply overlap, which is
+                // preferable to a badge hanging in space beside nothing.
+                val loggedLeft = maxOf(left, left + width - loggedWidth)
+                drawRoundRect(
+                    color = LoggedChipColor,
+                    topLeft = Offset(loggedLeft, chipTop),
+                    size = Size(loggedWidth, chipHeight),
+                    cornerRadius = corner,
+                )
+                drawText(
+                    textLayoutResult = loggedMeasured,
+                    color = Color.White,
+                    topLeft = Offset(loggedLeft + padding, chipTop + padding / 2),
+                )
+            }
         }
     }
 }
+
+/**
+ * A fixed green rather than a theme colour: this is drawn over live camera
+ * output, so it has to hold up on any background, and it must not shift with
+ * light and dark mode the way `colorScheme.primary` does. Material's green 700.
+ */
+private val LoggedChipColor = Color(0xFF388E3C)
