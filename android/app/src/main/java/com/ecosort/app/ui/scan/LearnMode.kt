@@ -59,17 +59,17 @@ fun LearnModeContent(modifier: Modifier = Modifier) {
     var target by remember { mutableStateOf(WasteCategory.detectable.random()) }
     var guess by remember { mutableStateOf<WasteCategory?>(null) }
 
+    // No Viewfinder of its own any more (SCRUM-54): ScanScreen now keeps the
+    // real camera box mounted above this content in both modes, with
+    // DetectionOverlay's concealLabel hiding what it finds while Learn Mode
+    // is active. Wiring this content's guess grid to those real detections is
+    // SCRUM-58/59; it still picks a random mock target for now.
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ChallengeHeader()
         QuestionPromptCard()
-        Viewfinder(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            title = stringResource(R.string.learn_viewfinder_title),
-            subtitle = stringResource(R.string.learn_viewfinder_subtitle),
-        )
         CategoryGrid(onGuess = { category -> guess = category })
     }
 
