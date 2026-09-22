@@ -67,13 +67,15 @@ def main() -> int:
     for d in raw_dirs:
         print(f"{TAG}   {d}")
 
+    label_map = load_label_map()
     stats = merge.build(
         raw_dirs=raw_dirs,
         dataset_dir=dataset_dir,
         test_images=test_images if test_images.is_dir() else None,
         manifest=args.manifest,
         val_frac=args.val_frac,
-        class_caps=load_label_map().class_caps,
+        class_caps=label_map.class_caps,
+        crowd_limits=label_map.crowd_limits,
     )
 
     print(
@@ -112,6 +114,12 @@ def main() -> int:
             "measurable threshold."
         )
 
+    for name, (images, boxes) in sorted(stats.get("crowded", {}).items()):
+        limit = label_map.crowd_limits[name]
+        print(
+            f"{TAG} crowded {name}: {images} image(s) holding {limit}+ boxes "
+            f"dropped, {boxes} boxes with them"
+        )
     for name, (was, now) in sorted(stats.get("capped", {}).items()):
         print(f"{TAG} capped {name}: {was} -> {now} boxes")
     print(f"{TAG} dataset.yaml -> {dataset_dir / 'dataset.yaml'}")

@@ -263,6 +263,66 @@ def _link_or_copy(src: Path, dst: Path) -> None:
         shutil.copy2(src, dst)
 
 
+def crowd_limits_by_id(limits: dict[str, int]) -> dict[int, int]:
+    """label_map.yaml's crowd_limits, keyed by class id rather than name."""
+    to_id = class_to_id()
+    return {to_id[name]: n for name, n in limits.items()}
+
+
+def is_crowded(counts: dict[int, int], limits_by_id: dict[int, int]) -> bool:
+    """Whether any limited class appears at least its limit times in one image.
+
+    Shared by the merge and the carve, so that the training set and the
+    held-out set are cut by exactly the same rule. If only the merge applied
+    it, the next carve would draw crowded scenes straight back into the set
+    that scores the model.
+    """
+    return any(counts.get(cid, 0) >= n for cid, n in limits_by_id.items())
+
+
+def drop_crowded(
+    unique: list[tuple[str, Pair]], crowd_limits: dict[str, int]
+) -> tuple[list[tuple[str, Pair]], dict[str, tuple[int, int]]]:
+    """Drop whole images crowded with one class. Returns kept, {class: (images, boxes)}.
+
+    What "crowded" means and why it is excluded is recorded beside the limit
+    in label_map.yaml. In short: for cardboard_box, a photo of a warehouse or
+    a room full of moving boxes is nothing like one item held up to a phone,
+    and those photos are where the model's recall collapsed -- 83% on images
+    holding one box, 28% on images holding four or more.
+
+    Whole images, never individual boxes, for the reason apply_class_caps
+    gives: an object left unlabelled in a kept image teaches the detector that
+    the object is background.
+
+    Runs before the class caps. A cap is about how the classes balance in what
+    actually trains, so it should be computed over the images that survive
+    this, not over ones about to leave anyway.
+    """
+    if not crowd_limits:
+        return unique, {}
+
+    limits = crowd_limits_by_id(crowd_limits)
+    names = load_classes()
+    kept: list[tuple[str, Pair]] = []
+    images: Counter = Counter()
+    boxes: Counter = Counter()
+
+    for digest, pair in unique:
+        counts: dict[int, int] = {}
+        if pair.label is not None and pair.label.exists():
+            counts = dict(Counter(read_class_ids(pair.label)))
+        if not is_crowded(counts, limits):
+            kept.append((digest, pair))
+            continue
+        for cid, limit in limits.items():
+            if counts.get(cid, 0) >= limit:
+                images[names[cid]] += 1
+                boxes[names[cid]] += counts[cid]
+
+    return kept, {name: (images[name], boxes[name]) for name in images}
+
+
 def apply_class_caps(
     unique: list[tuple[str, Pair]],
     caps: dict[str, int],
@@ -364,6 +424,7 @@ def build(
     manifest: Path = MANIFEST_PATH,
     val_frac: float = 0.1,
     class_caps: dict[str, int] | None = None,
+    crowd_limits: dict[str, int] | None = None,
 ) -> dict[str, int]:
     """Full chain: collect -> dedupe -> validate -> leakage check -> write."""
     pairs: list[Pair] = []
@@ -442,6 +503,8 @@ def build(
     names = load_classes()
     validate_labels([p for _, p in unique], num_classes=len(names))
 
+    unique, crowded_report = drop_crowded(unique, crowd_limits or {})
+
     capped_report: dict[str, tuple[int, int]] = {}
     if class_caps:
         unique, capped_report = apply_class_caps(unique, class_caps)
@@ -468,5 +531,6 @@ def build(
         "excluded_held_out": excluded_held_out,
         "train": len(splits["train"]),
         "val": len(splits["val"]),
+        "crowded": crowded_report,
         "capped": capped_report,
     }

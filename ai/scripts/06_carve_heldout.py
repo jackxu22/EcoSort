@@ -54,7 +54,13 @@ from ecosort.integrity import (
     write_manifest,
 )
 from ecosort.measurement import is_measurable, unmeasurable_label
-from ecosort.merge import collect_pairs, find_export_dirs
+from ecosort.merge import (
+    collect_pairs,
+    crowd_limits_by_id,
+    find_export_dirs,
+    is_crowded,
+)
+from ecosort.sources import load_label_map
 from ecosort.paths import load_paths
 
 TAG = _bootstrap.tag(__file__)
@@ -136,9 +142,15 @@ def build_pool(raw_root: Path):
 
     Both lists are honoured. Near-duplicate or hand-rejected, the meaning is the
     same: this image is not to be used, and a measurement is a use.
+
+    So are label_map.yaml's crowd_limits, through the same is_crowded() the
+    merge uses. The merge never writes to the held-out tree, so if only the
+    merge applied the rule, a crowded scene kept out of training could still
+    be drawn into the set that scores the model.
     """
     names = load_classes()
     excluded = read_excluded()
+    crowd = crowd_limits_by_id(load_label_map().crowd_limits)
     pool = []
     skipped = 0
     for export in find_export_dirs(raw_root):
@@ -152,6 +164,9 @@ def build_pool(raw_root: Path):
                         cid = int(line.split()[0])
                         counts[cid] = counts.get(cid, 0) + 1
             if not counts:
+                continue
+            if is_crowded(counts, crowd):
+                skipped += 1
                 continue
             if excluded and _hash(pair.image) in excluded:
                 skipped += 1

@@ -797,6 +797,85 @@ def test_a_rule_naming_an_unknown_class_raises(tmp_path):
 
 
 # --------------------------------------------------------------------------
+# Crowded scenes
+#
+# label_map.yaml's crowd_limits drops whole images holding too many boxes of
+# one class -- for cardboard_box, the warehouses and moving-house rooms where
+# recall fell to 28%. The merge and the carve share is_crowded(), and the test
+# that matters most is the boundary: the limit is inclusive, and it counts only
+# the class it names.
+
+
+def test_a_crowded_image_is_dropped_whole(tmp_path):
+    from ecosort.merge import drop_crowded
+
+    card = class_to_id()["cardboard_box"]
+    crowded = _pair(tmp_path, "crowd", [card] * 4)
+    ordinary = _pair(tmp_path, "three", [card] * 3)
+    unique = [("a" * 64, crowded), ("b" * 64, ordinary)]
+
+    kept, report = drop_crowded(unique, {"cardboard_box": 4})
+
+    assert [p for _, p in kept] == [ordinary]
+    assert report == {"cardboard_box": (1, 4)}
+
+
+def test_the_limit_counts_only_its_own_class(tmp_path):
+    """Three boxes and five cans is not a crowd of boxes. A shelf of cans is a
+    different question, and this rule does not answer it."""
+    from ecosort.merge import drop_crowded
+
+    ids = class_to_id()
+    pair = _pair(tmp_path, "mixed", [ids["cardboard_box"]] * 3 + [ids["food_can"]] * 5)
+
+    kept, report = drop_crowded([("a" * 64, pair)], {"cardboard_box": 4})
+
+    assert [p for _, p in kept] == [pair]
+    assert report == {}
+
+
+def test_is_crowded_is_inclusive_at_the_limit():
+    """`cardboard_box: 4` means four or more. The carve and the merge both
+    call this, so an off-by-one here would put the same image in training and
+    in the set that scores it."""
+    from ecosort.merge import is_crowded
+
+    card = class_to_id()["cardboard_box"]
+    assert is_crowded({card: 4}, {card: 4})
+    assert not is_crowded({card: 3}, {card: 4})
+    assert not is_crowded({}, {card: 4})
+
+
+def test_no_crowd_limits_drops_nothing(tmp_path):
+    from ecosort.merge import drop_crowded
+
+    pair = _pair(tmp_path, "x", [class_to_id()["cardboard_box"]] * 50)
+    unique = [("a" * 64, pair)]
+
+    assert drop_crowded(unique, {}) == (unique, {})
+
+
+def test_a_crowd_limit_below_two_is_refused(tmp_path):
+    """A limit of 1 drops every image holding the class at all, which deletes
+    the class by a side door. It has to fail at load, not in the merge."""
+    from ecosort.sources import load_label_map
+
+    f = tmp_path / "label_map.yaml"
+    f.write_text("version: '1'\ncrowd_limits:\n  cardboard_box: 1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="at least 2"):
+        load_label_map(f)
+
+
+def test_a_crowd_limit_on_an_unknown_class_is_refused(tmp_path):
+    from ecosort.sources import load_label_map
+
+    f = tmp_path / "label_map.yaml"
+    f.write_text("version: '1'\ncrowd_limits:\n  cardbord_box: 4\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="crowd_limits names"):
+        load_label_map(f)
+
+
+# --------------------------------------------------------------------------
 # Novelty verdicts
 #
 # Which Roboflow source images carry anything new. Separate from the

@@ -74,6 +74,7 @@ class LabelMap:
     filters: Filters
     sources: dict = field(default_factory=dict)
     class_caps: dict = field(default_factory=dict)
+    crowd_limits: dict = field(default_factory=dict)
 
     def mapping(self, source: str) -> dict[str, str]:
         """Native class name -> EcoSort class name. Empty when the source is
@@ -108,6 +109,9 @@ def load_label_map(path: Path = CONFIG_PATH) -> LabelMap:
         filters=_build_filters(doc.get("filters") or {}),
         sources=doc.get("sources") or {},
         class_caps={str(k): int(v) for k, v in (doc.get("class_caps") or {}).items()},
+        crowd_limits={
+            str(k): int(v) for k, v in (doc.get("crowd_limits") or {}).items()
+        },
     )
 
     # Validate every per-source override now, so a typo fails at load time
@@ -118,11 +122,21 @@ def load_label_map(path: Path = CONFIG_PATH) -> LabelMap:
     # Every mapping target must exist in classes.yaml, otherwise the export
     # silently drops those annotations.
     known = set(load_classes())
-    for capped in label_map.class_caps:
-        if capped not in known:
+    for block in ("class_caps", "crowd_limits"):
+        for name in getattr(label_map, block):
+            if name not in known:
+                raise ValueError(
+                    f"label_map.yaml: {block} names {name!r}, which is not in "
+                    f"classes.yaml (valid: {sorted(known)})"
+                )
+    for name, limit in label_map.crowd_limits.items():
+        # A limit of 1 would drop every image holding the class at all, which
+        # is deleting the class by a side door. 2 is the least that still
+        # means "crowded".
+        if limit < 2:
             raise ValueError(
-                f"label_map.yaml: class_caps names {capped!r}, which is not in "
-                f"classes.yaml (valid: {sorted(known)})"
+                f"label_map.yaml: crowd_limits.{name} is {limit}; it must be at "
+                f"least 2, or it removes every image of the class"
             )
     for source_name, spec in label_map.sources.items():
         for native, ours in (spec.get("map") or {}).items():
