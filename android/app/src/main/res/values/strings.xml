@@ -33,6 +33,10 @@
     <string name="scan_auto_saved">Auto-saved</string>
     <string name="scan_last_saved">Saved %1$s (%2$d%%)</string>
     <string name="scan_saved_count">Saved items: %1$d</string>
+    <!-- Zero-friction auto-log undo (WBS 2.4.2). Shown per pending row while
+         it is still inside its 5-second undo window. -->
+    <string name="scan_undo_row_label">Logged %1$s</string>
+    <string name="scan_undo">Undo</string>
     <string name="confidence_percent">%1$d%% confidence</string>
     <string name="confidence_percent_short">%1$d%%</string>
 
