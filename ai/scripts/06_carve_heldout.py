@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Carve the held-out test set from the merged pool, by near-duplicate cluster.
+"""Carve the held-out test set from the library, one image per class slot.
 
     python ai/scripts/06_carve_heldout.py --dry-run     # report, write nothing
     python ai/scripts/06_carve_heldout.py               # carve and write
@@ -30,14 +30,21 @@ Redundancy is removed upstream instead, by `review.py --near-duplicates`, which
 leaves exactly one image per cluster in the library. This script refuses to run
 unless that pass covered the library it is looking at, and then does the part it
 is good at: a class- and source-balanced sample of what survives.
+
+The sample is chosen by ecosort.heldout, which says why it counts images rather
+than boxes, leaves crowded images to training, and orders by hash. Review the
+plan before carving it:
+
+    python ai/scripts/06_carve_heldout.py --dry-run --json plan.json
+
+then reject what is mislabelled in review.py, --apply, and dry-run again. Only
+the replacements are new; everything already looked at stays put.
 """
 
 from __future__ import annotations
 
 import argparse
-import collections
 import json
-import random
 import shutil
 import sys
 from pathlib import Path
@@ -45,6 +52,7 @@ from pathlib import Path
 import _bootstrap
 
 from ecosort.classes import load_classes
+from ecosort.heldout import CROWD, Candidate, select
 from ecosort.integrity import (
     IMAGE_SUFFIXES,
     library_fingerprint,
@@ -64,9 +72,6 @@ from ecosort.sources import load_label_map
 from ecosort.paths import load_paths
 
 TAG = _bootstrap.tag(__file__)
-
-TARGET_FRAC = 0.15
-TARGET_MAX = 250
 
 
 _hashes: dict[Path, str] = {}
@@ -175,75 +180,6 @@ def build_pool(raw_root: Path):
     return pool, names, skipped
 
 
-def carve(pool, clusters, names, seed=0):
-    """Pick clusters for the held-out set, scarcest class first.
-
-    Scarcity first because the scarce classes have the fewest clusters to choose
-    from and therefore the least freedom; the abundant ones can be topped up
-    from thousands afterwards. Doing it the other way round leaves the rare
-    classes with their few candidates already spent.
-    """
-    rng = random.Random(seed)
-
-    # A cluster is represented in the held-out set by one image, so its value
-    # is that image's boxes -- not the sum over near-identical siblings.
-    reps, cl_counts, cl_source = [], [], []
-    for members in clusters:
-        rep = max(members, key=lambda i: sum(pool[i]["counts"].values()))
-        reps.append(rep)
-        cl_counts.append(pool[rep]["counts"])
-        cl_source.append(pool[rep]["source"])
-
-    totals: dict[int, int] = collections.Counter()
-    src_totals: dict[int, collections.Counter] = collections.defaultdict(collections.Counter)
-    for e in pool:
-        for cid, n in e["counts"].items():
-            totals[cid] += n
-            src_totals[cid][e["source"]] += n
-
-    target = {cid: min(TARGET_MAX, round(t * TARGET_FRAC)) for cid, t in totals.items()}
-
-    by_class: dict[int, list[int]] = collections.defaultdict(list)
-    for ci, counts in enumerate(cl_counts):
-        for cid in counts:
-            by_class[cid].append(ci)
-    for cid in by_class:
-        rng.shuffle(by_class[cid])
-
-    chosen: set[int] = set()
-    have: dict[int, int] = collections.Counter()
-    src_have: dict[int, collections.Counter] = collections.defaultdict(collections.Counter)
-
-    for cid in sorted(totals, key=lambda c: len(by_class[c])):
-        for ci in sorted(
-            by_class[cid],
-            key=lambda c: (
-                # keep each class's sources in proportion, so a class fed by a
-                # studio dataset and a street dataset is not evaluated on the
-                # studio half alone
-                src_have[cid][cl_source[c]]
-                / max(src_totals[cid][cl_source[c]], 1),
-                rng.random(),
-            ),
-        ):
-            if have[cid] >= target[cid]:
-                break
-            if ci in chosen:
-                continue
-            # Do not blow past another class's target just to serve this one.
-            if any(
-                have[o] + n > target[o] * 1.5 and o != cid
-                for o, n in cl_counts[ci].items()
-            ):
-                continue
-            chosen.add(ci)
-            for o, n in cl_counts[ci].items():
-                have[o] += n
-                src_have[o][cl_source[ci]] += n
-
-    return chosen, reps, have, target, totals
-
-
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dry-run", action="store_true", help="report without writing")
@@ -255,8 +191,8 @@ def main() -> int:
     test_dir = paths.path("test_images")
     backup = test_dir.with_name(test_dir.name + ".bak")
 
-    # Checked before the embedding pass rather than after it, so a refusal costs
-    # a second instead of three minutes.
+    # Checked before hashing the library rather than after, so a refusal costs
+    # a second instead of a minute.
     #
     # Refusing rather than overwriting: a second run would otherwise replace the
     # original held-out set with the first run's output, losing the only copy of
@@ -285,32 +221,29 @@ def main() -> int:
     if skipped:
         print(f"{TAG} {skipped} excluded image(s) left out of the pool entirely")
 
-    # One image per near-duplicate cluster survives upstream, so every cluster
-    # here is a singleton. carve() still takes clusters because that is the unit
-    # it selects in, and because a future pass could legitimately leave more.
-    clusters = [[i] for i in range(len(pool))]
+    sel = select(
+        [Candidate(_hash(e["pair"].image), e["source"], e["counts"]) for e in pool],
+        seed=args.seed,
+    )
+    held_idx = sel.chosen
 
-    chosen, reps, have, target, totals = carve(pool, clusters, names, seed=args.seed)
-
-    held_idx = [reps[ci] for ci in chosen]
-    # Everything else in a chosen cluster is dropped: it measures what the
-    # representative already measures, and would only pad the denominator.
-    burned = sum(len(clusters[ci]) for ci in chosen) - len(held_idx)
-
-    print(f"\n{TAG} held-out: {len(held_idx)} images from {len(chosen)} clusters")
-    print(f"{TAG} {burned} near-duplicate siblings dropped rather than counted")
-    print(f"\n{'class':<22}{'pool':>8}{'target':>8}{'held':>8}   status")
-    print("-" * 62)
+    print(f"\n{TAG} held-out: {len(held_idx)} images")
+    print(f"\n{'class':<24}{'eligible':>9}{'target':>8}{'images':>8}{'boxes':>7}   status")
+    print("-" * 72)
     unmeasurable = []
     for cid, name in enumerate(names):
-        t, g, p = target.get(cid, 0), have.get(cid, 0), totals.get(cid, 0)
+        e, t = sel.eligible.get(cid, 0), sel.target.get(cid, 0)
+        n, b = sel.images.get(cid, 0), sel.boxes.get(cid, 0)
         status = ""
-        if not is_measurable(g):
+        # Measurability is about instances, which is what the eval counts.
+        if not is_measurable(b):
             status = unmeasurable_label()
             unmeasurable.append(name)
-        elif g < t:
+        elif n < t:
             status = "short of target; pool exhausted"
-        print(f"{name:<22}{p:>8}{t:>8}{g:>8}   {status}")
+        print(f"{name:<24}{e:>9}{t:>8}{n:>8}{b:>7}   {status}")
+    print(f"{TAG} eligible = images with fewer than {CROWD} boxes of every class; "
+          "the rest stay in training")
 
     if unmeasurable:
         print(
@@ -322,7 +255,7 @@ def main() -> int:
     if args.json:
         args.json.write_text(json.dumps({
             "held_out": [str(pool[i]["pair"].image) for i in held_idx],
-            "per_class": {names[c]: have.get(c, 0) for c in range(len(names))},
+            "per_class": {names[c]: sel.images.get(c, 0) for c in range(len(names))},
             "unmeasurable": unmeasurable,
         }, indent=2), encoding="utf-8")
         print(f"{TAG} plan -> {args.json}")
