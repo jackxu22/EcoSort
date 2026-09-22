@@ -184,20 +184,117 @@ def probe_output(
     return found
 
 
-def convert(saved_model_dir: Path, out_path: Path) -> Path:
-    """SavedModel -> w8a32 TFLite (int8 weights, fp32 activations).
+def convert(
+    saved_model_dir: Path,
+    out_path: Path,
+    calibration: list[Path] | None = None,
+    imgsz: int = 320,
+) -> Path:
+    """SavedModel -> TFLite with int8 weights.
 
-    Omitting representative_dataset is what makes this w8a32; supplying one
-    would produce full int8 (w8a8).
+    Without `calibration` this is w8a32 (fp32 activations). With it, w8a8: the
+    converter runs the frames through the float graph to fix every
+    activation's range, and everything from the box decode onwards is kept in
+    float -- quantizing that part detects nothing at all, see
+    `ecosort.litert.float_region`. The input and output stay float32 either
+    way, so the Android side loads both the same.
     """
     import tensorflow as tf
 
     converter = tf.lite.TFLiteConverter.from_saved_model(str(saved_model_dir))
     converter.optimizations = [tf.lite.Optimize.DEFAULT]
-    blob = converter.convert()
+    if not calibration:
+        blob = converter.convert()
+    else:
+        from ecosort.litert import letterbox, load_frame, to_input
+
+        # Letterboxed exactly as the app does it: the ranges are fixed from
+        # these frames, grey bars included, and a squashed frame would set
+        # them for inputs the phone never sends.
+        def frames():
+            for image in calibration:
+                yield [to_input(letterbox(load_frame(image), imgsz)[0])]
+
+        converter.representative_dataset = frames
+        keep_float = _float_tensor_names(saved_model_dir, imgsz)
+        debugger = tf.lite.experimental.QuantizationDebugger(
+            converter=converter,
+            debug_dataset=frames,
+            debug_options=tf.lite.experimental.QuantizationDebugOptions(
+                denylisted_nodes=keep_float
+            ),
+        )
+        blob = debugger.get_nondebug_quantized_model()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(blob)
     return out_path
+
+
+def _float_tensor_names(saved_model_dir: Path, imgsz: int) -> list[str]:
+    """Output tensor names of the ops `float_region` says must stay float.
+
+    Read off a float conversion of the same SavedModel, because the quantizer
+    denylists by these names. Read without the XNNPACK delegate: with it, ops
+    are folded into DELEGATE nodes and the graph walk would see the partitions
+    instead of the ops.
+    """
+    import tensorflow as tf
+
+    from ecosort.litert import anchor_count, float_region
+
+    blob = tf.lite.TFLiteConverter.from_saved_model(str(saved_model_dir)).convert()
+    interp = tf.lite.Interpreter(
+        model_content=blob,
+        experimental_op_resolver_type=(
+            tf.lite.experimental.OpResolverType.BUILTIN_WITHOUT_DEFAULT_DELEGATES
+        ),
+    )
+    interp.allocate_tensors()
+    tensors = {t["index"]: t for t in interp.get_tensor_details()}
+    # _get_ops_details is private, but it is the only way LiteRT's Python
+    # API exposes the graph's edges.
+    ops = interp._get_ops_details()
+    region = float_region(
+        ops,
+        {i: [int(d) for d in t["shape"]] for i, t in tensors.items()},
+        len(load_classes()),
+        anchor_count(imgsz),
+    )
+    return sorted(
+        {tensors[t]["name"] for op in ops if op["index"] in region for t in op["outputs"] if t in tensors}
+    )
+
+
+def calibration_set(per_class: int) -> list[Path]:
+    """Training images to calibrate w8a8 on -- never a held-out one.
+
+    ADR 0001 deferred full int8 because the only representative images to
+    hand were the held-out set, and calibrating on those would put the test set
+    inside the shipped model. The training split is disjoint from it by
+    construction; this checks the hashes anyway, because the cost of being
+    wrong is a score nobody can trust and nothing downstream would notice.
+    """
+    import yaml
+
+    from ecosort.integrity import read_manifest, sha256_of
+    from ecosort.litert import calibration_images
+    from ecosort.paths import load_paths
+
+    dataset_yaml = load_paths().path("dataset") / "dataset.yaml"
+    doc = yaml.safe_load(dataset_yaml.read_text(encoding="utf-8-sig")) or {}
+    images_dir = Path(str(doc.get("path", dataset_yaml.parent))).expanduser() / doc["train"]
+    labels_dir = images_dir.parent.parent / "labels" / images_dir.name
+
+    chosen = calibration_images(images_dir, labels_dir, len(load_classes()), per_class)
+    heldout = read_manifest()
+    leaked = [p for p in chosen if sha256_of(p) in heldout]
+    if leaked:
+        raise RuntimeError(
+            f"{len(leaked)} calibration image(s) are in the held-out manifest, "
+            f"e.g. {leaked[0]}. The training split under {images_dir} is not "
+            f"disjoint from the held-out set; fix the merge before quantizing."
+        )
+    return chosen
 
 
 def main() -> int:
@@ -254,6 +351,21 @@ def main() -> int:
         help="IoU threshold baked into the fused NMS (default 0.6, measured "
         "slightly better than 0.7 on the held-out set)",
     )
+    ap.add_argument(
+        "--quantize",
+        choices=["w8a32", "w8a8"],
+        default="w8a32",
+        help="w8a32 (default): int8 weights, fp32 activations, no calibration. "
+        "w8a8: int8 activations too, calibrated on training images. Measured "
+        "and rejected -- read docs/decisions/0005 before shipping one.",
+    )
+    ap.add_argument(
+        "--calib-per-class",
+        type=int,
+        default=10,
+        help="w8a8 only: training images per class to calibrate on (default "
+        "10, so about 100 for 11 classes)",
+    )
     args = ap.parse_args()
 
     if args.imgsz % 32 != 0:
@@ -287,9 +399,14 @@ def main() -> int:
     model = YOLO(str(args.weights))
     saved_model_dir = Path(model.export(**export_kwargs))
 
+    calibration = None
+    if args.quantize == "w8a8":
+        calibration = calibration_set(args.calib_per_class)
+        print(f"{TAG} calibrating on {len(calibration)} training images")
+
     tflite_path = out_dir / "ecosort.tflite"
-    print(f"{TAG} converting to LiteRT (w8a32) -> {tflite_path}")
-    convert(saved_model_dir, tflite_path)
+    print(f"{TAG} converting to LiteRT ({args.quantize}) -> {tflite_path}")
+    convert(saved_model_dir, tflite_path, calibration, args.imgsz)
 
     interp = _load_interpreter(tflite_path)
     inp = interp.get_input_details()[0]
@@ -331,9 +448,16 @@ def main() -> int:
             "probe": probe,
         },
         "classes": load_classes(),
-        "quantize": "w8a32",
+        "quantize": args.quantize,
         "metrics": {"val_map50": None, "val_map50_95": None},
     }
+    if calibration:
+        card["calibration"] = {
+            "split": "train",
+            "images": len(calibration),
+            "per_class": args.calib_per_class,
+            "preprocess": "app letterbox, grey 114",
+        }
     (out_dir / "model_card.json").write_text(
         json.dumps(card, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
@@ -369,6 +493,14 @@ def main() -> int:
         f"{TAG} NOTE: metrics are null. Run 09_eval_heldout.py --write-card "
         f"{args.version} to fill them in, then commit."
     )
+    if args.quantize == "w8a8":
+        print(
+            f"{TAG} WARNING: w8a8 scores 0.809 against w8a32's 0.831 and, under "
+            f"the XNNPACK delegate the app runs by default, detects nothing at "
+            f"all. The probe above ran with XNNPACK too, so its nms_required is "
+            f"not evidence either. See docs/decisions/0005 and score it with "
+            f"score_litert.py --no-xnnpack."
+        )
     return 0
 
 
