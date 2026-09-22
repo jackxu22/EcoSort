@@ -26,6 +26,11 @@ import kotlinx.coroutines.flow.update
  * [FakeScanHistoryRepository]'s `onRecorded` hook reproduces that coupling, so a
  * scan driven through [ScanViewModel] moves XP here exactly as it moves the row
  * in Room.
+ *
+ * [unfoldScan] is the same idea for the 5-second auto-log undo (WBS 2.4.2):
+ * it mirrors `RoomScanLedger`'s guarded reversal, using a receipt of the
+ * profile as it stood right before [foldScan] folded that scan in so a later
+ * scan's streak contribution is never clobbered by undoing an earlier one.
  */
 class FakeUserRepository(
     identity: UserIdentity = UserIdentity.Guest(DEFAULT_GUEST_ID),
@@ -35,6 +40,13 @@ class FakeUserRepository(
 
     /** userId -> profile. Absent users read back as a zeroed [UserState.empty]. */
     private val profiles = MutableStateFlow<Map<String, UserState>>(emptyMap())
+
+    /**
+     * scan id -> profile as it stood immediately before that scan was folded
+     * in, so [unfoldScan] can restore the streak fields the same way
+     * `RoomScanLedger`'s pendingReceipts cache does for the real ledger.
+     */
+    private val receipts = mutableMapOf<Long, UserState>()
 
     /** The id the stream is currently pointed at, so a test can seed that profile. */
     val currentUserId: String get() = identityFlow.value.id
@@ -74,11 +86,33 @@ class FakeUserRepository(
     fun foldScan(scan: ScanRecord, zone: ZoneId) {
         val userId = currentUserId
         val previous = profiles.value[userId] ?: UserState.empty(userId)
+        receipts[scan.id] = previous
         val next = previous.afterScan(
             category = scan.category,
             correctness = scan.correctness,
             nowEpochMs = scan.capturedAt.toEpochMilli(),
             zone = zone,
+        )
+        profiles.update { it + (next.userId to next) }
+    }
+
+    /**
+     * Reverses [foldScan] for [scan] through [UserState.afterUndoingScan],
+     * using the receipt captured when it was folded in. A scan with no
+     * receipt (never folded, or already unfolded) is a no-op -- the same
+     * "nothing to undo" shrug the real ledger gives a stale id.
+     */
+    fun unfoldScan(scan: ScanRecord) {
+        val userId = currentUserId
+        val before = receipts.remove(scan.id) ?: return
+        val current = profiles.value[userId] ?: UserState.empty(userId)
+        val next = current.afterUndoingScan(
+            category = scan.category,
+            correctness = scan.correctness,
+            scanCapturedAtEpochMs = scan.capturedAt.toEpochMilli(),
+            previousStreak = before.currentStreak,
+            previousLongestStreak = before.longestStreak,
+            previousLastActiveTimestamp = before.lastActiveTimestamp,
         )
         profiles.update { it + (next.userId to next) }
     }
