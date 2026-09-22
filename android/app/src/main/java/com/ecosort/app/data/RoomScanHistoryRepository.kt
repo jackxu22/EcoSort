@@ -39,6 +39,14 @@ class RoomScanHistoryRepository(
     }
 
     /**
+     * Reverses [record] for [scan] (WBS 2.4.2's 5-second auto-log undo):
+     * delegates to [ScanLedger.unrecordScanTransaction] so the row, the day's
+     * counters and the profile are folded back out together, the same way
+     * [record] folds them in.
+     */
+    override suspend fun undo(scan: ScanRecord) = ledger.unrecordScanTransaction(scan)
+
+    /**
      * Local-only delete.
      *
      * The cloud copy is deliberately left in place: propagating a deletion needs
