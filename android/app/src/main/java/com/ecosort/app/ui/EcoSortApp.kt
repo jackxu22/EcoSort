@@ -1,9 +1,12 @@
 package com.ecosort.app.ui
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -19,6 +22,7 @@ import androidx.navigation.compose.rememberNavController
 import com.ecosort.app.R
 import com.ecosort.app.ui.navigation.AuthDestinations
 import com.ecosort.app.ui.navigation.EcoSortNavHost
+import com.ecosort.app.ui.navigation.LearnDestinations
 import com.ecosort.app.ui.navigation.TopLevelDestination
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,11 +42,32 @@ fun EcoSortApp() {
     val isAuthScreen = currentDestination?.route == AuthDestinations.LOGIN ||
         currentDestination?.route == AuthDestinations.REGISTER
 
+    // Neither the Multi-Sort Challenge nor the leaderboard is a bottom-bar
+    // destination (see LearnDestinations), so currentTopLevel is null on
+    // both -- that is also exactly when the top bar needs its own back
+    // arrow, since unlike the auth flow this pair keeps the bottom bar (and
+    // its lack of a highlighted tab) on screen rather than hiding the chrome.
+    val titleRes = when (currentDestination?.route) {
+        LearnDestinations.CHALLENGE -> R.string.challenge_entry_title
+        LearnDestinations.LEADERBOARD -> R.string.leaderboard_title
+        else -> currentTopLevel?.labelRes ?: R.string.app_name
+    }
+
     Scaffold(
         topBar = {
             if (!isAuthScreen) {
                 CenterAlignedTopAppBar(
-                    title = { Text(stringResource(currentTopLevel?.labelRes ?: R.string.app_name)) },
+                    title = { Text(stringResource(titleRes)) },
+                    navigationIcon = {
+                        if (currentTopLevel == null) {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.nav_back),
+                                )
+                            }
+                        }
+                    },
                 )
             }
         },
