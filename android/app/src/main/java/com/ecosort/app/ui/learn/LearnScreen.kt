@@ -6,15 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Construction
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,19 +25,21 @@ import com.ecosort.app.ui.common.binHintRes
 import com.ecosort.app.ui.common.displayNameRes
 
 /**
- * Reference for the five materials EcoSort recognises.
+ * Reference for the five materials EcoSort recognises, plus the entry point
+ * into the Multi-Sort Challenge and its leaderboard (WBS 2.4.4/2.5,
+ * SCRUM-60/99) -- the bottom-nav Learn tab hosts both rather than either
+ * getting its own top-level destination, per the confirmed IA decision.
  *
- * Deliberately thin while the tab's scope is undecided. What it shows -- the
- * material list and its bin guidance -- is the one thing Learn needs whatever
- * direction it takes, so none of it is throwaway even if the structure around
- * it changes.
- *
- * TODO(SCRUM-?): decide what Learn is for. Candidates raised so far: per
- *  material detail pages, local council rules, and a quiz mode scored against
- *  History (ScanRecord.correctness already exists for that outcome).
+ * The quiz-against-History idea raised when this screen's scope was still
+ * undecided became guess-before-reveal Learn Mode instead (WBS 2.4.3, inside
+ * the Scan tab's mode switcher), not a feature of this screen.
  */
 @Composable
-fun LearnScreen(modifier: Modifier = Modifier) {
+fun LearnScreen(
+    onNavigateToChallenge: () -> Unit,
+    onNavigateToLeaderboard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -48,6 +47,11 @@ fun LearnScreen(modifier: Modifier = Modifier) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        ChallengeEntryCard(
+            onStartChallenge = onNavigateToChallenge,
+            onViewLeaderboard = onNavigateToLeaderboard,
+        )
+
         Text(
             text = stringResource(R.string.learn_intro),
             style = MaterialTheme.typography.bodyMedium,
@@ -57,8 +61,41 @@ fun LearnScreen(modifier: Modifier = Modifier) {
         WasteCategory.detectable.forEach { category ->
             MaterialCard(category)
         }
+    }
+}
 
-        ScopePlaceholderCard()
+@Composable
+private fun ChallengeEntryCard(
+    onStartChallenge: () -> Unit,
+    onViewLeaderboard: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.challenge_entry_title),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(R.string.challenge_entry_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(onClick = onStartChallenge, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.challenge_entry_cta))
+                }
+                OutlinedButton(onClick = onViewLeaderboard, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.leaderboard_entry_cta))
+                }
+            }
+        }
     }
 }
 
@@ -80,38 +117,6 @@ private fun MaterialCard(category: WasteCategory, modifier: Modifier = Modifier)
                     text = stringResource(category.binHintRes()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScopePlaceholderCard(modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                Icons.Filled.Construction,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.learn_placeholder_title),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    text = stringResource(R.string.learn_placeholder_body),
-                    style = MaterialTheme.typography.bodySmall,
                 )
             }
         }
