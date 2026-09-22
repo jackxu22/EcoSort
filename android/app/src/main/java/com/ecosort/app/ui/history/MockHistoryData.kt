@@ -1,10 +1,11 @@
 package com.ecosort.app.ui.history
 
 import androidx.annotation.StringRes
-import androidx.compose.ui.graphics.Color
 import com.ecosort.app.R
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.WasteCategory
+import com.ecosort.app.ui.common.DisposalBin
+import com.ecosort.app.ui.common.disposalBin
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -24,35 +25,6 @@ enum class TimeWindowFilter(@param:StringRes val labelRes: Int) {
     TODAY(R.string.history_filter_today),
     THIS_WEEK(R.string.history_filter_this_week),
     ALL_TIME(R.string.history_filter_all_time),
-}
-
-/** Target disposal stream shown as a coloured tag on each scan card. */
-enum class DisposalBin(@param:StringRes val labelRes: Int) {
-    RECYCLABLE(R.string.history_bin_recyclable),
-    ORGANIC(R.string.history_bin_organic),
-    GENERAL(R.string.history_bin_general),
-}
-
-/** Tag colour per disposal stream; mid-tones that read on both themes. */
-fun DisposalBin.tagColor(): Color = when (this) {
-    DisposalBin.RECYCLABLE -> Color(0xFF1E88E5)
-    DisposalBin.ORGANIC -> Color(0xFF8D6E63)
-    DisposalBin.GENERAL -> Color(0xFF757575)
-}
-
-/**
- * Which stream a category's disposal advice points at. Coarser than
- * [WasteCategory] on purpose -- the tag is about where the item goes, not
- * what it is made of.
- */
-fun WasteCategory.disposalBin(): DisposalBin = when (this) {
-    WasteCategory.PAPER,
-    WasteCategory.PLASTIC,
-    WasteCategory.METAL,
-    WasteCategory.GLASS,
-    -> DisposalBin.RECYCLABLE
-    WasteCategory.ORGANIC -> DisposalBin.ORGANIC
-    WasteCategory.UNKNOWN -> DisposalBin.GENERAL
 }
 
 /** One mock scan entry rendered in the history list. */
