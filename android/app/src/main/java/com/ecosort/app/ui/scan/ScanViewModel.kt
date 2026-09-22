@@ -23,6 +23,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +65,13 @@ data class ScanUiState(
      */
     val frameWidth: Int = 0,
     val frameHeight: Int = 0,
+    /**
+     * Auto-saved records still inside their undo window (WBS 2.4.2), oldest
+     * first. Each entry gets its own [ScanViewModel.UNDO_WINDOW]-long timer
+     * started the moment it is auto-saved, so several detections logged in
+     * quick succession expire independently rather than sharing one clock.
+     */
+    val pendingUndos: List<ScanRecord> = emptyList(),
 ) {
     /** Boxes currently on screen, which is what the badge reports. */
     val detectionCount: Int get() = detections.size
@@ -301,7 +309,47 @@ class ScanViewModel(
         viewModelScope.launch(ioDispatcher) {
             val record = buildRecord(detection)
             val id = repository.record(record)
-            _uiState.update { it.copy(lastSaved = record.copy(id = id)) }
+            val saved = record.copy(id = id)
+            _uiState.update {
+                it.copy(lastSaved = saved, pendingUndos = it.pendingUndos + saved)
+            }
+            expirePendingUndoAfterWindow(saved)
+        }
+    }
+
+    /**
+     * Drops [saved] from [ScanUiState.pendingUndos] once its undo window
+     * closes, unless [undoSave] already removed it. This only hides the undo
+     * affordance -- the record itself was already durable the moment
+     * [autoSave] persisted it, so there is nothing left to do to the row.
+     */
+    private fun expirePendingUndoAfterWindow(saved: ScanRecord) {
+        viewModelScope.launch(ioDispatcher) {
+            delay(UNDO_WINDOW)
+            _uiState.update {
+                it.copy(pendingUndos = it.pendingUndos.filterNot { pending -> pending.id == saved.id })
+            }
+        }
+    }
+
+    /**
+     * Undoes an auto-saved record while its undo affordance is still showing
+     * (WBS 2.4.2). A tap that loses the race with [expirePendingUndoAfterWindow]
+     * -- the row already left [ScanUiState.pendingUndos] -- is a no-op rather
+     * than an undo of something the user was no longer being offered.
+     */
+    fun undoSave(record: ScanRecord) {
+        val stillPending = _uiState.value.pendingUndos.any { it.id == record.id }
+        if (!stillPending) return
+
+        _uiState.update {
+            it.copy(
+                pendingUndos = it.pendingUndos.filterNot { pending -> pending.id == record.id },
+                lastSaved = it.lastSaved?.takeUnless { last -> last.id == record.id },
+            )
+        }
+        viewModelScope.launch(ioDispatcher) {
+            repository.undo(record)
         }
     }
 
@@ -334,6 +382,12 @@ class ScanViewModel(
 
         /** Per-label window during which repeat detections are not re-persisted. */
         val DEFAULT_COOLDOWN: Duration = 4.seconds
+
+        /**
+         * How long an auto-saved record stays undoable (WBS 2.4.2's
+         * "5-second undo affordance").
+         */
+        val UNDO_WINDOW: Duration = 5.seconds
 
         /**
          * How long the overlay keeps drawing the last sighting after a frame
