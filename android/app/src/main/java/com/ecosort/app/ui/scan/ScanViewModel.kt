@@ -38,11 +38,25 @@ import kotlinx.coroutines.launch
 /**
  * How the Scan tab behaves once something is recognised.
  *
- * QUICK reports and gets out of the way; LEARN is the guess-then-reveal loop
- * that [ScanRecord.correctness] already has a column for. Only the mode itself
- * lives here -- the Learn interaction is SCRUM-93.
+ * QUICK reports and gets out of the way; LEARN conceals the label and runs a
+ * guess-before-reveal loop instead (WBS 2.4.3) -- see
+ * [ScanUiState.learnTarget], [ScanUiState.learnReveal] and
+ * [ScanViewModel.submitLearnGuess]. Both write [ScanRecord.correctness];
+ * Quick Mode's auto-saves just leave it null.
  */
 enum class ScanMode { QUICK, LEARN }
+
+/**
+ * One completed guess in Learn Mode (WBS 2.4.3): what the camera actually
+ * found, and what the user picked. Held in [ScanUiState.learnReveal] for
+ * exactly as long as the reveal dialog is showing.
+ */
+data class LearnGuessResult(
+    val target: Detection,
+    val guess: WasteCategory,
+) {
+    val correct: Boolean get() = guess == target.category
+}
 
 data class ScanUiState(
     val detections: List<Detection> = emptyList(),
@@ -72,6 +86,16 @@ data class ScanUiState(
      * quick succession expire independently rather than sharing one clock.
      */
     val pendingUndos: List<ScanRecord> = emptyList(),
+    /**
+     * The detection Learn Mode's guess grid is currently asking about
+     * (WBS 2.4.3), concealed on screen behind its bounding box. Locked in
+     * place once picked -- see [ScanViewModel.onDetections] -- so the
+     * question doesn't change out from under the user mid-guess. Null means
+     * there is nothing confident enough in frame to guess on yet.
+     */
+    val learnTarget: Detection? = null,
+    /** Non-null for exactly as long as the reveal dialog for [learnTarget] is showing. */
+    val learnReveal: LearnGuessResult? = null,
 ) {
     /** Boxes currently on screen, which is what the badge reports. */
     val detectionCount: Int get() = detections.size
@@ -234,11 +258,19 @@ class ScanViewModel(
                     .filter { it.confidence >= CONFIDENCE_THRESHOLD }
                     .forEach { autoSave(it) }
             },
-            onLearn = { _, _, _ ->
-                // Learn Mode's own consumer -- the guess-before-reveal flow --
-                // is SCRUM-58/59. Until it lands, a real camera feed running
-                // behind Learn Mode must not silently write Quick-style
-                // records, so this is deliberately a no-op.
+            onLearn = { learnDetections, _, _ ->
+                // The target stays locked once picked (WBS 2.4.3): an active
+                // guess or reveal must not be silently swapped out from under
+                // the user by the next frame. Only when there's nothing to
+                // guess on yet does a confident detection become the question.
+                // This is a state read plus at most one update -- no
+                // suspending work -- so it never stalls camera analysis.
+                if (_uiState.value.learnTarget == null) {
+                    learnDetections
+                        .filter { it.confidence >= CONFIDENCE_THRESHOLD }
+                        .maxByOrNull { it.confidence }
+                        ?.let { candidate -> _uiState.update { it.copy(learnTarget = candidate) } }
+                }
             },
         )
     }
@@ -246,6 +278,47 @@ class ScanViewModel(
     fun setMode(mode: ScanMode) {
         modeRouter.setMode(mode)
         _uiState.update { it.copy(mode = mode) }
+    }
+
+    /**
+     * Records the user's guess against the currently locked
+     * [ScanUiState.learnTarget] and shows the reveal (WBS 2.4.3). A tap with
+     * no target locked yet, or a second tap while a reveal is already
+     * showing, is a no-op -- the guess grid is disabled in the UI for both
+     * cases, but this guard is what actually prevents a double-submit race.
+     *
+     * Persists the same way Quick Mode does, through [ScanHistoryRepository],
+     * with [ScanRecord.correctness] set from the comparison: the XP bonus for
+     * a correct guess is [com.ecosort.app.model.UserState.afterScan]'s
+     * existing behavior, not anything special-cased here.
+     */
+    fun submitLearnGuess(guess: WasteCategory) {
+        val current = _uiState.value
+        val target = current.learnTarget ?: return
+        if (current.learnReveal != null) return
+
+        val result = LearnGuessResult(target = target, guess = guess)
+        _uiState.update { it.copy(learnReveal = result) }
+
+        viewModelScope.launch(ioDispatcher) {
+            repository.record(
+                ScanRecord(
+                    label = target.label,
+                    confidence = target.confidence,
+                    capturedAt = Instant.now(clock),
+                    modelVersion = detector.modelVersion,
+                    correctness = result.correct,
+                )
+            )
+        }
+    }
+
+    /**
+     * Dismisses the reveal and unlocks the target, so the next confident
+     * detection becomes the following question.
+     */
+    fun dismissLearnReveal() {
+        _uiState.update { it.copy(learnTarget = null, learnReveal = null) }
     }
 
     /**
