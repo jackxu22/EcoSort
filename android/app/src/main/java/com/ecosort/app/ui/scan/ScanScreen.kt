@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -131,84 +132,95 @@ fun ScanScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (uiState.mode == ScanMode.QUICK) {
-            Box(
+        // Mounted once, outside the mode branch below (SCRUM-54): CameraPreview
+        // binds CameraX and the LiteRT detector in a DisposableEffect keyed on
+        // the detector instance, not on the mode, so switching Quick<->Learn no
+        // longer tears the camera down and rebuilds it. What changes per mode is
+        // only how the overlay draws what the camera already found --
+        // concealLabel hides the category in Learn Mode, where the guess is the
+        // point.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            CameraPreview(
+                detector = detector,
+                onDetections = viewModel::onDetections,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                CameraPreview(
-                    detector = detector,
-                    onDetections = viewModel::onDetections,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(MaterialTheme.shapes.extraLarge),
-                )
-                DetectionOverlay(
-                    detections = uiState.detections,
-                    frameWidth = uiState.frameWidth,
-                    frameHeight = uiState.frameHeight,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                if (uiState.frameWidth == 0) {
-                    Viewfinder(modifier = Modifier.fillMaxSize())
-                }
-                AssistChip(
-                    onClick = {},
-                    label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp),
-                )
-                ScanStatusRow(
-                    inferenceFps = uiState.inferenceFps,
-                    detectionCount = uiState.detectionCount,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(12.dp),
-                )
+                    .fillMaxSize()
+                    .clip(MaterialTheme.shapes.extraLarge),
+            )
+            DetectionOverlay(
+                detections = uiState.detections,
+                frameWidth = uiState.frameWidth,
+                frameHeight = uiState.frameHeight,
+                concealLabel = uiState.mode == ScanMode.LEARN,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (uiState.frameWidth == 0) {
+                Viewfinder(modifier = Modifier.fillMaxSize())
             }
-
-            uiState.detections.forEach { detection ->
-                DetectionCard(
-                    detection = detection,
-                    autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
-                    onSave = { viewModel.saveDetection(detection) },
-                )
-            }
-
-            uiState.lastSaved?.let { record ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+            AssistChip(
+                onClick = {},
+                label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
+                leadingIcon = {
                     Icon(
                         Icons.Filled.CheckCircle,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
-                    Text(
-                        text = stringResource(
-                            R.string.scan_last_saved,
-                            stringResource(record.category.displayNameRes()),
-                            (record.confidence * 100).roundToInt(),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+            )
+            ScanStatusRow(
+                inferenceFps = uiState.inferenceFps,
+                detectionCount = uiState.detectionCount,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp),
+            )
+        }
+
+        when (uiState.mode) {
+            ScanMode.QUICK -> {
+                uiState.detections.forEach { detection ->
+                    DetectionCard(
+                        detection = detection,
+                        autoSaved = detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD,
+                        onSave = { viewModel.saveDetection(detection) },
                     )
                 }
+
+                uiState.lastSaved?.let { record ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.scan_last_saved,
+                                stringResource(record.category.displayNameRes()),
+                                (record.confidence * 100).roundToInt(),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
-        } else {
-            LearnModeContent(modifier = Modifier.fillMaxWidth().weight(1f))
+            ScanMode.LEARN -> {
+                LearnModeContent(modifier = Modifier.fillMaxWidth())
+            }
         }
 
         ScanModeSwitcher(
@@ -278,11 +290,13 @@ private fun StatusPill(
 }
 
 /**
- * Quick versus Learn.
+ * Quick versus Learn -- the control [ModeRouter] acts on (SCRUM-54/61).
  *
- * SCRUM-34 asks for the control only; nothing downstream reads the mode yet.
- * The Learn interaction it gates is SCRUM-93, and the outcome it will record
- * already has a column in [com.ecosort.app.model.ScanRecord.correctness].
+ * Each segment carries its own icon in addition to M3's built-in
+ * selected/unselected styling, so the two modes read apart at a glance and
+ * not only once a user notices which segment is highlighted -- SCRUM-61's
+ * "unambiguous visual cues". [ScanRecord.correctness][com.ecosort.app.model.ScanRecord.correctness]
+ * is where the outcome this gates (SCRUM-58/59) gets recorded.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -297,6 +311,16 @@ private fun ScanModeSwitcher(
                 selected = mode == entry,
                 onClick = { onModeChange(entry) },
                 shape = SegmentedButtonDefaults.itemShape(index, ScanMode.entries.size),
+                icon = {
+                    Icon(
+                        imageVector = when (entry) {
+                            ScanMode.QUICK -> Icons.Filled.PhotoCamera
+                            ScanMode.LEARN -> Icons.AutoMirrored.Filled.MenuBook
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+                    )
+                },
             ) {
                 Text(
                     stringResource(
