@@ -185,6 +185,10 @@ dependencies {
     // the scheduling policies live in work-runtime itself since 2.9.0.
     implementation(libs.androidx.work.runtime)
 
+    // DataStore Preferences: persists the Scan tab's Quick/Learn toggle
+    // (SCRUM-61) across app restarts.
+    implementation(libs.androidx.datastore.preferences)
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(platform(libs.androidx.compose.bom))
