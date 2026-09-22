@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.work.WorkManager
 import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.FirebaseAuthRepository
+import com.ecosort.app.data.LeaderboardRepository
 import com.ecosort.app.data.RoomScanHistoryRepository
 import com.ecosort.app.data.RoomScanLedger
 import com.ecosort.app.data.RoomStatsRepository
@@ -16,6 +17,7 @@ import com.ecosort.app.data.UserRepository
 import com.ecosort.app.data.local.EcoSortDatabase
 import com.ecosort.app.data.remote.FirebaseProvider
 import com.ecosort.app.data.remote.FirebaseUserIdentityProvider
+import com.ecosort.app.data.remote.FirestoreLeaderboardRepository
 import com.ecosort.app.data.remote.FirestoreSyncApi
 import com.ecosort.app.data.remote.GuestIdentityStore
 import com.ecosort.app.data.sync.DefaultSyncEngine
@@ -42,6 +44,9 @@ interface AppContainer {
     val statsRepository: StatsRepository
     val userRepository: UserRepository
     val wasteDetector: WasteDetector
+
+    /** Global scores for the Multi-Sort Challenge (WBS 2.4.4/2.5). */
+    val leaderboardRepository: LeaderboardRepository
 
     /**
      * Session management. The UI collects [AuthRepository.authState] to gate
@@ -112,6 +117,10 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val userRepository: UserRepository by lazy {
         RoomUserRepository(database.userStateDao(), userIdentityProvider)
+    }
+
+    override val leaderboardRepository: LeaderboardRepository by lazy {
+        FirestoreLeaderboardRepository(FirebaseProvider.firestore)
     }
 
     /**
