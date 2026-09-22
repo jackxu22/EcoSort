@@ -10,6 +10,9 @@
     <string name="destination_history">History</string>
     <string name="destination_impact">Impact</string>
 
+    <!-- Back arrow on screens pushed outside the bottom-nav tabs (EcoSortApp.kt). -->
+    <string name="nav_back">Back</string>
+
     <string name="category_paper">Paper</string>
     <string name="category_plastic">Plastic</string>
     <string name="category_metal">Metal</string>
@@ -120,8 +123,11 @@
     <string name="learn_bin_glass">Glass recycling. Separate by colour where your council requires it.</string>
     <string name="learn_bin_organic">Food and garden waste. Compost or use the green bin.</string>
     <string name="learn_bin_unknown">Not recognised. Check your local guidance.</string>
-    <string name="learn_placeholder_title">More coming</string>
-    <string name="learn_placeholder_body">Learn Mode and the challenge screen are still being scoped (SCRUM-93).</string>
+    <!-- Multi-Sort Challenge entry point on the Learn tab (WBS 2.4.4/2.5, SCRUM-60/99). -->
+    <string name="challenge_entry_title">Multi-Sort Challenge</string>
+    <string name="challenge_entry_body">Sort as many items as you can in 30 seconds. Beat your personal best to climb the leaderboard.</string>
+    <string name="challenge_entry_cta">Start Challenge</string>
+    <string name="leaderboard_entry_cta">View Leaderboard</string>
 
     <!-- Camera permission gate (ui/common/CameraPermission.kt) -->
     <string name="camera_permission_title">Camera access needed</string>
@@ -173,4 +179,32 @@
     <string name="auth_sign_in_backup">Sign In / Backup Data</string>
     <string name="auth_destination_login">Sign In</string>
     <string name="auth_destination_register">Register</string>
+
+    <!-- Multi-Sort Challenge screen (ui/challenge/ChallengeScreen.kt, WBS 2.4.4). -->
+    <string name="challenge_ready_title">Ready to sort?</string>
+    <string name="challenge_ready_body">You\'ll have 30 seconds. Tap the material each item belongs to as fast as you can -- a run of correct guesses builds a combo multiplier.</string>
+    <string name="challenge_guest_hint">Playing as a guest -- sign in to submit your score to the leaderboard.</string>
+    <string name="challenge_start">Start</string>
+    <string name="challenge_score">Score: %1$d</string>
+    <string name="challenge_item_prompt">Which bin does this belong in?</string>
+    <string name="challenge_time_left">%1$ds left</string>
+    <string name="challenge_result_title">Time\'s up!</string>
+    <string name="challenge_result_score">You scored %1$d points</string>
+    <string name="challenge_result_new_best">New personal best!</string>
+    <string name="challenge_play_again">Play again</string>
+    <string name="challenge_view_leaderboard">View leaderboard</string>
+    <string name="challenge_close">Close</string>
+
+    <!-- Global leaderboard (ui/leaderboard/LeaderboardScreen.kt, WBS 2.4.5, SCRUM-99). -->
+    <string name="leaderboard_title">Leaderboard</string>
+    <string name="leaderboard_period_daily">Daily</string>
+    <string name="leaderboard_period_weekly">Weekly</string>
+    <string name="leaderboard_period_all_time">All-time</string>
+    <string name="leaderboard_empty">No scores yet for this period -- play a challenge to be the first.</string>
+    <string name="leaderboard_error">Couldn\'t load the leaderboard. Check your connection and try again.</string>
+    <string name="leaderboard_retry">Retry</string>
+    <string name="leaderboard_you_tag">You</string>
+    <string name="leaderboard_guest_name">Guest</string>
+    <string name="leaderboard_score_points">%1$d pts</string>
+    <string name="leaderboard_rank">#%1$d</string>
 </resources>
