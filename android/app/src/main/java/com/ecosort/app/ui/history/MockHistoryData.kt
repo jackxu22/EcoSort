@@ -7,8 +7,6 @@ import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.DisposalBin
 import com.ecosort.app.ui.common.disposalBin
 import java.time.Instant
-import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /**
@@ -80,21 +78,6 @@ fun computeStats(items: List<MockScanItem>): MockHistoryStats {
             }
     }
     return MockHistoryStats(totalScanned = items.size, accuracy = accuracy, breakdown = breakdown)
-}
-
-/** Whether [capturedAt] falls inside this window, evaluated against [now] in [zone]. */
-fun TimeWindowFilter.includes(
-    capturedAt: Instant,
-    now: Instant = Instant.now(),
-    zone: ZoneId = ZoneId.systemDefault(),
-): Boolean = when (this) {
-    TimeWindowFilter.TODAY ->
-        capturedAt.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()
-    // Rolling 7 days rather than a calendar week -- "this week" resetting at
-    // midnight Monday would make an item vanish from the filter with no scan
-    // having happened, which reads as a bug.
-    TimeWindowFilter.THIS_WEEK -> !capturedAt.isBefore(now.minus(7, ChronoUnit.DAYS))
-    TimeWindowFilter.ALL_TIME -> true
 }
 
 /** Adapts a persisted [ScanRecord] to what this screen renders. */

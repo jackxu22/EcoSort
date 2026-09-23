@@ -66,6 +66,58 @@ class ScanRecordDaoTest {
         assertEquals(mapOf("plastic" to 2, "metal" to 1), counts)
     }
 
+    // --- the History time-window filter (WBS 2.6.2 / FR9) ---------------------
+
+    /**
+     * A `null` lower bound is ALL_TIME: every row, still newest first, exactly
+     * what [ScanRecordDao.observeAll] returns -- one query serving both.
+     */
+    @Test
+    fun observeScansAfter_nullBound_returnsEverythingNewestFirst() = runTest {
+        dao.insert(entity("oldest", capturedAt = 1_000))
+        dao.insert(entity("newest", capturedAt = 3_000))
+        dao.insert(entity("middle", capturedAt = 2_000))
+
+        val records = dao.observeScansAfter(null).first()
+
+        assertEquals(listOf("newest", "middle", "oldest"), records.map { it.label })
+    }
+
+    /**
+     * The window is applied in SQL, so only rows at or after the bound come
+     * back -- and in descending order, without the caller re-sorting.
+     */
+    @Test
+    fun observeScansAfter_dropsRowsBeforeTheBound() = runTest {
+        dao.insert(entity("before", capturedAt = 1_000))
+        dao.insert(entity("after", capturedAt = 5_000))
+        dao.insert(entity("way_after", capturedAt = 9_000))
+
+        val records = dao.observeScansAfter(4_000).first()
+
+        assertEquals(listOf("way_after", "after"), records.map { it.label })
+    }
+
+    /** The bound is inclusive: a row captured exactly at `fromEpochMs` is in. */
+    @Test
+    fun observeScansAfter_includesTheBoundaryRow() = runTest {
+        dao.insert(entity("edge", capturedAt = 4_000))
+        dao.insert(entity("just_before", capturedAt = 3_999))
+
+        assertEquals(listOf("edge"), dao.observeScansAfter(4_000).first().map { it.label })
+    }
+
+    /** Backs the global-empty vs filtered-empty decision in the History UI. */
+    @Test
+    fun observeCount_reflectsTheNumberOfRows() = runTest {
+        assertEquals(0, dao.observeCount().first())
+
+        dao.insert(entity("plastic", capturedAt = 1_000))
+        dao.insert(entity("glass", capturedAt = 2_000))
+
+        assertEquals(2, dao.observeCount().first())
+    }
+
     // --- the outbound sync ledger (SCRUM-98) ----------------------------------
 
     /**

@@ -25,6 +25,11 @@ class RoomScanHistoryRepository(
     override val records: Flow<List<ScanRecord>> =
         dao.observeAll().map { entities -> entities.map { it.toModel() } }
 
+    override fun observeRecords(fromEpochMs: Long?): Flow<List<ScanRecord>> =
+        dao.observeScansAfter(fromEpochMs).map { entities -> entities.map { it.toModel() } }
+
+    override val totalRecordCount: Flow<Int> = dao.observeCount()
+
     override val labelCounts: Flow<Map<String, Int>> =
         dao.observeLabelCounts().map { rows -> rows.associate { it.label to it.count } }
 

@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ScanRecordEntity::class, DailyStatsEntity::class, UserStateEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class EcoSortDatabase : RoomDatabase() {
@@ -107,6 +107,32 @@ abstract class EcoSortDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Schema v5: index `scan_records.captured_at` (WBS 2.6.2 / FR9).
+         *
+         * The History tab's time-window filters became SQL range scans
+         * (`captured_at >= ? ORDER BY captured_at DESC`) instead of loading the
+         * whole table and filtering it in Compose. This index is what keeps
+         * those scans cheap as history grows into the thousands of rows; the
+         * name `index_scan_records_captured_at` is the one Room derives from
+         * `@Entity(indices = [Index("captured_at")])`, so the DDL below must
+         * match it exactly for the fresh-install and migrated schemas to agree.
+         *
+         * Purely additive -- no data is touched -- and, as with every migration
+         * here, character-for-character compatible with what Room generates for
+         * a fresh v5 install, which it validates against
+         * `app/schemas/.../5.json`; `Migration4To5Test` fails first if the two
+         * drift apart.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_scan_records_captured_at` " +
+                        "ON `scan_records` (`captured_at`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: EcoSortDatabase? = null
 
@@ -118,7 +144,7 @@ abstract class EcoSortDatabase : RoomDatabase() {
                     EcoSortDatabase::class.java,
                     "ecosort.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

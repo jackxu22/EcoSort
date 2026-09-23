@@ -36,6 +36,15 @@ class FakeScanRecordDao : ScanRecordDao {
     override fun observeAll(): Flow<List<ScanRecordEntity>> =
         rows.map { records -> records.sortedByDescending { it.capturedAtEpochMs } }
 
+    override fun observeScansAfter(fromEpochMs: Long?): Flow<List<ScanRecordEntity>> =
+        rows.map { records ->
+            records
+                .filter { fromEpochMs == null || it.capturedAtEpochMs >= fromEpochMs }
+                .sortedByDescending { it.capturedAtEpochMs }
+        }
+
+    override fun observeCount(): Flow<Int> = rows.map { it.size }
+
     override fun observeLabelCounts(): Flow<List<LabelCount>> =
         rows.map { records ->
             records.groupingBy { it.label }.eachCount().map { (label, count) -> LabelCount(label, count) }

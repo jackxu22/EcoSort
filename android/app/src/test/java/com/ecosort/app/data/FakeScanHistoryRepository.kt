@@ -25,7 +25,33 @@ class FakeScanHistoryRepository(
     private val store = MutableStateFlow<List<ScanRecord>>(emptyList())
     private var nextId = 1L
 
+    /**
+     * Every lower bound [observeRecords] was asked for, in call order. Lets a
+     * test assert the ViewModel translated a filter into the *right* epoch --
+     * the whole point of moving the window into SQL is that the boundary is
+     * computed once, here, and pushed to the query rather than applied to a
+     * fully-loaded list.
+     */
+    val observedFromEpochMs = mutableListOf<Long?>()
+
     override val records: Flow<List<ScanRecord>> = store
+
+    /**
+     * Mirrors [com.ecosort.app.data.local.ScanRecordDao.observeScansAfter]:
+     * a `null` lower bound keeps everything, and the result is newest first.
+     * The fake filters in memory because it *is* an in-memory list; the real
+     * repository pushes the same predicate into SQL.
+     */
+    override fun observeRecords(fromEpochMs: Long?): Flow<List<ScanRecord>> {
+        observedFromEpochMs += fromEpochMs
+        return store.map { records ->
+            records
+                .filter { fromEpochMs == null || it.capturedAt.toEpochMilli() >= fromEpochMs }
+                .sortedByDescending { it.capturedAt }
+        }
+    }
+
+    override val totalRecordCount: Flow<Int> = store.map { it.size }
 
     override val labelCounts: Flow<Map<String, Int>> =
         store.map { records -> records.groupingBy(ScanRecord::label).eachCount() }

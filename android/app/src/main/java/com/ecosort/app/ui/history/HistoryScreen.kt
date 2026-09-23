@@ -19,9 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -62,32 +60,36 @@ fun HistoryScreen(
     modifier: Modifier = Modifier,
     viewModel: HistoryViewModel = viewModel(factory = HistoryViewModel.Factory),
 ) {
-    var selectedWindow by remember { mutableStateOf(TimeWindowFilter.ALL_TIME) }
     val records by viewModel.records.collectAsStateWithLifecycle()
+    val hasAnyHistory by viewModel.hasAnyHistory.collectAsStateWithLifecycle()
+    val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
 
     // Three states, not two. Null is the first read still in flight; an empty
-    // list is the answer "nothing scanned yet". Collapsing them showed a
+    // list is the answer "nothing in this window". Collapsing them showed a
     // confident, wrong empty state for the fraction of a second before Room
-    // replied -- see HistoryViewModel.records.
+    // replied -- see HistoryViewModel.records. hasAnyHistory is gated the same
+    // way so the global-empty decision is never made before Room has answered.
     val loaded = records
-    if (loaded == null) {
+    val anyHistory = hasAnyHistory
+    if (loaded == null || anyHistory == null) {
         HistoryLoading(modifier = modifier.fillMaxSize())
         return
     }
 
-    val items = remember(loaded, selectedWindow) {
-        loaded.filter { selectedWindow.includes(it.capturedAt) }.map { it.toMockItem() }
-    }
-    val stats = remember(items) { computeStats(items) }
-
-    // Only when the user genuinely has no scans at all. A filter that matches
-    // nothing keeps the chips and the summary on screen, because there the
-    // answer is "not in this window", and hiding the window control would
-    // leave no way back.
-    if (loaded.isEmpty()) {
+    // Only when the user genuinely has no scans at all, in any window. A filter
+    // that matches nothing keeps the chips and the summary on screen, because
+    // there the answer is "not in this window", and hiding the window control
+    // would leave no way back.
+    if (!anyHistory) {
         HistoryEmpty(modifier = modifier.fillMaxSize())
         return
     }
+
+    // The window was already applied in SQL (HistoryViewModel.fromEpochMsFor ->
+    // ScanRecordDao.observeScansAfter), so this is a straight map to the
+    // read-model -- no in-memory filtering, and the rows arrive newest first.
+    val items = remember(loaded) { loaded.map { it.toMockItem() } }
+    val stats = remember(items) { computeStats(items) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -96,15 +98,22 @@ fun HistoryScreen(
     ) {
         item(key = "filters") {
             TimeWindowChips(
-                selected = selectedWindow,
-                onSelect = { selectedWindow = it },
+                selected = selectedFilter,
+                onSelect = viewModel::setFilter,
             )
         }
         item(key = "summary") { SummaryBanner(stats = stats) }
-        item(key = "breakdown") { CategoryBreakdownCard(slices = stats.breakdown) }
-        item(key = "list_header") { SectionTitle(textRes = R.string.history_list_title) }
-        items(items, key = { it.id }) { entry ->
-            MockScanCard(item = entry)
+        if (items.isEmpty()) {
+            // Has history, just none in this window. An inline card rather than
+            // the full-screen empty layout, so the chips stay reachable and the
+            // user can switch back to All-time.
+            item(key = "filtered_empty") { FilteredEmptyCard() }
+        } else {
+            item(key = "breakdown") { CategoryBreakdownCard(slices = stats.breakdown) }
+            item(key = "list_header") { SectionTitle(textRes = R.string.history_list_title) }
+            items(items, key = { it.id }) { entry ->
+                MockScanCard(item = entry)
+            }
         }
     }
 }
@@ -141,6 +150,34 @@ private fun HistoryEmpty(modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * Inline "nothing in this window" card, shown when the user has scans but none
+ * match the selected filter.
+ *
+ * A card inside the list rather than the full-screen [HistoryEmpty] layout: the
+ * chips and the summary stay on screen above it, so the answer reads as "not in
+ * this period" and the control to switch back to All-time is still there. The
+ * full-screen layout would replace the whole tab and strand the user on a
+ * window they cannot leave.
+ */
+@Composable
+private fun FilteredEmptyCard(modifier: Modifier = Modifier) {
+    OutlinedCard(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level1),
+    ) {
+        Text(
+            text = stringResource(R.string.history_filtered_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(Spacing.xl),
         )
     }
 }

@@ -54,6 +54,8 @@
 
     <string name="history_empty_title">Nothing scanned yet</string>
     <string name="history_empty">Save a detection from the Scan tab and it will show up here.</string>
+    <!-- Shown in-window when the user has scans but none match the selected filter (WBS 2.6.2 / FR9). -->
+    <string name="history_filtered_empty">No scans in this time period. Try a different filter.</string>
     <string name="history_delete">Delete</string>
 
     <!-- History & Stats tab (M1 mock skeleton, ui/history/) -->
