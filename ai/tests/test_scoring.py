@@ -74,6 +74,26 @@ def test_missed_objects_cost_recall():
     assert ap50 == pytest.approx(0.5, abs=0.01)
 
 
+def test_score_litert_keeps_same_named_exports_apart():
+    """Every export is `export-w8a32/ecosort.tflite`; keyed on that, one
+    model's results would silently replace another's."""
+    from pathlib import Path
+
+    from score_litert import _column_names
+
+    paths = [
+        Path("/runs/yolo26n_320-8/export-w8a32/ecosort.tflite"),
+        Path("/runs/yolo11n_320/export-w8a32/ecosort.tflite"),
+        Path("/runs/yolo11n_320/weights/best.pt"),
+    ]
+    assert _column_names(paths) == [
+        "yolo26n_320-8/export-w8a32/ecosort.tflite",
+        "yolo11n_320/export-w8a32/ecosort.tflite",
+        "yolo11n_320/weights/best.pt",
+    ]
+    assert _column_names([Path("/a/b/model.tflite")]) == ["b/model.tflite"]
+
+
 def test_a_class_with_no_ground_truth_is_absent_not_zero():
     scorer = Scorer()
     truth = np.array([[0, 0, 50, 50]], dtype=float)

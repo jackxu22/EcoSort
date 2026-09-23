@@ -111,6 +111,19 @@ def _torch(path: Path, side: int, conf: float, iou: float):
     return run, side
 
 
+def _column_names(paths: list[Path]) -> list[str]:
+    """The shortest trailing path that tells the models apart.
+
+    Two exports are usually both `export-w8a32/ecosort.tflite`; keyed on that,
+    the second would silently overwrite the first in the results.
+    """
+    for depth in range(2, max(len(p.parts) for p in paths) + 1):
+        names = ["/".join(p.parts[-depth:]) for p in paths]
+        if len(set(names)) == len(names):
+            return names
+    return [str(p) for p in paths]
+
+
 def _ground_truth(label: Path, width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
     classes, boxes = [], []
     if label.is_file():
@@ -172,7 +185,7 @@ def main() -> int:
         frames.append((square, box, truth))
 
     results = {}
-    for path in args.models:
+    for path, name in zip(args.models, _column_names(args.models)):
         if path.suffix == ".tflite":
             run, side = _litert(path, args.threads, xnnpack=not args.no_xnnpack)
         else:
@@ -194,7 +207,6 @@ def main() -> int:
             names[c]: {"map50": round(a50, 4), "map50_95": round(a, 4)}
             for c, (a50, a) in scorer.per_class().items()
         }
-        name = f"{path.parent.name}/{path.name}"
         results[name] = {
             "path": str(path),
             "size_mb": round(path.stat().st_size / 1e6, 2),
