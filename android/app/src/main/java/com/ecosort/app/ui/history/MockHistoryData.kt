@@ -2,6 +2,7 @@ package com.ecosort.app.ui.history
 
 import androidx.annotation.StringRes
 import com.ecosort.app.R
+import com.ecosort.app.model.DailyStats
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.DisposalBin
@@ -46,38 +47,68 @@ data class CategorySlice(
     val share: Float,
 )
 
-/** Derived summary feeding the banner and the breakdown card. */
-data class MockHistoryStats(
-    val totalScanned: Int,
-    /** Fraction of judged items marked correct; `null` when nothing judged. */
-    val accuracy: Float?,
-    val breakdown: List<CategorySlice>,
-)
+/**
+ * Summary + per-category breakdown for the History tab (WBS 2.6.3 / FR9),
+ * folded from the pre-aggregated [DailyStats] rows -- never by re-scanning
+ * `scan_records` or grouping the visible list, which is exactly what
+ * [com.ecosort.app.data.StatsRepository] exists to prevent.
+ *
+ * [isEmpty] is driven purely by [totalScanned]: a window with no scans shows a
+ * placeholder rather than five zeroed bars. When [totalScanned] is `0` every
+ * [CategorySlice.share] is `0f` and [accuracy] is `null`, so no division by zero
+ * can ever produce a NaN that a progress bar would then choke on.
+ */
+data class CategoryBreakdownUiState(
+    val totalScanned: Int = 0,
+    /** Fraction of answered Learn Mode quizzes marked correct; `null` if none were answered. */
+    val accuracy: Float? = null,
+    val slices: List<CategorySlice> = emptyList(),
+    val isEmpty: Boolean = true,
+) {
+    companion object {
+        /**
+         * Folds a window's [DailyStats] rows into the UI state. All five
+         * detectable categories are always present, ordered by descending count,
+         * so the breakdown stays stable as the window changes and shares the
+         * palette the viewfinder overlay uses through `WasteCategory.markerColor()`.
+         */
+        fun from(days: List<DailyStats>): CategoryBreakdownUiState {
+            val total = days.sumOf { it.totalScans }
+            if (total == 0) return CategoryBreakdownUiState()
 
-/** Derives the banner/breakdown stats from the visible items. */
-fun computeStats(items: List<MockScanItem>): MockHistoryStats {
-    val judged = items.filter { it.wasCorrect != null }
-    val accuracy = if (judged.isEmpty()) {
-        null
-    } else {
-        judged.count { it.wasCorrect == true } / judged.size.toFloat()
+            val slices = WasteCategory.detectable
+                .map { category ->
+                    val count = days.sumOf { it.countFor(category) }
+                    CategorySlice(
+                        category = category,
+                        count = count,
+                        share = count / total.toFloat(),
+                    )
+                }
+                .sortedByDescending { it.count }
+
+            val answered = days.sumOf { it.correctCount + it.incorrectCount }
+            val correct = days.sumOf { it.correctCount }
+            val accuracy = if (answered == 0) null else correct / answered.toFloat()
+
+            return CategoryBreakdownUiState(
+                totalScanned = total,
+                accuracy = accuracy,
+                slices = slices,
+                isEmpty = false,
+            )
+        }
     }
-    val breakdown = if (items.isEmpty()) {
-        emptyList()
-    } else {
-        items.groupingBy { it.category }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { (category, count) ->
-                CategorySlice(
-                    category = category,
-                    count = count,
-                    share = count / items.size.toFloat(),
-                )
-            }
-    }
-    return MockHistoryStats(totalScanned = items.size, accuracy = accuracy, breakdown = breakdown)
+}
+
+/** The day's bucket for [category]; UNKNOWN has no material bucket, so it counts as zero. */
+private fun DailyStats.countFor(category: WasteCategory): Int = when (category) {
+    WasteCategory.PAPER -> paperCount
+    WasteCategory.PLASTIC -> plasticCount
+    WasteCategory.METAL -> metalCount
+    WasteCategory.GLASS -> glassCount
+    WasteCategory.ORGANIC -> organicCount
+    WasteCategory.UNKNOWN -> 0
 }
 
 /** Adapts a persisted [ScanRecord] to what this screen renders. */

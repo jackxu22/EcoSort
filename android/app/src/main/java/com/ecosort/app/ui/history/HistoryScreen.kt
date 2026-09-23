@@ -62,16 +62,19 @@ fun HistoryScreen(
 ) {
     val records by viewModel.records.collectAsStateWithLifecycle()
     val hasAnyHistory by viewModel.hasAnyHistory.collectAsStateWithLifecycle()
+    val statsState by viewModel.statsUiState.collectAsStateWithLifecycle()
     val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
 
-    // Three states, not two. Null is the first read still in flight; an empty
-    // list is the answer "nothing in this window". Collapsing them showed a
-    // confident, wrong empty state for the fraction of a second before Room
-    // replied -- see HistoryViewModel.records. hasAnyHistory is gated the same
-    // way so the global-empty decision is never made before Room has answered.
+    // Three states per read, not two. Null is a first read still in flight; an
+    // empty list / all-zero aggregate is the answer "nothing in this window".
+    // Collapsing them showed a confident, wrong empty state for the fraction of
+    // a second before Room replied -- see HistoryViewModel.records. The screen
+    // waits for the list, the count and the aggregate alike, so no section ever
+    // states a wrong "empty" before its own read has landed.
     val loaded = records
     val anyHistory = hasAnyHistory
-    if (loaded == null || anyHistory == null) {
+    val stats = statsState
+    if (loaded == null || anyHistory == null || stats == null) {
         HistoryLoading(modifier = modifier.fillMaxSize())
         return
     }
@@ -89,7 +92,6 @@ fun HistoryScreen(
     // ScanRecordDao.observeScansAfter), so this is a straight map to the
     // read-model -- no in-memory filtering, and the rows arrive newest first.
     val items = remember(loaded) { loaded.map { it.toMockItem() } }
-    val stats = remember(items) { computeStats(items) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -103,14 +105,16 @@ fun HistoryScreen(
             )
         }
         item(key = "summary") { SummaryBanner(stats = stats) }
+        // Aggregate-driven (daily_stats), so it renders independently of the
+        // scan list below and carries its own empty state.
+        item(key = "breakdown") { CategoryBreakdownCard(state = stats) }
+        item(key = "list_header") { SectionTitle(textRes = R.string.history_list_title) }
         if (items.isEmpty()) {
             // Has history, just none in this window. An inline card rather than
             // the full-screen empty layout, so the chips stay reachable and the
             // user can switch back to All-time.
             item(key = "filtered_empty") { FilteredEmptyCard() }
         } else {
-            item(key = "breakdown") { CategoryBreakdownCard(slices = stats.breakdown) }
-            item(key = "list_header") { SectionTitle(textRes = R.string.history_list_title) }
             items(items, key = { it.id }) { entry ->
                 MockScanCard(item = entry)
             }
@@ -205,7 +209,7 @@ private fun TimeWindowChips(
 
 /** Two side-by-side summary cards: total scanned count and accuracy rate. */
 @Composable
-private fun SummaryBanner(stats: MockHistoryStats, modifier: Modifier = Modifier) {
+private fun SummaryBanner(stats: CategoryBreakdownUiState, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -247,9 +251,16 @@ private fun StatCard(value: String, label: String, modifier: Modifier = Modifier
     }
 }
 
-/** Per-category distribution card with marker-coloured progress bars. */
+/**
+ * Per-category distribution card with marker-coloured progress bars, fed by the
+ * `daily_stats` aggregate (WBS 2.6.3 / FR9).
+ *
+ * When the window holds no scans the card shows a placeholder rather than five
+ * zeroed bars: a breakdown of all-zero shares reads as broken data, while the
+ * message says plainly that nothing has been sorted in this period yet.
+ */
 @Composable
-private fun CategoryBreakdownCard(slices: List<CategorySlice>, modifier: Modifier = Modifier) {
+private fun CategoryBreakdownCard(state: CategoryBreakdownUiState, modifier: Modifier = Modifier) {
     OutlinedCard(
         modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(Elevation.level1),
@@ -262,7 +273,15 @@ private fun CategoryBreakdownCard(slices: List<CategorySlice>, modifier: Modifie
                 text = stringResource(R.string.history_breakdown_title),
                 style = MaterialTheme.typography.titleMedium,
             )
-            slices.forEach { slice -> BreakdownRow(slice = slice) }
+            if (state.isEmpty) {
+                Text(
+                    text = stringResource(R.string.stats_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                state.slices.forEach { slice -> BreakdownRow(slice = slice) }
+            }
         }
     }
 }

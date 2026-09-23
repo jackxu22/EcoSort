@@ -8,6 +8,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.data.ScanHistoryRepository
+import com.ecosort.app.data.StatsRepository
+import com.ecosort.app.model.DailyStats
 import com.ecosort.app.model.ScanRecord
 import java.time.Clock
 import java.time.LocalDate
@@ -23,20 +25,28 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Drives the History tab's time-window filter (WBS 2.6.2 / FR9).
+ * Drives the History tab's time-window filter (WBS 2.6.2 / FR9) and its
+ * aggregate stats (WBS 2.6.3 / FR9).
  *
  * The selected window lives here rather than in a `remember` inside the
  * composable for one reason: the filter has to reach the database. Each window
- * maps to a lower-bound epoch ([fromEpochMsFor]) that [ScanHistoryRepository]
- * hands to a SQL `WHERE captured_at >= ?` query, so switching Today / This Week
- * / All-time re-runs the query instead of loading every row and filtering the
- * list in memory -- the approach that stalled once a user had a few thousand
- * scans. [clock] is injected so those boundaries are testable against a fixed
- * instant instead of the wall clock.
+ * drives two independent reads that both re-run when it changes --
+ *
+ * - the scan *list*, through [ScanHistoryRepository.observeRecords] with a
+ *   lower-bound epoch ([fromEpochMsFor]) pushed into a SQL `WHERE captured_at >= ?`;
+ * - the summary and per-category *breakdown*, through [StatsRepository.observeRange]
+ *   with an ISO date range ([statsRangeFor]) over the pre-aggregated `daily_stats`
+ *   table.
+ *
+ * Neither ever loads every row and filters or groups it in memory -- the
+ * approach that stalled once a user had a few thousand scans, and the one
+ * [StatsRepository]'s contract explicitly forbids. [clock] is injected so both
+ * boundaries are testable against a fixed instant instead of the wall clock.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModel(
     private val repository: ScanHistoryRepository,
+    private val statsRepository: StatsRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
 
@@ -88,6 +98,30 @@ class HistoryViewModel(
             initialValue = null,
         )
 
+    /**
+     * The summary + per-category breakdown for the active window, folded from
+     * `daily_stats` aggregates (WBS 2.6.3 / FR9), or `null` while the first read
+     * is still in flight.
+     *
+     * Nullable for the same reason [records] is: an all-zero [CategoryBreakdownUiState]
+     * is the real answer "nothing sorted in this window", and using it as the
+     * placeholder would flash a confident, wrong empty breakdown for the
+     * fraction of a second before Room replied. `flatMapLatest` on the filter
+     * re-queries the day range on every chip tap and cancels the previous
+     * window's read, so a fast flicker never lets a stale aggregate win.
+     */
+    val statsUiState: StateFlow<CategoryBreakdownUiState?> = _selectedFilter
+        .flatMapLatest { filter ->
+            val (start, end) = statsRangeFor(filter)
+            statsRepository.observeRange(start, end)
+        }
+        .map { days -> CategoryBreakdownUiState.from(days) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null,
+        )
+
     fun setFilter(filter: TimeWindowFilter) {
         _selectedFilter.value = filter
     }
@@ -118,11 +152,39 @@ class HistoryViewModel(
         TimeWindowFilter.ALL_TIME -> null
     }
 
+    /**
+     * The inclusive ISO date range over `daily_stats` for [filter]
+     * (WBS 2.6.3 / FR9), resolved against the injected [clock] so it is
+     * deterministic under test.
+     *
+     * TODAY is the single current day. THIS_WEEK is the last seven calendar days
+     * including today -- `daily_stats` is bucketed by whole local day, so the
+     * stats window is day-granular where the scan list's rolling-168-hour bound
+     * is instant-granular; the two agree on every whole day and can only differ
+     * at the trailing edge, which is inherent to reading a per-day aggregate.
+     * ALL_TIME starts at the epoch, the earliest a `captured_at` bucket could
+     * ever be, so it is every day on record.
+     */
+    private fun statsRangeFor(filter: TimeWindowFilter): Pair<String, String> {
+        val today = DailyStats.todayKey(clock.zone, clock)
+        return when (filter) {
+            TimeWindowFilter.TODAY -> today to today
+            TimeWindowFilter.THIS_WEEK -> DailyStats.keyDaysBefore(today, 6) to today
+            TimeWindowFilter.ALL_TIME -> EPOCH_DATE_KEY to today
+        }
+    }
+
     companion object {
+        /** Lower bound for the ALL_TIME stats range; no `daily_stats` key sorts before it. */
+        private const val EPOCH_DATE_KEY = "1970-01-01"
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as EcoSortApplication
-                HistoryViewModel(app.container.scanHistoryRepository)
+                HistoryViewModel(
+                    repository = app.container.scanHistoryRepository,
+                    statsRepository = app.container.statsRepository,
+                )
             }
         }
     }
