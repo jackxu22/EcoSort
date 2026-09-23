@@ -184,6 +184,88 @@ class BoxTrackerTest {
         assertEquals(firstById, secondById)
     }
 
+    // --- duplicate detections of one object ------------------------------
+
+    /**
+     * The detector reports one bottle twice in the same frame, its two boxes
+     * overlapping heavily. The exported model fuses NMS at IoU 0.6, which is
+     * loose enough to let a pair like this through, and on a device it showed
+     * up as one object wearing two boxes -- and two database rows, because each
+     * track carries its own id.
+     *
+     * The second detection lost the assignment to the first; that is not the
+     * same as being a new object.
+     */
+    @Test
+    fun twoOverlappingDetectionsOfOneObjectMakeOneTrack() {
+        val tracker = BoxTracker()
+
+        val tracked = tracker.track(
+            listOf(
+                detection(box = box(0.30f, 0.30f, 0.70f, 0.70f)),
+                detection(confidence = 0.4f, box = box(0.34f, 0.32f, 0.74f, 0.72f)),
+            ),
+        )
+
+        assertEquals(1, tracked.size)
+    }
+
+    /** Three boxes on one bottle is still one bottle. */
+    @Test
+    fun threeOverlappingDetectionsStillMakeOneTrack() {
+        val tracker = BoxTracker()
+
+        val tracked = tracker.track(
+            listOf(
+                detection(box = box(0.30f, 0.30f, 0.70f, 0.70f)),
+                detection(box = box(0.33f, 0.31f, 0.73f, 0.71f)),
+                detection(box = box(0.28f, 0.33f, 0.68f, 0.73f)),
+            ),
+        )
+
+        assertEquals(1, tracked.size)
+    }
+
+    /**
+     * The rule must not swallow real objects. Two bottles side by side overlap
+     * nothing, so both are tracked -- this is the case SCRUM-100 exists to keep
+     * working, and the duplicate-suppression above sits one threshold away
+     * from breaking it.
+     */
+    @Test
+    fun twoSeparateObjectsAreStillTrackedSeparately() {
+        val tracker = BoxTracker()
+
+        val tracked = tracker.track(
+            listOf(
+                detection(box = box(0.05f, 0.05f, 0.35f, 0.35f)),
+                detection(box = box(0.60f, 0.60f, 0.90f, 0.90f)),
+            ),
+        )
+
+        assertEquals(2, tracked.size)
+    }
+
+    /**
+     * A duplicate must not resurrect a track that is coasting either: the
+     * coasted box is still "something tracked", so a second report of the same
+     * object does not get promoted to a track of its own behind it.
+     */
+    @Test
+    fun aDuplicateDoesNotSpawnATrackBesideACoastingOne() {
+        val tracker = BoxTracker()
+        val spot = box(0.30f, 0.30f, 0.70f, 0.70f)
+
+        val first = tracker.track(listOf(detection(box = spot)))
+        tracker.track(emptyList())
+        val back = tracker.track(
+            listOf(detection(box = spot), detection(box = box(0.33f, 0.32f, 0.73f, 0.72f))),
+        )
+
+        assertEquals(1, back.size)
+        assertEquals(first.single().trackId, back.single().trackId)
+    }
+
     /** One object leaving must not disturb the id of the one that stayed. */
     @Test
     fun losingOneObjectLeavesTheOtherUntouched() {

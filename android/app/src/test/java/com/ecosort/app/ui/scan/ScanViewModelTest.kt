@@ -608,8 +608,10 @@ class ScanViewModelTest {
             viewModel.uiState.collect()
         }
 
+        // Two separate places, so two objects. Two boxes in the same place are
+        // now one object the detector reported twice -- see [elsewhere].
         viewModel.onDetections(
-            listOf(detection("glass", 0.4f), detection("paper", 0.4f)),
+            listOf(detection("glass", 0.4f), detection("paper", 0.4f, box = elsewhere)),
             640,
             480,
         )
