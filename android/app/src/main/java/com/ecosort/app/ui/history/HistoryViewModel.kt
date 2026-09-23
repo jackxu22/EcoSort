@@ -16,11 +16,23 @@ import kotlinx.coroutines.launch
 
 class HistoryViewModel(private val repository: ScanHistoryRepository) : ViewModel() {
 
-    val records: StateFlow<List<ScanRecord>> = repository.records
+    /**
+     * Persisted scans, or `null` while the first read is still in flight.
+     *
+     * Nullable rather than starting at `emptyList()`. The empty list is a real
+     * answer -- "you have not scanned anything" -- and using it as the
+     * placeholder made the screen state that as fact for the fraction of a
+     * second before Room replied. A user who opened History and glanced away
+     * was told, confidently and wrongly, that their history was empty.
+     *
+     * Null means "no answer yet" and nothing else; every caller has to decide
+     * what to show for it, which is the point.
+     */
+    val records: StateFlow<List<ScanRecord>?> = repository.records
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = emptyList(),
+            initialValue = null,
         )
 
     fun delete(id: Long) {

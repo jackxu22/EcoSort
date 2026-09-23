@@ -191,8 +191,8 @@
 
     <!-- Multi-Sort Challenge screen (ui/challenge/ChallengeScreen.kt, WBS 2.4.4). -->
     <string name="challenge_ready_title">Ready to sort?</string>
-    <string name="challenge_ready_body">You\'ll have 30 seconds. Tap the material each item belongs to as fast as you can -- a run of correct guesses builds a combo multiplier.</string>
-    <string name="challenge_guest_hint">Playing as a guest -- sign in to submit your score to the leaderboard.</string>
+    <string name="challenge_ready_body">You\'ll have 30 seconds. Tap the material each item belongs to as fast as you can — a run of correct guesses builds a combo multiplier.</string>
+    <string name="challenge_guest_hint">Playing as a guest — sign in to submit your score to the leaderboard.</string>
     <string name="challenge_start">Start</string>
     <string name="challenge_score">Score: %1$d</string>
     <string name="challenge_item_prompt">Which bin does this belong in?</string>
@@ -209,7 +209,7 @@
     <string name="leaderboard_period_daily">Daily</string>
     <string name="leaderboard_period_weekly">Weekly</string>
     <string name="leaderboard_period_all_time">All-time</string>
-    <string name="leaderboard_empty">No scores yet for this period -- play a challenge to be the first.</string>
+    <string name="leaderboard_empty">No scores yet for this period — play a challenge to be the first.</string>
     <string name="leaderboard_error">Couldn\'t load the leaderboard. Check your connection and try again.</string>
     <string name="leaderboard_retry">Retry</string>
     <string name="leaderboard_you_tag">You</string>

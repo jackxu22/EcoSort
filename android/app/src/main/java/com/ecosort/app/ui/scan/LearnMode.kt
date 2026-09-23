@@ -40,6 +40,9 @@ import com.ecosort.app.model.Detection
 import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
+import com.ecosort.app.ui.theme.Spacing
+import com.ecosort.app.ui.theme.Elevation
+import androidx.compose.material3.CardDefaults
 
 /**
  * Guess-before-reveal Learn Mode (WBS 2.4.3, merging SCRUM-58/59).
@@ -60,7 +63,7 @@ fun LearnModeContent(
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         QuestionPromptCard(hasTarget = target != null)
         CategoryGrid(
@@ -79,14 +82,17 @@ fun LearnModeContent(
 
 @Composable
 private fun QuestionPromptCard(hasTarget: Boolean, modifier: Modifier = Modifier) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level2),
+    ) {
         Text(
             text = stringResource(
                 if (hasTarget) R.string.learn_question_prompt else R.string.learn_awaiting_target
             ),
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
         )
     }
 }
@@ -100,12 +106,12 @@ private fun CategoryGrid(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         WasteCategory.detectable.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 row.forEach { category ->
                     CategoryButton(
@@ -150,7 +156,7 @@ private fun CategoryButton(
         CategoryDisc(category = category, size = 28.dp)
         Text(
             text = stringResource(category.displayNameRes()),
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(start = Spacing.sm),
         )
     }
 }
@@ -198,7 +204,7 @@ private fun RevealDialog(
             Text(stringResource(if (correct) R.string.learn_reveal_correct else R.string.learn_reveal_incorrect))
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
                     text = stringResource(R.string.learn_reveal_answer, stringResource(target.displayNameRes())),
                     style = MaterialTheme.typography.bodyMedium,

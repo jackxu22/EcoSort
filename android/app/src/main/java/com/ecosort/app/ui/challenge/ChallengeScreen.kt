@@ -32,6 +32,9 @@ import com.ecosort.app.R
 import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
+import com.ecosort.app.ui.theme.Spacing
+import com.ecosort.app.ui.theme.Elevation
+import androidx.compose.material3.CardDefaults
 
 /**
  * The Multi-Sort Challenge screen (WBS 2.4.4, SCRUM-60): a ready screen, the
@@ -47,7 +50,7 @@ fun ChallengeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    Box(modifier = modifier.fillMaxSize().padding(16.dp)) {
+    Box(modifier = modifier.fillMaxSize().padding(Spacing.lg)) {
         when (uiState.phase) {
             ChallengePhase.READY -> ReadyCard(
                 isGuest = uiState.isGuest,
@@ -75,7 +78,7 @@ fun ChallengeScreen(
 private fun ReadyCard(isGuest: Boolean, onStart: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         Text(
             text = stringResource(R.string.challenge_ready_title),
@@ -110,13 +113,16 @@ private fun PlayingContent(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         ChallengeHeader(secondsRemaining = secondsRemaining, combo = combo)
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            elevation = CardDefaults.cardElevation(Elevation.level2),
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 Text(
                     text = stringResource(R.string.challenge_score, score),
@@ -187,12 +193,12 @@ private fun CategoryGrid(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         WasteCategory.detectable.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 row.forEach { category ->
                     CategoryButton(
@@ -223,7 +229,7 @@ private fun CategoryButton(
         CategoryDisc(category = category, size = 28.dp)
         Text(
             text = stringResource(category.displayNameRes()),
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(start = Spacing.sm),
         )
     }
 }
@@ -239,7 +245,7 @@ private fun ResultCard(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         Text(
             text = stringResource(R.string.challenge_result_title),

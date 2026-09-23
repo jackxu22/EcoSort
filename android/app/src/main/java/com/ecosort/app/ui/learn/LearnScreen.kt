@@ -23,6 +23,9 @@ import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.binHintRes
 import com.ecosort.app.ui.common.displayNameRes
+import com.ecosort.app.ui.theme.Spacing
+import com.ecosort.app.ui.theme.Elevation
+import androidx.compose.material3.CardDefaults
 
 /**
  * Reference for the five materials EcoSort recognises, plus the entry point
@@ -44,8 +47,8 @@ fun LearnScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         ChallengeEntryCard(
             onStartChallenge = onNavigateToChallenge,
@@ -70,10 +73,13 @@ private fun ChallengeEntryCard(
     onViewLeaderboard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level2),
+    ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Text(
                 text = stringResource(R.string.challenge_entry_title),
@@ -86,7 +92,7 @@ private fun ChallengeEntryCard(
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 Button(onClick = onStartChallenge, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.challenge_entry_cta))
@@ -101,11 +107,14 @@ private fun ChallengeEntryCard(
 
 @Composable
 private fun MaterialCard(category: WasteCategory, modifier: Modifier = Modifier) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level1),
+    ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(Spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             CategoryDisc(category = category, size = 44.dp)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

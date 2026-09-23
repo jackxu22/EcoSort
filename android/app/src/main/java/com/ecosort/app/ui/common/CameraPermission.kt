@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ecosort.app.R
+import com.ecosort.app.ui.theme.Spacing
 
 /**
  * Three real states plus [UNKNOWN] for "haven't asked yet this launch" — kept distinct from
@@ -108,7 +109,7 @@ fun CameraPermissionFallback(
     val permanentlyDenied = status == CameraPermissionStatus.PERMANENTLY_DENIED
 
     Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
+        modifier = modifier.fillMaxSize().padding(Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

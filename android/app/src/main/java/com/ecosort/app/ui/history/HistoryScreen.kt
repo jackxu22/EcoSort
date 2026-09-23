@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +40,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.ecosort.app.ui.theme.Spacing
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.OutlinedCard
+import com.ecosort.app.ui.theme.Elevation
+import androidx.compose.material3.CardDefaults
 
 /**
  * The combined History & Stats tab (WBS 2.6 / 2.7).
@@ -58,15 +64,35 @@ fun HistoryScreen(
 ) {
     var selectedWindow by remember { mutableStateOf(TimeWindowFilter.ALL_TIME) }
     val records by viewModel.records.collectAsStateWithLifecycle()
-    val items = remember(records, selectedWindow) {
-        records.filter { selectedWindow.includes(it.capturedAt) }.map { it.toMockItem() }
+
+    // Three states, not two. Null is the first read still in flight; an empty
+    // list is the answer "nothing scanned yet". Collapsing them showed a
+    // confident, wrong empty state for the fraction of a second before Room
+    // replied -- see HistoryViewModel.records.
+    val loaded = records
+    if (loaded == null) {
+        HistoryLoading(modifier = modifier.fillMaxSize())
+        return
+    }
+
+    val items = remember(loaded, selectedWindow) {
+        loaded.filter { selectedWindow.includes(it.capturedAt) }.map { it.toMockItem() }
     }
     val stats = remember(items) { computeStats(items) }
 
+    // Only when the user genuinely has no scans at all. A filter that matches
+    // nothing keeps the chips and the summary on screen, because there the
+    // answer is "not in this window", and hiding the window control would
+    // leave no way back.
+    if (loaded.isEmpty()) {
+        HistoryEmpty(modifier = modifier.fillMaxSize())
+        return
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         item(key = "filters") {
             TimeWindowChips(
@@ -83,6 +109,42 @@ fun HistoryScreen(
     }
 }
 
+/**
+ * Shown while the first read is in flight.
+ *
+ * A spinner rather than a skeleton of the real layout: the read is a local
+ * Room query and normally resolves in well under a second, and a skeleton that
+ * flashes for 200ms is more distracting than a spinner that does the same.
+ */
+@Composable
+private fun HistoryLoading(modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
+    }
+}
+
+/** Shown when the user genuinely has no scans yet -- not while loading. */
+@Composable
+private fun HistoryEmpty(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.padding(Spacing.xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = stringResource(R.string.history_empty_title),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = stringResource(R.string.history_empty),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
 /** Single-select row of time-window filter chips. */
 @Composable
 private fun TimeWindowChips(
@@ -92,7 +154,7 @@ private fun TimeWindowChips(
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         TimeWindowFilter.entries.forEach { window ->
             FilterChip(
@@ -109,7 +171,7 @@ private fun TimeWindowChips(
 private fun SummaryBanner(stats: MockHistoryStats, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         StatCard(
             value = stringResource(R.string.history_stat_total_value, stats.totalScanned),
@@ -129,8 +191,11 @@ private fun SummaryBanner(stats: MockHistoryStats, modifier: Modifier = Modifier
 
 @Composable
 private fun StatCard(value: String, label: String, modifier: Modifier = Modifier) {
-    ElevatedCard(modifier = modifier) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Card(
+        modifier = modifier,
+        elevation = CardDefaults.cardElevation(Elevation.level1),
+    ) {
+        Column(modifier = Modifier.padding(Spacing.lg)) {
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineMedium,
@@ -148,10 +213,13 @@ private fun StatCard(value: String, label: String, modifier: Modifier = Modifier
 /** Per-category distribution card with marker-coloured progress bars. */
 @Composable
 private fun CategoryBreakdownCard(slices: List<CategorySlice>, modifier: Modifier = Modifier) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    OutlinedCard(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level1),
+    ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             Text(
                 text = stringResource(R.string.history_breakdown_title),
@@ -167,7 +235,7 @@ private fun BreakdownRow(slice: CategorySlice, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Text(
             text = stringResource(slice.category.displayNameRes()),
@@ -196,14 +264,14 @@ private fun BreakdownRow(slice: CategorySlice, modifier: Modifier = Modifier) {
 private fun MockScanCard(item: MockScanItem, modifier: Modifier = Modifier) {
     Card(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             CategoryDisc(category = item.category)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 Text(
                     text = item.rawLabel,
@@ -259,7 +327,7 @@ private fun ConfidenceBadge(confidence: Float, modifier: Modifier = Modifier) {
             ),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
         )
     }
 }
@@ -270,7 +338,7 @@ private fun SectionTitle(textRes: Int, modifier: Modifier = Modifier) {
         text = stringResource(textRes),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(top = 4.dp),
+        modifier = modifier.padding(top = Spacing.xs),
     )
 }
 
