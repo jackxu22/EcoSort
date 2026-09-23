@@ -441,5 +441,8 @@ either means re-exporting.
 - [docs/decisions/0005-full-int8-measured.md](docs/decisions/0005-full-int8-measured.md)
   — full int8 measured against the shipped w8a32 and rejected, and why the
   app scores 0.830 where the model card says 0.885
+- [docs/benchmarks/nano-baselines.md](docs/benchmarks/nano-baselines.md)
+  — YOLO26n against YOLO11n and YOLOv8n on the same data and config: level on
+  the standard metric, smallest, and ahead once deployed
 - [docs/model_card.schema.json](docs/model_card.schema.json) — the `models/`
   handoff contract
