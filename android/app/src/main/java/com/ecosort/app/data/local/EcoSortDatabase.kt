@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ScanRecordEntity::class, DailyStatsEntity::class, UserStateEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class EcoSortDatabase : RoomDatabase() {
@@ -83,6 +83,30 @@ abstract class EcoSortDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Schema v4: full scan-event logging (WBS 2.6 / FR8).
+         *
+         * One additive column, `scan_records.mode`, distinguishing a Quick Mode
+         * auto-scan from a Learn Mode guess on the row itself rather than by
+         * inferring it from a null `correctness`. `NOT NULL DEFAULT 'QUICK'`
+         * because every row written before this migration was made in Quick
+         * Mode -- it was the only mode that persisted anything automatically --
+         * so the default back-fills the existing history with the truthful
+         * value and no `UPDATE` sweep is needed.
+         *
+         * The DDL must stay character-for-character compatible with the table
+         * Room generates for a fresh v4 install, which Room validates against
+         * `app/schemas/.../4.json` on every open; `Migration3To4Test` is what
+         * fails first if the two drift apart.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE scan_records ADD COLUMN mode TEXT NOT NULL DEFAULT 'QUICK'"
+                )
+            }
+        }
+
         @Volatile
         private var instance: EcoSortDatabase? = null
 
@@ -94,7 +118,7 @@ abstract class EcoSortDatabase : RoomDatabase() {
                     EcoSortDatabase::class.java,
                     "ecosort.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

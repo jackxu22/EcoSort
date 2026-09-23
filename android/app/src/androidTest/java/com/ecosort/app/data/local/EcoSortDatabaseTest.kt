@@ -41,11 +41,13 @@ class EcoSortDatabaseTest {
         label: String,
         capturedAt: Long,
         correctness: Boolean?,
+        mode: String = "QUICK",
     ) = ScanRecordEntity(
         label = label,
         confidence = 0.87f,
         capturedAtEpochMs = capturedAt,
         modelVersion = "stub-v0",
+        mode = mode,
         correctness = correctness,
     )
 
@@ -102,5 +104,31 @@ class EcoSortDatabaseTest {
 
         assertEquals(listOf(null, true, false), records.map { it.correctness })
         assertEquals(listOf("plastic", "glass", "metal"), records.map { it.label })
+    }
+
+    /**
+     * The `mode` column (WBS 2.6 / FR8) round-trips as stored, so a Learn Mode
+     * guess stays distinguishable from a Quick Mode auto-scan on read-back.
+     */
+    @Test
+    fun modeColumn_roundTrips() = runTest {
+        dao.insert(entity("plastic", capturedAt = 2_000, correctness = null, mode = "QUICK"))
+        dao.insert(entity("glass", capturedAt = 1_000, correctness = true, mode = "LEARN"))
+
+        val records = dao.observeAll().first().associateBy { it.label }
+
+        assertEquals("QUICK", records.getValue("plastic").mode)
+        assertEquals("LEARN", records.getValue("glass").mode)
+    }
+
+    /**
+     * A row inserted without naming `mode` gets the column default, which is
+     * what lets the v3 -> v4 migration add the column without a rewrite.
+     */
+    @Test
+    fun modeColumn_defaultsToQuick() = runTest {
+        dao.insert(entity("paper", capturedAt = 1_000, correctness = null))
+
+        assertEquals("QUICK", dao.observeAll().first().single().mode)
     }
 }

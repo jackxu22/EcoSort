@@ -63,6 +63,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
 import com.ecosort.app.model.GamificationTier
+import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.ui.common.CategoryDisc

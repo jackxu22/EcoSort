@@ -13,6 +13,7 @@ import com.ecosort.app.ml.WasteDetector
 import com.ecosort.app.model.Detection
 import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.NormalizedBox
+import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
 import com.ecosort.app.model.UserState
@@ -36,17 +37,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-/**
- * How the Scan tab behaves once something is recognised.
- *
- * QUICK reports and gets out of the way; LEARN conceals the label and runs a
- * guess-before-reveal loop instead (WBS 2.4.3) -- see
- * [ScanUiState.learnTarget], [ScanUiState.learnReveal] and
- * [ScanViewModel.submitLearnGuess]. Both write [ScanRecord.correctness];
- * Quick Mode's auto-saves just leave it null.
- */
-enum class ScanMode { QUICK, LEARN }
 
 /**
  * One completed guess in Learn Mode (WBS 2.4.3): what the camera actually
@@ -402,6 +392,10 @@ class ScanViewModel(
                     confidence = target.confidence,
                     capturedAt = Instant.now(clock),
                     modelVersion = detector.modelVersion,
+                    // A Learn Mode record is the one case where the user guessed,
+                    // so it carries the outcome and is stamped LEARN to keep it
+                    // distinguishable from a Quick Mode auto-scan (WBS 2.6 / FR8).
+                    mode = ScanMode.LEARN,
                     correctness = result.correct,
                 )
             )
@@ -559,6 +553,11 @@ class ScanViewModel(
         confidence = tracked.confidence,
         capturedAt = Instant.now(clock),
         modelVersion = detector.modelVersion,
+        // Quick Mode never asks the user anything, so it stamps QUICK and leaves
+        // correctness null -- the pair that distinguishes an auto-scan from a
+        // Learn Mode guess once the row is read back (WBS 2.6 / FR8).
+        mode = ScanMode.QUICK,
+        correctness = null,
     )
 
     companion object {

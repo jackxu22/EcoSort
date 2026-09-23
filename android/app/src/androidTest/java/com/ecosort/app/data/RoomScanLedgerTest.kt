@@ -8,6 +8,7 @@ import com.ecosort.app.data.local.EcoSortDatabase
 import com.ecosort.app.data.sync.UserIdentity
 import com.ecosort.app.data.sync.UserIdentityProvider
 import com.ecosort.app.model.ImpactFactors
+import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.UserState
 import com.ecosort.app.model.WasteCategory
@@ -76,11 +77,13 @@ class RoomScanLedgerTest {
         label: String,
         capturedAt: Instant,
         correctness: Boolean? = null,
+        mode: ScanMode = ScanMode.QUICK,
     ) = ScanRecord(
         label = label,
         confidence = 0.93f,
         capturedAt = capturedAt,
         modelVersion = "test",
+        mode = mode,
         correctness = correctness,
     )
 
@@ -246,6 +249,51 @@ class RoomScanLedgerTest {
         assertEquals(0, day.correctCount)
         assertEquals(0, day.incorrectCount)
         assertEquals(1, day.totalScans)
+    }
+
+    // --- which mode a row was made in (WBS 2.6 / FR8) -------------------------
+
+    /**
+     * The mode travels with the row into the database, so a Quick Mode
+     * auto-scan and a Learn Mode guess stay distinguishable on read-back
+     * rather than being inferred from a null `correctness`.
+     */
+    @Test
+    fun recordScanTransaction_stampsTheModeOnTheRow() = runTest {
+        ledger.recordScanTransaction(scan("plastic_bottle", at(10)))
+        ledger.recordScanTransaction(
+            scan("glass_bottle", at(10, hour = 13), correctness = true, mode = ScanMode.LEARN)
+        )
+
+        val rows = database.scanRecordDao().observeAll().first().associateBy { it.label }
+        assertEquals("QUICK", rows.getValue("plastic_bottle").mode)
+        assertEquals("LEARN", rows.getValue("glass_bottle").mode)
+    }
+
+    /**
+     * The whole point of updating `DailyStats` inside the same transaction:
+     * whatever lands in the ledger is exactly what the day's counters say,
+     * mixed modes and all -- total scans, the per-category buckets and both
+     * quiz counters agree with the rows rather than drifting from them.
+     */
+    @Test
+    fun recordScanTransaction_dailyStatsMatchTheLedgerAcrossBothModes() = runTest {
+        ledger.recordScanTransaction(scan("plastic_bottle", at(10)))
+        ledger.recordScanTransaction(
+            scan("glass_bottle", at(10, hour = 13), correctness = true, mode = ScanMode.LEARN)
+        )
+        ledger.recordScanTransaction(
+            scan("aluminum_can", at(10, hour = 14), correctness = false, mode = ScanMode.LEARN)
+        )
+
+        val rows = database.scanRecordDao().observeAll().first()
+        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        assertEquals(rows.size, day.totalScans)
+        assertEquals(rows.count { it.correctness == true }, day.correctCount)
+        assertEquals(rows.count { it.correctness == false }, day.incorrectCount)
+        assertEquals(1, day.plasticCount)
+        assertEquals(1, day.glassCount)
+        assertEquals(1, day.metalCount)
     }
 
     /**

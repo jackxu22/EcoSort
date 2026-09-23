@@ -21,6 +21,16 @@ data class ScanRecordEntity(
     val capturedAtEpochMs: Long,
     @ColumnInfo(name = "model_version")
     val modelVersion: String,
+    /**
+     * Which mode produced the row (WBS 2.6 / FR8), stored as the
+     * [com.ecosort.app.model.ScanMode] enum's name. `NOT NULL DEFAULT 'QUICK'`
+     * rather than nullable so the
+     * v3 -> v4 migration can add it without a rewrite and every pre-existing
+     * row -- all made in Quick Mode, the only mode that auto-saved -- gets a
+     * truthful value for free. [com.ecosort.app.data.toModel] parses it back.
+     */
+    @ColumnInfo(name = "mode", defaultValue = "QUICK")
+    val mode: String = "QUICK",
     /** Learn Mode guess outcome; NULL column for Quick Mode auto-scans. */
     val correctness: Boolean? = null,
     /** `false` until the row has been uploaded to Firestore. */

@@ -8,6 +8,7 @@ import com.ecosort.app.ml.WasteDetector
 import com.ecosort.app.model.Detection
 import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.NormalizedBox
+import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.UserState
 import com.ecosort.app.model.WasteCategory
@@ -125,6 +126,11 @@ class ScanViewModelTest {
         assertEquals(1, records.size)
         assertEquals("plastic", records.single().label)
         assertEquals("stub-v0", records.single().modelVersion)
+        // A Quick Mode auto-scan answers no quiz, so it is stamped QUICK and
+        // leaves correctness null -- the pair that distinguishes it from a
+        // Learn Mode guess once the row is read back (WBS 2.6 / FR8).
+        assertEquals(ScanMode.QUICK, records.single().mode)
+        assertNull(records.single().correctness)
         assertEquals("plastic", viewModel.uiState.value.lastSaved?.label)
     }
 
@@ -412,6 +418,27 @@ class ScanViewModelTest {
         viewModel.clearView()
         viewModel.onDetections(listOf(detection("paper", confidence = 0.9f)))
         assertEquals(2, repository.records.first().size)
+    }
+
+    /**
+     * The manual save path shares [ScanViewModel.buildRecord] with auto-save,
+     * so it must stamp QUICK and leave correctness null just the same -- a
+     * low-confidence object the user chose to keep is still a Quick Mode scan,
+     * not a Learn Mode guess (WBS 2.6 / FR8).
+     */
+    @Test
+    fun manualSave_stampsQuickModeWithNullCorrectness() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.onDetections(listOf(detection("paper", confidence = 0.5f)))
+        viewModel.saveDetection(viewModel.uiState.value.detections.single())
+
+        val saved = repository.records.first().single()
+        assertEquals(ScanMode.QUICK, saved.mode)
+        assertNull(saved.correctness)
     }
 
     /**
@@ -1038,6 +1065,7 @@ class ScanViewModelTest {
         val saved = repository.records.first().single()
         assertEquals("plastic", saved.label)
         assertEquals(true, saved.correctness)
+        assertEquals(ScanMode.LEARN, saved.mode)
 
         val profile = userRepository.observeUserState(userRepository.currentUserId).first()
         assertEquals(UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER, profile.accumulatedXp)
@@ -1061,6 +1089,7 @@ class ScanViewModelTest {
         assertEquals(false, viewModel.uiState.value.learnReveal?.correct)
         val saved = repository.records.first().single()
         assertEquals(false, saved.correctness)
+        assertEquals(ScanMode.LEARN, saved.mode)
 
         val profile = userRepository.observeUserState(userRepository.currentUserId).first()
         assertEquals(UserState.XP_PER_SCAN, profile.accumulatedXp)

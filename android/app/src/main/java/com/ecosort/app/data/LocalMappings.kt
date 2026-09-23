@@ -4,6 +4,7 @@ import com.ecosort.app.data.local.DailyStatsEntity
 import com.ecosort.app.data.local.ScanRecordEntity
 import com.ecosort.app.data.local.UserStateEntity
 import com.ecosort.app.model.DailyStats
+import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.UserState
 import java.time.Instant
@@ -27,6 +28,11 @@ internal fun ScanRecordEntity.toModel() = ScanRecord(
     confidence = confidence,
     capturedAt = Instant.ofEpochMilli(capturedAtEpochMs),
     modelVersion = modelVersion,
+    // The column is `NOT NULL DEFAULT 'QUICK'`, but a name no current build
+    // recognises (an old row's enum value after a rename) still has to read as
+    // *something*; QUICK is what every pre-`mode` row was, so it is the safe
+    // fallback rather than a crash on open.
+    mode = runCatching { ScanMode.valueOf(mode) }.getOrDefault(ScanMode.QUICK),
     correctness = correctness,
 )
 
@@ -36,6 +42,7 @@ internal fun ScanRecord.toEntity() = ScanRecordEntity(
     confidence = confidence,
     capturedAtEpochMs = capturedAt.toEpochMilli(),
     modelVersion = modelVersion,
+    mode = mode.name,
     correctness = correctness,
 )
 

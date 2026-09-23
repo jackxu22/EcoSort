@@ -1,5 +1,6 @@
 package com.ecosort.app.ui.scan
 
+import com.ecosort.app.model.ScanMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 

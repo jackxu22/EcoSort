@@ -2,6 +2,7 @@ package com.ecosort.app.ui.scan
 
 import com.ecosort.app.model.Detection
 import com.ecosort.app.model.NormalizedBox
+import com.ecosort.app.model.ScanMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
