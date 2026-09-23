@@ -108,8 +108,28 @@ class BoxTracker(
         // Expired before the new tracks are appended, so a track created this
         // frame cannot be caught by the sweep meant for the old ones.
         tracks.removeAll { it.missedFrames > maxMissedFrames }
+
+        // An unmatched detection is only a *new* object if it overlaps nothing
+        // already being followed. Losing the assignment is not the same as
+        // being new: a detection that overlapped a track but lost it to a
+        // better-scoring one is the detector reporting the same object twice.
+        //
+        // Without this check those duplicates became tracks of their own, and
+        // one bottle wore two or three boxes -- and, because each track has its
+        // own id, SCRUM-100 wrote it to the database once per box. The model
+        // ships with NMS fused at IoU 0.6, which is loose enough that boxes
+        // overlapping at around a half survive it and arrive here in pairs.
+        //
+        // The cost is that two genuinely distinct objects overlapping by more
+        // than [iouThreshold] are reported as one. That takes a lot of overlap,
+        // and it fails quietly in the direction of under-counting rather than
+        // inventing rows.
         detections.forEachIndexed { index, detection ->
-            if (index !in matchedDetections) tracks += Track(nextId++, detection)
+            if (index in matchedDetections) return@forEachIndexed
+            val overlapsSomethingTracked = tracks.any {
+                iou(it.box, detection.boundingBox) >= iouThreshold
+            }
+            if (!overlapsSomethingTracked) tracks += Track(nextId++, detection)
         }
 
         return tracks.map { it.toTrackedDetection() }
