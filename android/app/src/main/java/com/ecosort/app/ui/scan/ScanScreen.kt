@@ -74,6 +74,9 @@ import androidx.compose.runtime.LaunchedEffect
 import com.ecosort.app.ui.common.CameraPermissionFallback
 import com.ecosort.app.ui.common.CameraPermissionStatus
 import com.ecosort.app.ui.common.rememberCameraPermissionState
+import com.ecosort.app.ui.theme.Spacing
+import com.ecosort.app.ui.theme.Elevation
+import androidx.compose.material3.CardDefaults
 
 @Composable
 fun ScanScreen(
@@ -152,9 +155,9 @@ fun ScanScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(Spacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         // Mounted once, outside the mode branch below (SCRUM-54): CameraPreview
         // binds CameraX and the LiteRT detector in a DisposableEffect keyed on
@@ -210,15 +213,21 @@ fun ScanScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(12.dp),
+                    .padding(Spacing.md),
             )
+            // Along the bottom rather than the top. These three pills used to
+            // share the top band with the saved-items chip, which worked while
+            // there were two of them; SCRUM-49 added the preview rate and they
+            // began overlapping it, leaving "N in view" unreadable. They are
+            // also instruments rather than content, so the bottom edge is
+            // where they belong once the two compete for room.
             ScanStatusRow(
                 previewFps = uiState.previewFps,
                 inferenceFps = uiState.inferenceFps,
                 detectionCount = uiState.detectionCount,
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(12.dp),
+                    .align(Alignment.BottomStart)
+                    .padding(Spacing.md),
             )
         }
 
@@ -343,7 +352,7 @@ private fun StatusPill(
             // A scrim rather than a theme colour: this sits on live camera
             // output, which can be any brightness.
             .background(Color.Black.copy(alpha = 0.55f))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = Spacing.xs)
             .widthIn(min = minWidth),
     )
 }
@@ -428,7 +437,7 @@ internal fun Viewfinder(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(24.dp),
+            modifier = Modifier.padding(Spacing.xl),
         ) {
             Box(
                 modifier = Modifier
@@ -473,16 +482,19 @@ private fun DetectionCard(
     onSave: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level2),
+    ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(Spacing.lg),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             CategoryDisc(category = detection.category, size = 44.dp)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 Text(
                     text = stringResource(detection.category.displayNameRes()),
@@ -506,7 +518,7 @@ private fun DetectionCard(
             if (detection.isLogged) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                 ) {
                     Icon(
                         Icons.Filled.CheckCircle,

@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModelTest {
@@ -27,11 +28,32 @@ class HistoryViewModelTest {
         modelVersion = "test",
     )
 
+    /**
+     * Null until the repository answers, and an empty list only once it has.
+     *
+     * These used to be the same value, and the screen could not tell them
+     * apart: it rendered a confident "nothing scanned yet" for the fraction of
+     * a second before Room replied, to users who had scanned plenty.
+     */
+    @Test
+    fun `records are null until the first read lands`() = runTest {
+        val repository = FakeScanHistoryRepository()
+        val viewModel = HistoryViewModel(repository)
+
+        assertNull(viewModel.records.value)
+
+        // WhileSubscribed needs an active collector before the state updates.
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.records.collect()
+        }
+
+        assertEquals(emptyList<ScanRecord>(), viewModel.records.value)
+    }
+
     @Test
     fun `records mirror the repository`() = runTest {
         val repository = FakeScanHistoryRepository()
         val viewModel = HistoryViewModel(repository)
-        // WhileSubscribed needs an active collector before the state updates.
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.records.collect()
         }
@@ -40,7 +62,7 @@ class HistoryViewModelTest {
 
         repository.record(sampleRecord("plastic"))
 
-        assertEquals(listOf("plastic"), viewModel.records.value.map { it.label })
+        assertEquals(listOf("plastic"), viewModel.records.value?.map { it.label })
     }
 
     @Test
@@ -52,10 +74,10 @@ class HistoryViewModelTest {
         }
 
         repository.record(sampleRecord("glass"))
-        val id = viewModel.records.value.single().id
+        val id = viewModel.records.value!!.single().id
 
         viewModel.delete(id)
 
-        assertTrue(viewModel.records.value.isEmpty())
+        assertTrue(viewModel.records.value!!.isEmpty())
     }
 }

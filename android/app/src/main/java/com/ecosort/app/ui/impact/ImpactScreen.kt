@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Forest
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,6 +48,10 @@ import com.ecosort.app.R
 import com.ecosort.app.model.EcoSortUser
 import com.ecosort.app.model.UserState
 import kotlin.math.roundToInt
+import com.ecosort.app.ui.theme.Spacing
+import androidx.compose.material3.Card
+import com.ecosort.app.ui.theme.Elevation
+import androidx.compose.material3.CardDefaults
 
 /**
  * Gamification & Environmental Impact dashboard (WBS 2.5 / 2.7).
@@ -78,8 +81,8 @@ fun ImpactScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         item(key = "profile") {
             ProfileHeader(
@@ -124,11 +127,14 @@ private fun ProfileHeader(
     val displayName = user?.displayLabel ?: stringResource(R.string.auth_guest_tag)
     val tier = userState.tier
 
-    ElevatedCard(modifier = modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level2),
+    ) {
+        Column(modifier = Modifier.padding(Spacing.lg)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
                 AvatarPlaceholder()
                 Column(
@@ -176,7 +182,7 @@ private fun ProfileHeader(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -186,7 +192,7 @@ private fun ProfileHeader(
                             text = stringResource(R.string.auth_guest_tag),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = Spacing.xs),
                         )
                     }
                     FilledTonalButton(
@@ -239,7 +245,7 @@ private fun StreakBadge(days: Int, modifier: Modifier = Modifier) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
             Icon(
                 imageVector = Icons.Filled.LocalFireDepartment,
@@ -265,7 +271,7 @@ private fun StreakBadge(days: Int, modifier: Modifier = Modifier) {
 private fun ImpactMetricsRow(metrics: ImpactMetrics, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         MetricCard(
             icon = Icons.Filled.Cloud,
@@ -312,9 +318,12 @@ private fun MetricCard(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(modifier = modifier) {
+    Card(
+        modifier = modifier,
+        elevation = CardDefaults.cardElevation(Elevation.level1),
+    ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(Spacing.md),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -352,7 +361,7 @@ private fun MetricCard(
 private fun BadgeCarousel(badges: List<AchievementBadge>, modifier: Modifier = Modifier) {
     LazyRow(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         items(badges, key = { it.id }) { badge ->
             BadgeCard(badge = badge)
@@ -377,9 +386,9 @@ private fun BadgeCard(badge: AchievementBadge, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(contentAlpha)
-                .padding(12.dp),
+                .padding(Spacing.md),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Box(
                 modifier = Modifier
@@ -423,6 +432,18 @@ private fun BadgeCard(badge: AchievementBadge, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The status word under a badge.
+ *
+ * The word takes a **state** colour, never the badge's own [accentColor]. The
+ * accent is decoration -- it is per badge, and letting it reach the status
+ * text meant `First Scan` said "Unlocked" in amber while `Recycle Streak 3`
+ * said the same word in green, side by side in the same row. One state has to
+ * look like one state, or the colour stops carrying meaning at all.
+ *
+ * The accent still owns the decoration it was made for: the icon, and the
+ * progress bar and its percentage while a badge is in progress.
+ */
 @Composable
 private fun BadgeStatusLine(badge: AchievementBadge, modifier: Modifier = Modifier) {
     when (badge.status) {
@@ -430,7 +451,7 @@ private fun BadgeStatusLine(badge: AchievementBadge, modifier: Modifier = Modifi
             Text(
                 text = stringResource(R.string.impact_badge_state_unlocked),
                 style = MaterialTheme.typography.labelSmall,
-                color = badge.accentColor,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = modifier,
             )
         }
@@ -439,7 +460,7 @@ private fun BadgeStatusLine(badge: AchievementBadge, modifier: Modifier = Modifi
             Column(
                 modifier = modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 LinearProgressIndicator(
                     progress = { badge.progress },
@@ -447,7 +468,7 @@ private fun BadgeStatusLine(badge: AchievementBadge, modifier: Modifier = Modifi
                     trackColor = badge.accentColor.copy(alpha = 0.15f),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(
                         text = stringResource(R.string.impact_badge_state_in_progress),
                         style = MaterialTheme.typography.labelSmall,
@@ -482,7 +503,7 @@ private fun SectionTitle(textRes: Int, modifier: Modifier = Modifier) {
         text = stringResource(textRes),
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(top = 4.dp),
+        modifier = modifier.padding(top = Spacing.xs),
     )
 }
 

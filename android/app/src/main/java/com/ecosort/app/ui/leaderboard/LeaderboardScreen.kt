@@ -30,6 +30,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.model.LeaderboardEntry
 import com.ecosort.app.model.LeaderboardPeriod
+import com.ecosort.app.ui.theme.Spacing
+import com.ecosort.app.ui.theme.Elevation
 
 /**
  * The global Multi-Sort Challenge leaderboard (WBS 2.4.5, SCRUM-99):
@@ -43,12 +45,12 @@ fun LeaderboardScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    // No heading of its own. `EcoSortApp`'s top bar already puts
+    // "Leaderboard" above this screen, and repeating it left the word on
+    // screen twice, one above the other. Every other pushed screen follows the
+    // same rule: Challenge's bar says "Multi-Sort Challenge" and its content
+    // opens with "Ready to sort?", which is a heading that earns its place.
     Column(modifier = modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(R.string.leaderboard_title),
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(16.dp),
-        )
         PeriodTabs(selected = uiState.period, onSelect = viewModel::selectPeriod)
 
         when {
@@ -93,7 +95,7 @@ private fun LoadingState(modifier: Modifier = Modifier) {
 
 @Composable
 private fun EmptyState(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.fillMaxSize().padding(Spacing.xl), contentAlignment = Alignment.Center) {
         Text(
             text = stringResource(R.string.leaderboard_empty),
             style = MaterialTheme.typography.bodyMedium,
@@ -106,9 +108,9 @@ private fun EmptyState(modifier: Modifier = Modifier) {
 @Composable
 private fun ErrorState(onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
+        modifier = modifier.fillMaxSize().padding(Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Text(
             text = stringResource(R.string.leaderboard_error),
@@ -142,7 +144,7 @@ private fun LeaderboardList(
             PodiumCard(
                 podium = podium,
                 currentUserId = currentUserId,
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(Spacing.lg),
             )
         }
         items(rest, key = { it.userId }) { entry ->
@@ -151,7 +153,7 @@ private fun LeaderboardList(
                 rank = rank,
                 entry = entry,
                 isCurrentUser = entry.userId == currentUserId,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
             )
         }
     }
@@ -164,10 +166,13 @@ private fun PodiumCard(
     modifier: Modifier = Modifier,
 ) {
     if (podium.isEmpty()) return
-    Card(modifier = modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(Elevation.level2),
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             // Rendered in visual podium order (2nd, 1st, 3rd) but each still
             // carries its real rank number, so a two-player leaderboard shows
@@ -189,7 +194,7 @@ private fun PodiumSpot(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Text(text = stringResource(R.string.leaderboard_rank, rank), style = MaterialTheme.typography.labelLarge)
         Text(
@@ -230,8 +235,8 @@ private fun LeaderboardRow(
         },
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(

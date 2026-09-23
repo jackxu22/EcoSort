@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.model.AuthState
+import com.ecosort.app.ui.theme.Spacing
 
 /**
  * Email/password registration with the same Google and guest alternatives as
@@ -75,7 +76,7 @@ fun RegisterScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .imePadding()
-            .padding(24.dp),
+            .padding(Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

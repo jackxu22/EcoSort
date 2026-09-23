@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.model.AuthState
+import com.ecosort.app.ui.theme.Spacing
 
 /**
  * Email/password sign-in with Google and guest alternatives.
@@ -82,7 +83,7 @@ fun LoginScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .imePadding()
-            .padding(24.dp),
+            .padding(Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -203,7 +204,7 @@ internal fun ErrorBanner(@androidx.annotation.StringRes messageRes: Int, modifie
         Text(
             text = stringResource(messageRes),
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(Spacing.md),
         )
     }
 }

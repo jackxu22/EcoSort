@@ -27,6 +27,7 @@ import com.ecosort.app.R
 import com.ecosort.app.ui.common.CategoryDisc
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
+import com.ecosort.app.ui.theme.Spacing
 
 @Composable
 fun StatsScreen(
@@ -38,8 +39,8 @@ fun StatsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         TotalCard(total = uiState.totalScans)
 
@@ -99,8 +100,8 @@ private fun BreakdownCard(
 ) {
     Card(modifier = modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
             Text(
                 text = stringResource(R.string.stats_by_category),
@@ -122,7 +123,7 @@ private fun CategoryStatRow(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         CategoryDisc(category = stat.category, size = 36.dp)
         Column(
