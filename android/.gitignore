@@ -13,3 +13,11 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# The repo-root .gitignore (one level up) ignores *.keystore globally. Re-include
+# the shared team debug key on purpose: every developer and CI run must sign
+# debug builds with the same certificate fingerprint Firebase OAuth is
+# configured against. It holds only the stock public Android debug credentials
+# ("android" / "androiddebugkey"), never a release secret. This deeper .gitignore
+# takes precedence over the root pattern for files under android/.
+!app/debug.keystore

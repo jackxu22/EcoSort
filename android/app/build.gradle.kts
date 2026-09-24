@@ -39,7 +39,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        // Shared team debug key, committed at app/debug.keystore so every
+        // developer and CI run produces the same certificate fingerprint that
+        // Firebase OAuth (and the Google Sign-In client ids) is configured
+        // against. These are the stock Android debug credentials -- "android" /
+        // "androiddebugkey" are public defaults, not a secret -- and this key
+        // signs debug builds only; release keeps its own separate config.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
