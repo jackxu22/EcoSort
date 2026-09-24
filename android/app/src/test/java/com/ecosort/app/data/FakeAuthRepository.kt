@@ -18,8 +18,11 @@ import kotlinx.coroutines.flow.asStateFlow
  *   with [AuthErrorType.USER_COLLISION] and the fake falls back to a fresh
  *   sign-in that mints a new UID -- exactly the production fallback.
  * - A non-anonymous user who signs in simply replaces the session.
- * - [signOut] clears the session and records the call so a test can assert
- *   the sync scheduler was asked to cancel.
+ * - [signInAnonymously] never links: like production it always mints a *fresh*
+ *   anonymous UID, recovering first if a stale session is still attached.
+ * - [signOut] clears the session, records the call so a test can assert the
+ *   sync scheduler was asked to cancel, and mirrors production by clearing the
+ *   Credential Manager state (see [credentialStateCleared]).
  *
  * Every operation is recorded in [operationLog] so a test can assert not just
  * the resulting state but *which path* the repository took to get there.
@@ -43,6 +46,17 @@ class FakeAuthRepository : AuthRepository {
 
     /** UIDs minted by fallback sign-ins, so a test can assert the UID changed. */
     var nextFallbackUid: String = "fallback-uid-1"
+
+    /**
+     * Mirrors production [signOut] clearing the Android Credential Manager's
+     * cached credential state. Set once [signOut] runs so a test can assert the
+     * cleanup fired, not just that the session ended.
+     */
+    var credentialStateCleared: Boolean = false
+        private set
+
+    /** Monotonic so every [signInAnonymously] mints a distinct, fresh UID. */
+    private var anonymousCounter: Int = 0
 
     // ------------------------------------------------------------------
     // Session setup helpers
@@ -90,15 +104,31 @@ class FakeAuthRepository : AuthRepository {
             )
         }
 
-    override suspend fun signInAnonymously(): Result<EcoSortUser> =
-        performOperation("signInAnonymously") {
-            EcoSortUser(
-                uid = "anon-uid-${operationLog.size}",
-                email = null,
-                displayName = null,
-                isAnonymous = true,
-            )
+    override suspend fun signInAnonymously(): Result<EcoSortUser> {
+        nextOperationError?.let { error ->
+            nextOperationError = null
+            operationLog += "signInAnonymously:error:${error.type}"
+            return Result.failure(error)
         }
+
+        // Standalone guest entry, mirroring production: signInAnonymously never
+        // links (that path is reserved for permanent-account upgrades) and
+        // always mints a fresh anonymous UID. If a session is still attached --
+        // the stale state behind the guest deadlock -- recover from it first
+        // rather than reusing the lingering identity.
+        if (currentUser != null) {
+            operationLog += "signInAnonymously:recovered-stale-session"
+        }
+        operationLog += "signInAnonymously:fresh-session"
+        val user = EcoSortUser(
+            uid = "anon-uid-${anonymousCounter++}",
+            email = null,
+            displayName = null,
+            isAnonymous = true,
+        )
+        _authState.value = AuthState.Authenticated(user)
+        return Result.success(user)
+    }
 
     override suspend fun signInWithGoogle(context: Context): Result<EcoSortUser> =
         performOperation("signInWithGoogle") { currentUid ->
@@ -111,6 +141,10 @@ class FakeAuthRepository : AuthRepository {
         }
 
     override suspend fun signOut() {
+        // Production clears the Credential Manager's cached state as part of
+        // sign-out; mirror that so the contract is testable, then end the
+        // session unconditionally.
+        credentialStateCleared = true
         operationLog += "signOut"
         _authState.value = AuthState.Unauthenticated
     }

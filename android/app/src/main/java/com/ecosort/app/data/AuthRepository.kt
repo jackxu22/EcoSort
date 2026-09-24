@@ -63,6 +63,12 @@ interface AuthRepository {
      * real Firebase UID, so the sync engine can upload their scans and the
      * profile survives a reinstall, while the account can later be linked to
      * a permanent credential without moving any data.
+     *
+     * Implementations must return a *fresh* anonymous identity even when a
+     * stale session is still attached on entry -- reaching this straight after
+     * [signOut] is the normal path, and reusing a lingering identity is what
+     * deadlocks the guest flow. This method never links an existing session;
+     * linking is reserved for the permanent-account upgrades above.
      */
     suspend fun signInAnonymously(): Result<EcoSortUser>
 
@@ -86,6 +92,13 @@ interface AuthRepository {
      * Implementations must also cancel any in-flight sync work and reset
      * in-memory caches, so the next session starts clean rather than
      * uploading the previous user's pending rows under a new UID.
+     *
+     * The Android Credential Manager's cached credential state must be cleared
+     * as part of this too: ending the Firebase session alone leaves the
+     * OS-level credential in place, which otherwise re-presents the previous
+     * account on the next sign-in or guest fallback. On return, [authState]
+     * must be [AuthState.Unauthenticated] -- unconditionally, even if the
+     * underlying auth listener never fired.
      */
     suspend fun signOut()
 }

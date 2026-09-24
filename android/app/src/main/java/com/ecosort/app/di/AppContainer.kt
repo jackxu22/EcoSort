@@ -133,6 +133,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
      */
     override val authRepository: AuthRepository by lazy {
         FirebaseAuthRepository(
+            context = appContext,
             auth = FirebaseProvider.auth,
             syncScheduler = syncScheduler,
         )

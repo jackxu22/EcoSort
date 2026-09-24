@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -199,7 +200,44 @@ class AuthRepositoryTest {
 
         assertTrue(result.isSuccess)
         assertTrue(result.getOrThrow().isAnonymous)
-        assertEquals(AuthState.Unauthenticated, AuthState.Unauthenticated)
+        assertTrue(repository.authState.value is AuthState.Authenticated)
+    }
+
+    /**
+     * The guest-deadlock precondition: a session is still attached when
+     * "Continue as Guest" runs (an interrupted sign-out, say). The recovery
+     * must detach it and mint a *new* anonymous UID, never reuse the stale one.
+     */
+    @Test
+    fun `anonymous sign-in recovers from a stale attached session`() = runTest {
+        repository.setAnonymous("stale-uid")
+
+        val result = repository.signInAnonymously()
+
+        assertTrue(result.isSuccess)
+        val user = result.getOrThrow()
+        assertTrue(user.isAnonymous)
+        assertNotEquals("stale-uid", user.uid)
+        assertTrue(
+            repository.operationLog.contains("signInAnonymously:recovered-stale-session"),
+        )
+    }
+
+    /**
+     * signInAnonymously is the standalone guest entry and must never take the
+     * linking path -- linking belongs to permanent-account upgrades only. Even
+     * from an existing anonymous session it mints a fresh UID rather than
+     * preserving the old one.
+     */
+    @Test
+    fun `anonymous sign-in never links, even from an existing anonymous session`() = runTest {
+        repository.setAnonymous("existing-anon-uid")
+
+        val result = repository.signInAnonymously()
+
+        assertTrue(result.isSuccess)
+        assertNotEquals("existing-anon-uid", result.getOrThrow().uid)
+        assertFalse(repository.operationLog.any { it.contains("link") })
     }
 
     // ------------------------------------------------------------------
@@ -314,6 +352,53 @@ class AuthRepositoryTest {
 
         assertEquals(AuthState.Unauthenticated, repository.authState.value)
         assertNull(repository.currentUser)
+    }
+
+    /**
+     * signOut must clear the Android Credential Manager's cached credential
+     * state, not just the Firebase session -- otherwise the OS re-presents the
+     * previous account on the next sign-in or guest fallback.
+     */
+    @Test
+    fun `sign-out clears the Credential Manager state`() = runTest {
+        repository.setAuthenticated(
+            EcoSortUser(uid = "uid-1", email = "a@b.com", displayName = null, isAnonymous = false)
+        )
+        assertFalse(repository.credentialStateCleared)
+
+        repository.signOut()
+
+        assertTrue(repository.credentialStateCleared)
+        assertEquals(AuthState.Unauthenticated, repository.authState.value)
+    }
+
+    // ------------------------------------------------------------------
+    // Full lifecycle: sign in -> sign out -> continue as guest
+    // ------------------------------------------------------------------
+
+    /**
+     * The exact sequence behind the reported deadlock. A permanent sign-in is
+     * dropped by signOut, and "Continue as Guest" must then land on a clean,
+     * brand-new anonymous identity rather than the stale permanent one.
+     */
+    @Test
+    fun `sign-in then sign-out then guest yields a clean anonymous session`() = runTest {
+        val signedIn = repository.signInWithEmail("user@ecosort.app", "password123")
+        assertTrue(signedIn.isSuccess)
+        assertTrue(repository.authState.value is AuthState.Authenticated)
+        val permanentUid = signedIn.getOrThrow().uid
+
+        repository.signOut()
+        assertEquals(AuthState.Unauthenticated, repository.authState.value)
+        assertNull(repository.currentUser)
+        assertTrue(repository.credentialStateCleared)
+
+        val guest = repository.signInAnonymously()
+        assertTrue(guest.isSuccess)
+        val guestUser = guest.getOrThrow()
+        assertTrue(guestUser.isAnonymous)
+        assertNotEquals(permanentUid, guestUser.uid)
+        assertTrue(repository.authState.value is AuthState.Authenticated)
     }
 
     // ------------------------------------------------------------------
