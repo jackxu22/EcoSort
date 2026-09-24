@@ -3,7 +3,10 @@ package com.ecosort.app.ui.common
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Recycling
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Hardware
+import androidx.compose.material.icons.filled.LocalDrink
+import androidx.compose.material.icons.filled.WineBar
 import androidx.compose.material.icons.filled.Yard
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,34 +23,37 @@ import com.ecosort.app.model.WasteCategory
  * things about the same object.
  *
  * **Localising this for another council** means editing this file and the
- * three `history_bin_*` strings, and nothing else. That is the point of
- * keeping it in one place: bin schemes are municipal, and the one modelled
- * here is not universal.
+ * `history_bin_*` strings, and nothing else. That is the point of keeping it
+ * in one place: bin schemes are municipal, and the one modelled here is not
+ * universal.
  *
  * ---
  *
- * **Known divergence from SCRUM-51.** The ticket illustrates a yellow
- * recycling bin, a green organics bin and a red general-waste bin. What is
- * implemented is the scheme already shipping in History: blue, brown and grey.
- * That was a deliberate call, not an oversight -- the category list has
- * changed four times (see R09) and the palette is still in flux, so this keeps
- * one scheme across the whole app rather than introducing a second one that
- * disagrees with the History tab. The colours live in [tagColor] and the
- * scheme names in the strings; both move together when the team settles it.
- *
- * Coarser than [WasteCategory] on purpose -- the tag is about where the item
- * goes, not what it is made of.
+ * **One bin per material (SCRUM-xx).** An earlier revision collapsed paper,
+ * plastic, metal and glass into a single `RECYCLABLE` stream, so an aluminium
+ * can and a glass bottle were both told "Blue Bin". That was the bug this
+ * refactor fixes: the scheme now resolves 1-to-1 with [WasteCategory], each
+ * material getting its own municipal bin, label, colour and glyph. The palette
+ * is a mid-tone per stream (see [tagColor]); the colours live there and the
+ * scheme names in the strings, and both move together when the team settles
+ * the final council scheme.
  */
 enum class DisposalBin(@param:StringRes val labelRes: Int) {
-    RECYCLABLE(R.string.history_bin_recyclable),
-    ORGANIC(R.string.history_bin_organic),
+    PAPER(R.string.history_bin_blue_paper),
+    PLASTIC(R.string.history_bin_yellow_plastic),
+    METAL(R.string.history_bin_grey_metal),
+    GLASS(R.string.history_bin_green_glass),
+    ORGANIC(R.string.history_bin_green_organic),
     GENERAL(R.string.history_bin_general),
 }
 
 /** Tag colour per disposal stream; mid-tones that read on both themes. */
 fun DisposalBin.tagColor(): Color = when (this) {
-    DisposalBin.RECYCLABLE -> Color(0xFF1E88E5)
-    DisposalBin.ORGANIC -> Color(0xFF8D6E63)
+    DisposalBin.PAPER -> Color(0xFF1E88E5)
+    DisposalBin.PLASTIC -> Color(0xFFF9A825)
+    DisposalBin.METAL -> Color(0xFF546E7A)
+    DisposalBin.GLASS -> Color(0xFF00897B)
+    DisposalBin.ORGANIC -> Color(0xFF43A047)
     DisposalBin.GENERAL -> Color(0xFF757575)
 }
 
@@ -55,12 +61,15 @@ fun DisposalBin.tagColor(): Color = when (this) {
  * The glyph drawn on the AR overlay's bin badge.
  *
  * Shape carries the meaning here, not colour: the badge is a few millimetres
- * across on a live camera feed, and the three bin colours are not reliably
+ * across on a live camera feed, and the bin colours are not reliably
  * distinguishable at that size against an arbitrary background. Someone who
- * cannot separate blue from brown still gets the answer from the symbol.
+ * cannot separate the greens still gets the answer from the symbol.
  */
 fun DisposalBin.icon(): ImageVector = when (this) {
-    DisposalBin.RECYCLABLE -> Icons.Filled.Recycling
+    DisposalBin.PAPER -> Icons.Filled.Description
+    DisposalBin.PLASTIC -> Icons.Filled.LocalDrink
+    DisposalBin.METAL -> Icons.Filled.Hardware
+    DisposalBin.GLASS -> Icons.Filled.WineBar
     DisposalBin.ORGANIC -> Icons.Filled.Yard
     DisposalBin.GENERAL -> Icons.Filled.Delete
 }
@@ -68,17 +77,17 @@ fun DisposalBin.icon(): ImageVector = when (this) {
 /**
  * Which stream a category's disposal advice points at.
  *
- * Keyed on the coarse category, which is right for most items but not all --
- * see the `beverage_carton` note in [WasteCategory]. Advice that has to differ
- * *within* one material must key off the model label instead, and this
- * function is the wrong place for it.
+ * A strict 1-to-1 resolution: every material has its own bin, and nothing
+ * falls through to a shared recycling stream. Advice that has to differ
+ * *within* one material -- see the `beverage_carton` note in [WasteCategory] --
+ * must key off the model label instead, and this function is the wrong place
+ * for it.
  */
 fun WasteCategory.disposalBin(): DisposalBin = when (this) {
-    WasteCategory.PAPER,
-    WasteCategory.PLASTIC,
-    WasteCategory.METAL,
-    WasteCategory.GLASS,
-    -> DisposalBin.RECYCLABLE
+    WasteCategory.PAPER -> DisposalBin.PAPER
+    WasteCategory.PLASTIC -> DisposalBin.PLASTIC
+    WasteCategory.METAL -> DisposalBin.METAL
+    WasteCategory.GLASS -> DisposalBin.GLASS
     WasteCategory.ORGANIC -> DisposalBin.ORGANIC
     WasteCategory.UNKNOWN -> DisposalBin.GENERAL
 }

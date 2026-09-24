@@ -78,7 +78,8 @@ fun DetectionOverlay(
 
     // One painter per bin rather than per box: rememberVectorPainter is a
     // composable and cannot be called from the draw scope, and there are only
-    // ever three of these however many objects are in frame.
+    // ever as many as there are DisposalBin entries however many objects are
+    // in frame.
     val binPainters = DisposalBin.entries.associateWith { rememberVectorPainter(it.icon()) }
 
     Canvas(modifier) {

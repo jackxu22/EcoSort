@@ -71,9 +71,12 @@
     <string name="history_breakdown_title">Category breakdown</string>
     <string name="history_breakdown_row">%1$d \u00b7 %2$d%%</string>
     <string name="history_list_title">Recent scans</string>
-    <string name="history_bin_recyclable">Blue Bin (Recyclable)</string>
-    <string name="history_bin_organic">Brown Bin (Organic)</string>
-    <string name="history_bin_general">Grey Bin (General)</string>
+    <string name="history_bin_blue_paper">Blue Bin (Paper)</string>
+    <string name="history_bin_yellow_plastic">Yellow Bin (Plastic)</string>
+    <string name="history_bin_grey_metal">Grey Bin (Metal)</string>
+    <string name="history_bin_green_glass">Green Bin (Glass)</string>
+    <string name="history_bin_green_organic">Green Food Waste Bin</string>
+    <string name="history_bin_general">General Waste</string>
     <string name="history_time_today">Today, %1$s</string>
     <string name="history_time_yesterday">Yesterday, %1$s</string>
 
