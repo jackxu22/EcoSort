@@ -15,6 +15,8 @@ import java.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,16 +44,31 @@ data class LeaderboardUiState(
  * [LeaderboardRepository.fetchLeaderboard]'s doc, Firestore already serves a
  * cached result silently when one exists, so an error here specifically means
  * there was nothing to fall back to.
+ *
+ * Two things keep that error honest rather than jumpy:
+ *
+ * - Each load runs in a tracked [loadJob] that the next load cancels first, so
+ *   switching tabs (or retrying) can never let a slower, now-stale request
+ *   overwrite the result of the one the user is actually waiting on.
+ * - A single failed attempt is treated as transient, not terminal: [fetchWithRetry]
+ *   retries up to [maxRetries] times with a linear backoff before giving up. Only
+ *   once every attempt has failed does [LeaderboardUiState.isError] flip, so a
+ *   momentary blip does not cost the user the screen.
  */
 class LeaderboardViewModel(
     private val leaderboardRepository: LeaderboardRepository,
     userRepository: UserRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val maxRetries: Int = DEFAULT_MAX_RETRIES,
+    private val retryBackoffMillis: Long = DEFAULT_RETRY_BACKOFF_MILLIS,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LeaderboardUiState())
     val uiState: StateFlow<LeaderboardUiState> = _uiState.asStateFlow()
+
+    /** The in-flight load, cancelled and replaced whenever a new one starts. */
+    private var loadJob: Job? = null
 
     init {
         viewModelScope.launch(ioDispatcher) {
@@ -71,24 +88,54 @@ class LeaderboardViewModel(
     }
 
     private fun load(period: LeaderboardPeriod) {
+        // Cancel any obsolete in-flight request before starting the new one, so a
+        // superseded load can never race back and clobber the current period's state.
+        loadJob?.cancel()
         _uiState.update { it.copy(period = period, isLoading = true, isError = false) }
-        viewModelScope.launch(ioDispatcher) {
+        loadJob = viewModelScope.launch(ioDispatcher) {
+            val entries = fetchWithRetry(period)
+            if (entries == null) {
+                // Every attempt failed: this is a genuine transient-failure state,
+                // distinct from the routine isLoading==true loading state above.
+                _uiState.update { it.copy(isLoading = false, isError = true) }
+            } else {
+                _uiState.update { it.copy(entries = entries, isLoading = false, isError = false) }
+            }
+        }
+    }
+
+    /**
+     * Fetches [period]'s rows, retrying transient failures up to [maxRetries]
+     * times with a linear backoff ([retryBackoffMillis] * attempt number).
+     * Returns the rows on the first success, or `null` once every attempt --
+     * the initial one plus all retries -- has failed. [CancellationException] is
+     * always rethrown so cancelling [loadJob] short-circuits the retry loop
+     * instead of being swallowed as just another failure.
+     */
+    private suspend fun fetchWithRetry(period: LeaderboardPeriod): List<LeaderboardEntry>? {
+        var attempt = 0
+        while (true) {
             try {
-                val entries = leaderboardRepository.fetchLeaderboard(
+                return leaderboardRepository.fetchLeaderboard(
                     period = period,
                     nowEpochMs = clock.millis(),
                     zone = clock.zone,
                 )
-                _uiState.update { it.copy(entries = entries, isLoading = false) }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _uiState.update { it.copy(isLoading = false, isError = true) }
+                if (attempt >= maxRetries) return null
+                attempt++
+                delay(retryBackoffMillis * attempt)
             }
         }
     }
 
     companion object {
+        /** Initial attempt plus this many retries before isError surfaces. */
+        const val DEFAULT_MAX_RETRIES = 2
+        const val DEFAULT_RETRY_BACKOFF_MILLIS = 500L
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as EcoSortApplication

@@ -9,6 +9,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -35,11 +36,17 @@ class LeaderboardViewModelTest {
     private val leaderboardRepository = FakeLeaderboardRepository()
     private val userRepository = FakeUserRepository()
 
+    /**
+     * [retryBackoffMillis] is zero so the retry loop's `delay` never suspends:
+     * every attempt runs eagerly on the unconfined test dispatcher and a test can
+     * assert the terminal state without having to advance a scheduler.
+     */
     private fun viewModel() = LeaderboardViewModel(
         leaderboardRepository = leaderboardRepository,
         userRepository = userRepository,
         ioDispatcher = UnconfinedTestDispatcher(),
         clock = clock,
+        retryBackoffMillis = 0L,
     )
 
     @Test
@@ -94,8 +101,8 @@ class LeaderboardViewModelTest {
     }
 
     @Test
-    fun aFailedLoad_surfacesAsAnErrorRatherThanACrash() = runTest {
-        leaderboardRepository.nextError = IllegalStateException("offline, no cache")
+    fun aPersistentlyFailedLoad_surfacesAsAnErrorOnlyAfterRetriesAreExhausted() = runTest {
+        leaderboardRepository.persistentError = IllegalStateException("offline, no cache")
 
         val viewModel = viewModel()
 
@@ -103,18 +110,69 @@ class LeaderboardViewModelTest {
         assertTrue(state.isError)
         assertFalse(state.isLoading)
         assertEquals(emptyList<LeaderboardEntry>(), state.entries)
+        // The initial attempt plus DEFAULT_MAX_RETRIES retries, no more and no less.
+        assertEquals(
+            LeaderboardViewModel.DEFAULT_MAX_RETRIES + 1,
+            leaderboardRepository.fetchAttempts,
+        )
+    }
+
+    @Test
+    fun aSingleTransientFailure_isRetriedAndNeverSurfacesAsAnError() = runTest {
+        // nextError is one-shot: the first attempt fails, the retry succeeds, so a
+        // momentary blip must not cost the user the screen.
+        leaderboardRepository.nextError = IllegalStateException("transient blip")
+
+        val viewModel = viewModel()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isError)
+        assertFalse(state.isLoading)
+        assertEquals(2, leaderboardRepository.fetchAttempts)
     }
 
     @Test
     fun retry_reloadsAndClearsTheErrorOnSuccess() = runTest {
-        leaderboardRepository.nextError = IllegalStateException("offline, no cache")
+        leaderboardRepository.persistentError = IllegalStateException("offline, no cache")
         val viewModel = viewModel()
         assertTrue(viewModel.uiState.value.isError)
 
+        leaderboardRepository.persistentError = null
         viewModel.retry()
 
         val state = viewModel.uiState.value
         assertFalse(state.isError)
         assertFalse(state.isLoading)
+    }
+
+    @Test
+    fun switchingPeriods_cancelsTheInFlightLoadSoTheStaleResultCannotWin() = runTest {
+        // Seeded two days before the clock's "now" (Tue 2026-09-22): outside the
+        // Daily window but inside All-time, so the two loads return different rows
+        // and whichever one wins the race is observable.
+        val twoDaysAgo = clock.millis() - 2 * 24 * 60 * 60 * 1000L
+        leaderboardRepository.seed(
+            entry = LeaderboardEntry("uid-1", "Ada", 100, twoDaysAgo),
+            nowEpochMs = twoDaysAgo,
+            zone = clock.zone,
+        )
+        val gate = CompletableDeferred<Unit>()
+        leaderboardRepository.fetchGate = gate
+
+        val viewModel = viewModel()
+        // The initial DAILY load is now parked on the gate, still in flight.
+        assertTrue(viewModel.uiState.value.isLoading)
+
+        // Switching tabs must cancel that stale DAILY load and start ALL_TIME.
+        viewModel.selectPeriod(LeaderboardPeriod.ALL_TIME)
+        gate.complete(Unit)
+
+        val state = viewModel.uiState.value
+        assertEquals(LeaderboardPeriod.ALL_TIME, state.period)
+        assertFalse(state.isLoading)
+        assertFalse(state.isError)
+        // The cancelled DAILY load (which would have returned empty) must not have
+        // overwritten the ALL_TIME result.
+        assertEquals(listOf("Ada"), state.entries.map { it.displayName })
     }
 }

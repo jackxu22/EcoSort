@@ -26,17 +26,21 @@ import kotlinx.coroutines.tasks.await
  * `orderBy(best_score).limit(N)` query the client can run directly, at the
  * cost of only ever remembering each user's best attempt.
  *
- * `date_key`/`week_key` are stamped from *when the personal best was set*, not
- * from query time, which is what lets [fetchLeaderboard] answer "Daily" and
- * "Weekly" with a plain equality filter instead of a range scan: a Daily
- * leaderboard is every row whose personal best happened to land today.
+ * `achieved_at_ms` is the absolute instant the personal best was set, and it --
+ * not a device-local calendar key -- is what [fetchLeaderboard] range-scans for
+ * "Daily" and "Weekly": a Daily leaderboard is every row whose personal best
+ * landed at or after UTC midnight today, a Weekly one at or after UTC Monday
+ * midnight (see [LeaderboardTimeWindows]). Anchoring the window to UTC rather
+ * than the caller's zone keeps the same score inside the same window on every
+ * device, and keeps the range boundary identical to the one the query cache was
+ * populated under.
  *
- * Firestore requires a composite index for an equality filter combined with an
- * `orderBy` on a different field -- `date_key == X` + `orderBy(best_score)`,
- * same for `week_key`. Both must be provisioned in the Firebase console (or
- * `firestore.indexes.json`) before the Daily/Weekly tabs will return anything;
- * the console's own error message links straight to the index-creation form
- * the first time an unindexed query runs.
+ * A range filter on `achieved_at_ms` combined with an `orderBy` on a different
+ * field (`best_score`) requires a Firestore composite index --
+ * `achieved_at_ms ASCENDING, best_score DESCENDING`, COLLECTION scope -- which is
+ * declared in `firestore.indexes.json`. Without it the Daily/Weekly tabs fail
+ * with `FAILED_PRECONDITION`; the console's own error message links straight to
+ * the index-creation form the first time an unindexed query runs.
  */
 class FirestoreLeaderboardRepository(
     private val firestore: FirebaseFirestore,
@@ -73,13 +77,21 @@ class FirestoreLeaderboardRepository(
         zone: ZoneId,
         limit: Int,
     ): List<LeaderboardEntry> {
-        val instant = Instant.ofEpochMilli(nowEpochMs)
         var query: Query = firestore.collection(COLLECTION_LEADERBOARD)
+        // [zone] is intentionally not consulted here: the Daily/Weekly windows
+        // are absolute UTC instants (LeaderboardTimeWindows), so the range bound
+        // is the same for every caller regardless of their device timezone.
         query = when (period) {
             LeaderboardPeriod.DAILY ->
-                query.whereEqualTo(FIELD_DATE_KEY, DAY_FORMATTER.format(instant.atZone(zone)))
+                query.whereGreaterThanOrEqualTo(
+                    FIELD_ACHIEVED_AT_MS,
+                    LeaderboardTimeWindows.dailyStartMs(nowEpochMs),
+                )
             LeaderboardPeriod.WEEKLY ->
-                query.whereEqualTo(FIELD_WEEK_KEY, weekKey(instant, zone))
+                query.whereGreaterThanOrEqualTo(
+                    FIELD_ACHIEVED_AT_MS,
+                    LeaderboardTimeWindows.weeklyStartMs(nowEpochMs),
+                )
             LeaderboardPeriod.ALL_TIME -> query
         }
         val snapshot = query

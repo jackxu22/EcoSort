@@ -1,8 +1,10 @@
 package com.ecosort.app.data
 
+import com.ecosort.app.data.remote.LeaderboardTimeWindows
 import com.ecosort.app.model.LeaderboardEntry
 import com.ecosort.app.model.LeaderboardPeriod
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * In-memory [LeaderboardRepository] for ViewModel unit tests.
@@ -10,21 +12,34 @@ import java.time.ZoneId
  * Mirrors [com.ecosort.app.data.remote.FirestoreLeaderboardRepository]'s one
  * personal-best-row-per-user shape without touching Firestore: [submitScore]
  * only overwrites a row when the new score beats the stored one, and
- * [fetchLeaderboard] filters by [LeaderboardEntry.userId]'s stored period keys
- * the same way the real implementation filters by `date_key`/`week_key`.
+ * [fetchLeaderboard] slices Daily/Weekly by the same UTC-anchored
+ * [LeaderboardTimeWindows] range bound on [LeaderboardEntry.achievedAtMs] the
+ * real implementation feeds into its Firestore range query -- never by a
+ * device-local calendar key.
  */
 class FakeLeaderboardRepository : LeaderboardRepository {
 
-    private data class StoredEntry(
-        val entry: LeaderboardEntry,
-        val dateKey: String,
-        val weekKey: String,
-    )
+    private val entriesByUser = mutableMapOf<String, LeaderboardEntry>()
 
-    private val entriesByUser = mutableMapOf<String, StoredEntry>()
-
-    /** When set, the next call to either method throws this instead of succeeding. */
+    /** When set, the next call to either method throws this once, then clears it. */
     var nextError: Exception? = null
+
+    /**
+     * When set, *every* [fetchLeaderboard] call throws this and it is never
+     * cleared -- the persistent-failure case [LeaderboardViewModel]'s retry loop
+     * has to exhaust before surfacing an error. Takes precedence over [nextError].
+     */
+    var persistentError: Exception? = null
+
+    /** How many times [fetchLeaderboard] has been invoked -- for retry-count assertions. */
+    var fetchAttempts: Int = 0
+
+    /**
+     * When set, [fetchLeaderboard] suspends on this before doing any work -- the
+     * hook tests use to hold a load in flight so they can prove switching tabs
+     * cancels it. Cancelled waiters resume with a [kotlinx.coroutines.CancellationException].
+     */
+    var fetchGate: CompletableDeferred<Unit>? = null
 
     /** Every score this fake was asked to submit, win or lose -- for call-count assertions. */
     val submitCalls = mutableListOf<Int>()
@@ -39,23 +54,18 @@ class FakeLeaderboardRepository : LeaderboardRepository {
         nowEpochMs: Long,
         zone: ZoneId,
     ): Boolean {
-        nextError?.let { error -> nextError = null; throw error }
+        throwIfErrored()
         submitCalls += score
         submittedDisplayNames += displayName
 
-        val existingBest = entriesByUser[userId]?.entry?.bestScore ?: Int.MIN_VALUE
+        val existingBest = entriesByUser[userId]?.bestScore ?: Int.MIN_VALUE
         if (score <= existingBest) return false
 
-        val zonedDate = java.time.Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
-        entriesByUser[userId] = StoredEntry(
-            entry = LeaderboardEntry(
-                userId = userId,
-                displayName = displayName,
-                bestScore = score,
-                achievedAtMs = nowEpochMs,
-            ),
-            dateKey = zonedDate.toString(),
-            weekKey = "${zonedDate.year}-W${zonedDate.dayOfYear / 7}",
+        entriesByUser[userId] = LeaderboardEntry(
+            userId = userId,
+            displayName = displayName,
+            bestScore = score,
+            achievedAtMs = nowEpochMs,
         )
         return true
     }
@@ -66,32 +76,29 @@ class FakeLeaderboardRepository : LeaderboardRepository {
         zone: ZoneId,
         limit: Int,
     ): List<LeaderboardEntry> {
-        nextError?.let { error -> nextError = null; throw error }
+        fetchAttempts++
+        fetchGate?.await()
+        throwIfErrored()
 
-        val zonedDate = java.time.Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
-        val todayKey = zonedDate.toString()
-        val weekKey = "${zonedDate.year}-W${zonedDate.dayOfYear / 7}"
+        val windowStartMs = when (period) {
+            LeaderboardPeriod.DAILY -> LeaderboardTimeWindows.dailyStartMs(nowEpochMs)
+            LeaderboardPeriod.WEEKLY -> LeaderboardTimeWindows.weeklyStartMs(nowEpochMs)
+            LeaderboardPeriod.ALL_TIME -> Long.MIN_VALUE
+        }
 
         return entriesByUser.values
-            .filter { stored ->
-                when (period) {
-                    LeaderboardPeriod.DAILY -> stored.dateKey == todayKey
-                    LeaderboardPeriod.WEEKLY -> stored.weekKey == weekKey
-                    LeaderboardPeriod.ALL_TIME -> true
-                }
-            }
-            .map { it.entry }
+            .filter { it.achievedAtMs >= windowStartMs }
             .sortedByDescending { it.bestScore }
             .take(limit)
     }
 
     /** Seeds a row directly, bypassing the personal-best comparison -- for test setup. */
     fun seed(entry: LeaderboardEntry, nowEpochMs: Long, zone: ZoneId) {
-        val zonedDate = java.time.Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
-        entriesByUser[entry.userId] = StoredEntry(
-            entry = entry,
-            dateKey = zonedDate.toString(),
-            weekKey = "${zonedDate.year}-W${zonedDate.dayOfYear / 7}",
-        )
+        entriesByUser[entry.userId] = entry
+    }
+
+    private fun throwIfErrored() {
+        nextError?.let { error -> nextError = null; throw error }
+        persistentError?.let { throw it }
     }
 }
