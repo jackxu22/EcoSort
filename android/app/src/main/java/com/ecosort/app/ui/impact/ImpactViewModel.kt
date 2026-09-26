@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * Everything the Impact dashboard needs, combined from two sources.
@@ -42,9 +43,25 @@ import kotlinx.coroutines.flow.stateIn
  */
 class ImpactViewModel(
     userRepository: UserRepository,
-    authRepository: AuthRepository,
+    private val authRepository: AuthRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
+
+    /**
+     * Ends the session (SCRUM-109).
+     *
+     * Nothing else to do here: `authState` is the stream the header already
+     * renders from, so the screen returns to its signed-out form on the next
+     * emission rather than being navigated anywhere. The local scans stay --
+     * signing out is not a request to forget what the device has recorded.
+     *
+     * The confirmation the ticket asks for lives in the UI. This is the
+     * irreversible half, and it does not get to decide whether the user meant
+     * it.
+     */
+    fun signOut() {
+        viewModelScope.launch { authRepository.signOut() }
+    }
 
     val uiState: StateFlow<ImpactUiState> = combine(
         userRepository.observeCurrentUserState(),
