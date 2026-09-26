@@ -78,6 +78,8 @@ import com.ecosort.app.ui.common.rememberCameraPermissionState
 import com.ecosort.app.ui.theme.Spacing
 import com.ecosort.app.ui.theme.Elevation
 import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 
 @Composable
 fun ScanScreen(
@@ -167,6 +169,28 @@ fun ScanScreen(
         // only how the overlay draws what the camera already found --
         // concealLabel hides the category in Learn Mode, where the guess is the
         // point.
+        // The viewfinder still takes `weight(1f)`, but what is below it no
+        // longer grows (SCRUM-104).
+        //
+        // The bug was never the weight itself: it was that every detection
+        // card, undo row and "saved" line pushed up from underneath, so
+        // finding something shrank the camera and putting the item away grew
+        // it back, letterboxing by a different amount each time. Giving the
+        // results area a fixed height freezes the only term that was moving,
+        // so the leftover the camera receives is the same on every frame.
+        //
+        // Pinning the *camera* to its aspect ratio was tried first and is the
+        // wrong end of the problem: at 3:4 it wants around 500dp of the 674dp
+        // a phone actually offers, which left roughly 30dp for the results and
+        // made the detection cards effectively invisible. Better to let the
+        // preview letterbox a fixed amount than to have nowhere to show what
+        // it found.
+        //
+        // Deliberately *not* the ticket's suggested `FILL_CENTER`. Filling
+        // crops the frame to the view, so the preview would show less than was
+        // analysed and every box would be drawn against a different field of
+        // view than it was measured in -- see the note in [CameraPreview] and
+        // [PreviewFit].
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -232,6 +256,22 @@ fun ScanScreen(
             )
         }
 
+        // A fixed height, scrolling inside it. This is the change that stops
+        // the squeezing: five detections are five cards inside a container
+        // that is exactly as tall as it was with none, so the camera above
+        // never has to give anything up. SCRUM-100 made five objects five
+        // rows, and until now that was what made the squeezing worst.
+        //
+        // Tall enough for one card plus a glimpse of the next, so it is
+        // visibly scrollable rather than looking truncated.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DETECTION_AREA_HEIGHT)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        ) {
         when (uiState.mode) {
             ScanMode.QUICK -> {
                 uiState.detections.forEach { tracked ->
@@ -285,7 +325,11 @@ fun ScanScreen(
                 )
             }
         }
+        }
 
+        // Outside the scrolling area: the mode switch and the dev button are
+        // controls, not results, and they have to stay reachable however many
+        // cards are stacked above them.
         ScanModeSwitcher(
             mode = uiState.mode,
             onModeChange = viewModel::setMode,
@@ -696,3 +740,14 @@ private fun TierLadder(reachedLevel: Int, modifier: Modifier = Modifier) {
     }
 }
 
+
+
+/**
+ * Height of the results area under the viewfinder.
+ *
+ * Fixed, not derived from how many detections there are -- that is the
+ * whole point (SCRUM-104). One detection card is about 130dp, so this shows
+ * one comfortably and the top of the next, which is what makes it read as a
+ * scrollable list rather than as content cut off.
+ */
+private val DETECTION_AREA_HEIGHT = 168.dp
