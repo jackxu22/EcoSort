@@ -189,6 +189,13 @@
     <string name="auth_error_generic">Something went wrong. Please try again.</string>
     <string name="auth_loading">Signing in\u2026</string>
     <string name="auth_sign_out">Sign Out</string>
+    <!-- Sign-out affordance on the Impact profile header (SCRUM-109). The
+         confirmation exists because signing out is not undoable from the
+         screen that offers it. -->
+    <string name="auth_sign_out_confirm_title">Sign out?</string>
+    <string name="auth_sign_out_confirm_body">Your scans stay on this device. Sign in again to keep backing them up.</string>
+    <string name="auth_sign_out_confirm">Sign Out</string>
+    <string name="auth_sign_out_cancel">Cancel</string>
     <string name="auth_guest_tag">Guest Account</string>
     <string name="auth_sign_in_backup">Sign In / Backup Data</string>
     <string name="auth_destination_login">Sign In</string>

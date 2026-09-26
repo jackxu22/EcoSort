@@ -52,6 +52,14 @@ import com.ecosort.app.ui.theme.Spacing
 import androidx.compose.material3.Card
 import com.ecosort.app.ui.theme.Elevation
 import androidx.compose.material3.CardDefaults
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 
 /**
  * Gamification & Environmental Impact dashboard (WBS 2.5 / 2.7).
@@ -90,6 +98,7 @@ fun ImpactScreen(
                 streakDays = uiState.streakDays,
                 user = uiState.user,
                 onNavigateToLogin = onNavigateToLogin,
+                onSignOut = viewModel::signOut,
             )
         }
         item(key = "metrics_title") { SectionTitle(textRes = R.string.impact_metrics_title) }
@@ -121,9 +130,11 @@ private fun ProfileHeader(
     streakDays: Int,
     user: EcoSortUser?,
     onNavigateToLogin: () -> Unit,
+    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isGuest = user == null || user.isAnonymous
+    var confirmingSignOut by remember { mutableStateOf(false) }
     val displayName = user?.displayLabel ?: stringResource(R.string.auth_guest_tag)
     val tier = userState.tier
 
@@ -202,8 +213,47 @@ private fun ProfileHeader(
                         Text(stringResource(R.string.auth_sign_in_backup))
                     }
                 }
+            } else {
+                // Signed in, so the header offers the way out (SCRUM-109). An
+                // outlined button rather than a filled one: leaving is
+                // available, not encouraged, and it sits next to nothing that
+                // it could be mistaken for.
+                Spacer(Modifier.size(Spacing.md))
+                OutlinedButton(
+                    onClick = { confirmingSignOut = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.auth_sign_out))
+                }
             }
         }
+    }
+
+    // Asked before the session ends, because the screen that offers the button
+    // cannot undo it -- signing back in is a different flow with a password in
+    // it. The body says what does *not* happen, since "will I lose my scans?"
+    // is the question the button actually raises.
+    if (confirmingSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmingSignOut = false },
+            title = { Text(stringResource(R.string.auth_sign_out_confirm_title)) },
+            text = { Text(stringResource(R.string.auth_sign_out_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingSignOut = false
+                        onSignOut()
+                    },
+                ) {
+                    Text(stringResource(R.string.auth_sign_out_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingSignOut = false }) {
+                    Text(stringResource(R.string.auth_sign_out_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -269,8 +319,15 @@ private fun StreakBadge(days: Int, modifier: Modifier = Modifier) {
 /** Three side-by-side EPA impact metric cards, fed from the Room profile. */
 @Composable
 private fun ImpactMetricsRow(metrics: ImpactMetrics, modifier: Modifier = Modifier) {
+    // `IntrinsicSize.Min` measures the tallest card first and hands that height
+    // to all three (SCRUM-109). Without it each card was only as tall as its
+    // own text, and "Water Preserved" wrapping to two lines while "Trees Saved"
+    // did not left the row visibly ragged along the bottom -- on a narrow
+    // screen a different card wrapped and the ragged edge moved.
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         MetricCard(
@@ -319,13 +376,19 @@ private fun MetricCard(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = modifier,
+        modifier = modifier.fillMaxHeight(),
         elevation = CardDefaults.cardElevation(Elevation.level1),
     ) {
+        // `fillMaxHeight` above plus `Arrangement.Top` here: the card takes the
+        // row's shared height and its content stays pinned to the top, so three
+        // cards of different text length line their icons and numbers up
+        // instead of each centring inside its own box.
         Column(
-            modifier = Modifier.padding(Spacing.md),
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(Spacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.Top),
         ) {
             Box(
                 modifier = Modifier
@@ -359,12 +422,22 @@ private fun MetricCard(
 /** Horizontal carousel of achievement badges. */
 @Composable
 private fun BadgeCarousel(badges: List<AchievementBadge>, modifier: Modifier = Modifier) {
+    // A fixed height for every card, not each card's own (SCRUM-109). The
+    // three states carry different amounts of content -- an unlocked badge has
+    // one status line, an in-progress one has a bar and a percentage -- so
+    // sized individually they stood at three different heights in a row, with
+    // the tops aligned and the bottoms ragged.
+    //
+    // `contentPadding` gives the last card the same breathing room as the
+    // first: without it the row ended flush against the screen edge, which
+    // reads as a card cut in half rather than as a row that has more to it.
     LazyRow(
-        modifier = modifier,
+        modifier = modifier.height(BadgeCardHeight),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        contentPadding = PaddingValues(end = Spacing.lg),
     ) {
         items(badges, key = { it.id }) { badge ->
-            BadgeCard(badge = badge)
+            BadgeCard(badge = badge, modifier = Modifier.fillMaxHeight())
         }
     }
 }
@@ -382,13 +455,16 @@ private fun BadgeCard(badge: AchievementBadge, modifier: Modifier = Modifier) {
         BadgeStatus.LOCKED -> 0.5f
     }
     OutlinedCard(modifier = modifier.width(BadgeCardWidth)) {
+        // The status line is pushed to the bottom by `SpaceBetween`, so it sits
+        // on the same baseline across all three cards however much description
+        // each one carries above it.
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .alpha(contentAlpha)
-                .padding(Spacing.md),
+                .padding(Spacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Box(
                 modifier = Modifier
@@ -511,6 +587,15 @@ private fun SectionTitle(textRes: Int, modifier: Modifier = Modifier) {
 private val StreakColor = Color(0xFFEF6C00)
 
 private val BadgeCardWidth = 148.dp
+
+/**
+ * Shared height for every achievement card (SCRUM-109).
+ *
+ * Tall enough for the state that carries the most -- an in-progress badge,
+ * which adds a progress bar and a percentage under its description -- so the
+ * other two states pad rather than the row going ragged.
+ */
+private val BadgeCardHeight = 196.dp
 
 /** Formats a metric with a fixed number of decimals, e.g. 1.8 or 0.05. */
 private fun formatMetric(value: Float, decimals: Int): String =
