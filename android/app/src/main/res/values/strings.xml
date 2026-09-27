@@ -20,7 +20,6 @@
     <string name="category_e_waste">E-waste</string>
     <string name="category_unknown">Unknown</string>
 
-    <string name="scan_placeholder_title">Point the camera at an item</string>
     <string name="scan_camera_placeholder">Starting the camera…</string>
     <!-- Scan instrumentation (SCRUM-34, SCRUM-49), in the debug HUD only. The
          two halves of NFR2, kept apart on purpose: CAM is the camera's own
@@ -130,9 +129,6 @@
     <string name="level_up_confirm">Keep sorting</string>
     <string name="level_up_icon_desc">Trophy for reaching a new level</string>
 
-    <string name="stats_total">Total scans</string>
-    <string name="stats_by_category">By category</string>
-    <string name="stats_empty">Per-category counts appear after the first saved scan.</string>
 
     <!-- Learn tab. Bin guidance is per material; anything that has to differ
          within one material keys off the model label instead. -->

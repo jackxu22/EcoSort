@@ -97,7 +97,7 @@ fun ImpactScreen(
                 userState = uiState.userState,
                 streakDays = uiState.streakDays,
                 totalScans = uiState.totalScans,
-                name = if (isGuest) stringResource(R.string.auth_guest_tag) else user?.displayLabel.orEmpty(),
+                name = if (isGuest) stringResource(R.string.auth_guest_tag) else user.displayLabel,
                 isGuest = isGuest,
             )
         }
