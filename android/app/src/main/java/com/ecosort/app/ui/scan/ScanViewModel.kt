@@ -436,7 +436,17 @@ class ScanViewModel(
 
     fun setMode(mode: ScanMode) {
         modeRouter.setMode(mode)
-        _uiState.update { it.copy(mode = mode) }
+        _uiState.update {
+            if (mode == ScanMode.LEARN) {
+                it.copy(mode = mode)
+            } else {
+                // Leaving the Quiz abandons a frozen scene, as Back to camera
+                // does. The screen draws the still over the camera whenever a
+                // snapshot exists, so one left behind would cover Sort's live
+                // preview -- and come back stale on the next visit.
+                it.copy(mode = mode, learnSnapshot = null)
+            }
+        }
     }
 
     /**

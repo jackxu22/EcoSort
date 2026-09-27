@@ -1,48 +1,66 @@
 package com.ecosort.app.ui.scan
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ecosort.app.R
 import com.ecosort.app.model.TrackedDetection
-import com.ecosort.app.ui.common.DisposalBin
-import com.ecosort.app.ui.common.displayNameRes
-import com.ecosort.app.ui.common.disposalBin
-import com.ecosort.app.ui.common.icon
 import com.ecosort.app.ui.common.markerColor
-import com.ecosort.app.ui.common.tagColor
-import kotlin.math.roundToInt
+import com.ecosort.app.ui.common.toDisplayLabel
+import com.ecosort.app.ui.theme.BrandFontFamily
 
 /**
- * Draws detection boxes over the preview, in the preview's own coordinates.
+ * Draws the tracked objects over the preview, in the preview's own coordinates.
  *
  * Boxes arrive as fractions of the analysed frame, so this has to know where
- * that frame sits inside the view -- see [PreviewFit], and the `FIT_CENTER`
- * note in [CameraPreview]. Overlay this on the preview at exactly the same
- * size, or the two coordinate systems stop agreeing.
+ * that frame sits inside the view -- see [PreviewFit] and the `FIT_CENTER` note
+ * in [CameraPreview]. Overlay it on the preview at exactly the same size.
  *
- * These are tracked boxes, so what is drawn is the smoothed position rather
- * than the detector's raw one, and a box the detector missed this frame is
- * still drawn from its coasted position. Both are why the overlay no longer
- * blinks between analysed frames. A coasted box is drawn identically to an
- * observed one on purpose: alternating any visual state with the detector's
- * hit-and-miss pattern would put the flicker straight back in.
+ * What a box says, and nothing else:
+ *
+ * - **Its colour is the bin.** One palette for boxes and bins (see
+ *   `StreamColors`), so the colour on the object already answers "where does
+ *   this go" -- which is why there is no separate bin badge any more.
+ * - **Solid corner brackets: sure.** The model is confident, and the object is
+ *   logged or about to be. **A dashed outline: not sure.** Below the auto-log
+ *   threshold, nothing is logged unless the user says so, and the outline
+ *   looks tentative because it is. This is the hybrid logging rule made
+ *   visible; before, a sure box and an unsure one were drawn identically.
+ * - **The chip names the item** ("Plastic Bottle") and ticks it once logged.
+ *   No confidence percentage: the outline already says sure or not, and a
+ *   number on the camera invited people to read 71% as a grade.
+ *
+ * Brackets "lock on" -- they close in from slightly outside the box over the
+ * first quarter-second of a track -- so a new object visibly registers.
+ *
+ * These are tracked boxes, so what is drawn is the smoothed position, and a box
+ * the detector missed this frame is still drawn from its coasted position. A
+ * coasted box looks exactly like an observed one on purpose: alternating any
+ * visual state with the detector's hit-and-miss pattern would bring back the
+ * flicker the tracker removed.
  */
 @Composable
 fun DetectionOverlay(
@@ -51,180 +69,213 @@ fun DetectionOverlay(
     frameHeight: Int,
     modifier: Modifier = Modifier,
     /**
-     * True in Learn Mode (SCRUM-58): draws every box in one shared colour and
-     * skips the label chip entirely. A per-category colour would give the
-     * answer away as surely as the text would, so concealing only the string
-     * and not the colour is not an option here.
+     * True in Quiz (SCRUM-58): every box in white, no chip. A per-bin colour
+     * would give the answer away as surely as the text would.
      */
     concealLabel: Boolean = false,
     /**
-     * Track id of the object currently being asked about in a frozen Learn
-     * Mode scene (SCRUM-102), or null when nothing is singled out.
-     *
-     * The others stay on screen rather than being hidden: "this one of three"
-     * is the context the quiz depends on, and a scene that drops to one box
-     * loses it.
+     * The object the screen is about: the Sort answer panel's subject, or the
+     * question being asked in a frozen Quiz scene (SCRUM-102). Drawn heavier;
+     * in the Quiz the other boxes fade right back, because "this one of
+     * three" is the question and they are only its context.
      */
-    emphasisedTrackId: Int? = null,
+    focusedTrackId: Int? = null,
+    /**
+     * In a concealed scene, the one box whose answer has just been revealed:
+     * drawn in its bin's colour with its name, while the rest stay white.
+     */
+    revealedTrackId: Int? = null,
+    /** Called with the track under a tap, if any. */
+    onTapTrack: ((Int) -> Unit)? = null,
 ) {
-    // Resolved here rather than in the draw scope: stringResource is a
-    // composable, and DrawScope is not a composition. Skipped entirely when
-    // concealed -- there is no reason to resolve a label that will not draw.
-    val labelled = if (concealLabel) {
-        emptyList()
+    val textMeasurer = rememberTextMeasurer()
+    // When each track was first drawn, for the lock-on. A plain map touched only
+    // from the draw phase: it is bookkeeping for an animation, not state
+    // anything should recompose on.
+    val firstSeen = remember { HashMap<Int, Long>() }
+    // The lock-on runs on the frame clock, not on detector updates: those come
+    // at ~15 FPS on a phone and stop entirely when the feed is frozen, which
+    // left the brackets stuck at their starting size. Ticks only while a new
+    // track is still locking on, so a steady scene costs no extra frames.
+    val clock = remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    val trackIds = detections.map { it.trackId }
+    LaunchedEffect(trackIds) {
+        val until = SystemClock.uptimeMillis() + LOCK_ON_MILLIS
+        while (SystemClock.uptimeMillis() < until) {
+            withFrameMillis { clock.longValue = SystemClock.uptimeMillis() }
+        }
+        clock.longValue = SystemClock.uptimeMillis()
+    }
+    val currentDetections by rememberUpdatedState(detections)
+    val currentOnTap by rememberUpdatedState(onTapTrack)
+
+    val tapModifier = if (onTapTrack == null) {
+        Modifier
     } else {
-        detections.map { detection ->
-            detection to stringResource(
-                R.string.scan_box_label,
-                stringResource(detection.category.displayNameRes()),
-                (detection.confidence * 100).roundToInt(),
-            )
+        Modifier.pointerInput(frameWidth, frameHeight) {
+            detectTapGestures { tap ->
+                val fit = PreviewFit.of(frameWidth, frameHeight, size.width.toFloat(), size.height.toFloat())
+                // Topmost first: the last box drawn is the one on top.
+                currentDetections.asReversed()
+                    .firstOrNull { rectOf(it, fit).contains(tap) }
+                    ?.let { currentOnTap?.invoke(it.trackId) }
+            }
         }
     }
-    val loggedLabel = stringResource(R.string.scan_box_logged)
-    val textMeasurer = rememberTextMeasurer()
-    val concealedColor = MaterialTheme.colorScheme.primary
 
-    // One painter per bin rather than per box: rememberVectorPainter is a
-    // composable and cannot be called from the draw scope, and there are only
-    // ever as many as there are DisposalBin entries however many objects are
-    // in frame.
-    val binPainters = DisposalBin.entries.associateWith { rememberVectorPainter(it.icon()) }
-
-    Canvas(modifier) {
+    Canvas(modifier.then(tapModifier)) {
         val fit = PreviewFit.of(frameWidth, frameHeight, size.width, size.height)
-        val strokeWidth = 3.dp.toPx()
-        val corner = CornerRadius(8.dp.toPx())
-        val padding = 4.dp.toPx()
-        val chipStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        // Same text on every logged box, so measured once rather than per box.
-        val loggedMeasured = textMeasurer.measure(text = loggedLabel, style = chipStyle)
+        val now = clock.longValue
+        firstSeen.keys.retainAll(detections.mapTo(HashSet()) { it.trackId })
+        val several = detections.size > 1
 
-        if (concealLabel) {
-            for (detection in detections) {
-                val box = detection.boundingBox
-                val left = fit.x(box.left)
-                val top = fit.y(box.top)
-                val width = fit.x(box.right) - left
-                val height = fit.y(box.bottom) - top
-                if (width <= 0f || height <= 0f) continue
+        for (detection in detections) {
+            val box = rectOf(detection, fit)
+            if (box.width <= 0f || box.height <= 0f) continue
 
-                // Emphasis is weight and opacity, never colour: the category
-                // colour is the answer, and Learn Mode is the one screen that
-                // must not give it away.
-                val isTarget = emphasisedTrackId == null || detection.trackId == emphasisedTrackId
-                drawRoundRect(
-                    color = concealedColor.copy(alpha = if (isTarget) 1f else 0.3f),
-                    topLeft = Offset(left, top),
-                    size = Size(width, height),
-                    cornerRadius = corner,
-                    style = Stroke(width = if (isTarget) strokeWidth * 2f else strokeWidth),
-                )
-            }
-            return@Canvas
-        }
+            val age = now - firstSeen.getOrPut(detection.trackId) { now }
+            val lockOn = (age / LOCK_ON_MILLIS.toFloat()).coerceIn(0f, 1f)
+            val eased = 1f - (1f - lockOn) * (1f - lockOn) * (1f - lockOn)
+            val inflate = (1f - eased) * LOCK_ON_INFLATE * minOf(box.width, box.height)
+            val drawn = box.inflate(inflate)
 
-        for ((detection, label) in labelled) {
-            val box = detection.boundingBox
-            val left = fit.x(box.left)
-            val top = fit.y(box.top)
-            val width = fit.x(box.right) - left
-            val height = fit.y(box.bottom) - top
-            if (width <= 0f || height <= 0f) continue
+            val focused = detection.trackId == focusedTrackId
+            val revealed = concealLabel && detection.trackId == revealedTrackId
 
-            val color = detection.category.markerColor()
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(left, top),
-                size = Size(width, height),
-                cornerRadius = corner,
-                style = Stroke(width = strokeWidth),
-            )
-
-            val measured = textMeasurer.measure(text = label, style = chipStyle)
-            val chipWidth = measured.size.width + padding * 2
-            val chipHeight = measured.size.height + padding
-            // Above the box when there is room, tucked inside it when there is
-            // not -- an object at the top edge is common, not exceptional.
-            val chipTop = if (top - chipHeight >= 0f) top - chipHeight else top
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(left, chipTop),
-                size = Size(chipWidth, chipHeight),
-                cornerRadius = corner,
-            )
-            drawText(
-                textLayoutResult = measured,
-                color = Color.White,
-                topLeft = Offset(left + padding, chipTop + padding / 2),
-            )
-
-            // The logged state sits at the box's other top corner, in a colour
-            // that means "done" rather than the category's. It is a second chip
-            // rather than a change to the box itself: recolouring or dimming the
-            // outline would fight the category colours SCRUM-51 is about to make
-            // load-bearing, and a box that dims the instant it is logged reads as
-            // the detector losing confidence, not as a success.
-            if (detection.isLogged) {
-                val loggedWidth = loggedMeasured.size.width + padding * 2
-                // Right-aligned to the box, but never past its left edge on a
-                // narrow box -- the two chips then simply overlap, which is
-                // preferable to a badge hanging in space beside nothing.
-                val loggedLeft = maxOf(left, left + width - loggedWidth)
-                drawRoundRect(
-                    color = LoggedChipColor,
-                    topLeft = Offset(loggedLeft, chipTop),
-                    size = Size(loggedWidth, chipHeight),
-                    cornerRadius = corner,
-                )
-                drawText(
-                    textLayoutResult = loggedMeasured,
-                    color = Color.White,
-                    topLeft = Offset(loggedLeft + padding, chipTop + padding / 2),
-                )
+            if (concealLabel && !revealed) {
+                // Emphasis is weight and opacity, never colour (SCRUM-102):
+                // the colour is the answer. The others fade well back so the
+                // question is unmistakably about the heavy box.
+                val quizAlpha = if (focusedTrackId == null || focused) 1f else 0.35f
+                drawBrackets(drawn, Color.White.copy(alpha = quizAlpha), focused)
+                continue
             }
 
-            // Where it goes, on the object it belongs to (SCRUM-51). Sits at
-            // the box's bottom-left, the one corner the category chip and the
-            // logged chip both leave free.
-            val bin = detection.category.disposalBin()
-            val painter = binPainters[bin] ?: continue
-            val badge = BADGE_SIZE_DP.dp.toPx()
-            // Clamped into the Canvas rather than to the box: an object at the
-            // very edge of frame has a box that is partly off-screen, and a
-            // badge pinned to it would be half-cut or invisible. Clamping to
-            // what the user can actually see keeps the advice readable, which
-            // matters more than the badge sitting exactly on the corner.
-            val badgeLeft = (left).coerceIn(0f, (size.width - badge).coerceAtLeast(0f))
-            val badgeTop = (top + height - badge)
-                .coerceIn(0f, (size.height - badge).coerceAtLeast(0f))
+            // With several objects in view, the ones the panel is not about
+            // step back a little, so the heavier focused box reads as "this one".
+            val alpha = if (several && !focused) 0.7f else 1f
 
-            drawRoundRect(
-                color = bin.tagColor(),
-                topLeft = Offset(badgeLeft, badgeTop),
-                size = Size(badge, badge),
-                cornerRadius = corner,
-            )
-            translate(left = badgeLeft + badge * BADGE_INSET, top = badgeTop + badge * BADGE_INSET) {
-                with(painter) {
-                    draw(
-                        size = Size(badge * (1f - 2 * BADGE_INSET), badge * (1f - 2 * BADGE_INSET)),
-                        colorFilter = ColorFilter.tint(Color.White),
-                    )
-                }
+            val colour = detection.category.markerColor().copy(alpha = alpha)
+            val sure = detection.isLogged || detection.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD
+            if (sure) {
+                drawBrackets(drawn, colour, focused)
+            } else {
+                drawTentative(drawn, colour, focused)
             }
+
+            drawChip(
+                box = drawn,
+                text = detection.label.toDisplayLabel(),
+                dot = colour,
+                logged = detection.isLogged,
+                measure = { text, style -> textMeasurer.measure(text, style) },
+                alpha = alpha,
+            )
         }
     }
 }
 
-private const val BADGE_SIZE_DP = 30
+private fun rectOf(detection: TrackedDetection, fit: PreviewFit): Rect {
+    val box = detection.boundingBox
+    return Rect(fit.x(box.left), fit.y(box.top), fit.x(box.right), fit.y(box.bottom))
+}
 
-/** Padding around the glyph, as a fraction of the badge. */
-private const val BADGE_INSET = 0.18f
+/** Four L-shaped corners: the "sure" outline. */
+private fun DrawScope.drawBrackets(rect: Rect, colour: Color, focused: Boolean) {
+    val stroke = (if (focused) 5.dp else 3.5.dp).toPx()
+    val arm = (minOf(rect.width, rect.height) * 0.25f).coerceIn(14.dp.toPx(), 40.dp.toPx())
+    fun line(from: Offset, to: Offset) =
+        drawLine(colour, from, to, strokeWidth = stroke, cap = StrokeCap.Round)
+
+    with(rect) {
+        line(topLeft, topLeft + Offset(arm, 0f)); line(topLeft, topLeft + Offset(0f, arm))
+        line(topRight, topRight + Offset(-arm, 0f)); line(topRight, topRight + Offset(0f, arm))
+        line(bottomLeft, bottomLeft + Offset(arm, 0f)); line(bottomLeft, bottomLeft + Offset(0f, -arm))
+        line(bottomRight, bottomRight + Offset(-arm, 0f)); line(bottomRight, bottomRight + Offset(0f, -arm))
+    }
+}
+
+/** A dashed rounded outline: the "not sure" one. */
+private fun DrawScope.drawTentative(rect: Rect, colour: Color, focused: Boolean) {
+    drawRoundRect(
+        color = colour,
+        topLeft = rect.topLeft,
+        size = rect.size,
+        cornerRadius = CornerRadius(10.dp.toPx()),
+        style = Stroke(
+            width = (if (focused) 3.5.dp else 2.5.dp).toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12.dp.toPx(), 8.dp.toPx())),
+            cap = StrokeCap.Round,
+        ),
+    )
+}
 
 /**
- * A fixed green rather than a theme colour: this is drawn over live camera
- * output, so it has to hold up on any background, and it must not shift with
- * light and dark mode the way `colorScheme.primary` does. Material's green 700.
+ * The item's name on a white chip above the box, with a dot of the bin colour.
+ *
+ * White with dark text rather than the bin colour with white text: the chip sits
+ * on live camera output of any brightness, and white text fails contrast on
+ * three of the five stream colours (plastic's yellow worst of all). The dot
+ * keeps the colour link.
  */
-private val LoggedChipColor = Color(0xFF388E3C)
+private fun DrawScope.drawChip(
+    box: Rect,
+    text: String,
+    dot: Color,
+    logged: Boolean,
+    measure: (String, TextStyle) -> androidx.compose.ui.text.TextLayoutResult,
+    alpha: Float,
+) {
+    val label = if (logged) "$text  ✓" else text
+    val measured = measure(label, ChipStyle)
+    val padH = 8.dp.toPx()
+    val padV = 4.dp.toPx()
+    val dotSize = 8.dp.toPx()
+    val gap = 6.dp.toPx()
+    val width = padH + dotSize + gap + measured.size.width + padH
+    val height = measured.size.height + padV * 2
+    val margin = 6.dp.toPx()
+
+    // Above the box when there is room, tucked inside it when there is not --
+    // an object at the top edge of the frame is common, not exceptional.
+    val top = if (box.top - height - margin >= 0f) box.top - height - margin else box.top + margin
+    val left = box.left.coerceIn(0f, (size.width - width).coerceAtLeast(0f))
+
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.94f * alpha),
+        topLeft = Offset(left, top),
+        size = Size(width, height),
+        cornerRadius = CornerRadius(height / 2f),
+    )
+    // A hairline, so the chip still has an edge over a white wall or sky.
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.18f * alpha),
+        topLeft = Offset(left, top),
+        size = Size(width, height),
+        cornerRadius = CornerRadius(height / 2f),
+        style = Stroke(width = 1.dp.toPx()),
+    )
+    drawCircle(
+        color = dot,
+        radius = dotSize / 2f,
+        center = Offset(left + padH + dotSize / 2f, top + height / 2f),
+    )
+    drawText(
+        textLayoutResult = measured,
+        color = ChipText.copy(alpha = alpha),
+        topLeft = Offset(left + padH + dotSize + gap, top + padV),
+    )
+}
+
+private val ChipStyle = TextStyle(
+    fontFamily = BrandFontFamily,
+    fontSize = 13.sp,
+    fontWeight = FontWeight.Bold,
+)
+
+private val ChipText = Color(0xFF1A1C1A)
+
+private const val LOCK_ON_MILLIS = 250
+
+/** How far outside the box, as a fraction of its short side, the lock-on starts. */
+private const val LOCK_ON_INFLATE = 0.18f

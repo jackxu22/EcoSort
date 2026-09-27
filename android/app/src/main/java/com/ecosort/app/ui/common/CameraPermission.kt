@@ -108,52 +108,37 @@ fun CameraPermissionFallback(
     val context = LocalContext.current
     val permanentlyDenied = status == CameraPermissionStatus.PERMANENTLY_DENIED
 
-    Column(
-        modifier = modifier.fillMaxSize().padding(Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            Icons.Filled.PhotoCamera,
-            contentDescription = null,
-            modifier = Modifier.size(48.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            text = stringResource(R.string.camera_permission_title),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = stringResource(
-                if (permanentlyDenied) R.string.camera_permission_denied_body
-                else R.string.camera_permission_body
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Button(
-            onClick = {
-                if (permanentlyDenied) {
-                    // Re-requesting would just silently no-op once permanently denied — the only
-                    // way back in is the app's own Settings page.
-                    context.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        }
+    EmptyState(
+        title = stringResource(R.string.camera_permission_title),
+        body = stringResource(
+            if (permanentlyDenied) R.string.camera_permission_denied_body
+            else R.string.camera_permission_body
+        ),
+        illustration = { ScanTargetIllustration() },
+        action = {
+            Button(
+                onClick = {
+                    if (permanentlyDenied) {
+                        // Re-requesting would just silently no-op once permanently denied — the only
+                        // way back in is the app's own Settings page.
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", context.packageName, null)
+                            }
+                        )
+                    } else {
+                        onRequestPermission()
+                    }
+                },
+            ) {
+                Text(
+                    stringResource(
+                        if (permanentlyDenied) R.string.camera_permission_open_settings
+                        else R.string.camera_permission_grant
                     )
-                } else {
-                    onRequestPermission()
-                }
-            },
-        ) {
-            Text(
-                stringResource(
-                    if (permanentlyDenied) R.string.camera_permission_open_settings
-                    else R.string.camera_permission_grant
                 )
-            )
-        }
-    }
+            }
+        },
+        modifier = modifier.fillMaxSize(),
+    )
 }

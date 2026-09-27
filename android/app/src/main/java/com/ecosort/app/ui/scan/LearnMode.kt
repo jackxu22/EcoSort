@@ -1,25 +1,30 @@
 package com.ecosort.app.ui.scan
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,35 +36,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ecosort.app.R
-import com.ecosort.app.model.Detection
 import com.ecosort.app.model.WasteCategory
-import com.ecosort.app.ui.common.CategoryDisc
-import com.ecosort.app.ui.common.displayNameRes
+import com.ecosort.app.ui.common.Pill
+import com.ecosort.app.ui.common.ScanTargetIllustration
+import com.ecosort.app.ui.common.StreamGuessRow
+import com.ecosort.app.ui.common.disposalBin
+import com.ecosort.app.ui.common.streamColors
+import com.ecosort.app.ui.common.toDisplayLabel
 import com.ecosort.app.ui.theme.Spacing
-import com.ecosort.app.ui.theme.Elevation
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Button
 
 /**
- * Guess-before-reveal Learn Mode (WBS 2.4.3, merging SCRUM-58/59).
+ * The Scan tab's Quiz (Learn Mode in the tickets and the code: WBS 2.4.3,
+ * SCRUM-58/59, and SCRUM-102's frozen scene).
  *
- * [target] is [ScanViewModel]'s currently locked detection -- the same real
- * camera feed Quick Mode auto-saves from, just concealed on screen by
- * [DetectionOverlay]'s `concealLabel` instead of shown. This content only
- * ever compares a guess against [target]; it has no target of its own to
- * pick, unlike the SCRUM-93 mock this replaced.
- */
-/**
- * Learn Mode below the viewfinder (SCRUM-102).
+ * Two states. **Live**: the camera runs and the Freeze button waits until
+ * something in view has been confident enough to ask about (see
+ * `ScanUiState.canFreezeScene`). **Frozen**: one still picture and one
+ * question per object in it, in turn -- the highlighted box is the one being
+ * asked about, and "Item 2 of 3" says how many are left.
  *
- * Two states. Live: a Freeze button, enabled once anything in view has been
- * confident enough to ask about. Frozen: the quiz, one question per object,
- * over a scene that is no longer moving.
+ * Each answer is revealed in place, in the answer's bin colour, rather than in
+ * a dialog over the picture the question was about. The five bins are one row
+ * of round buttons so the question fits under the camera without scrolling.
  */
 @Composable
 fun LearnModeContent(
@@ -71,228 +72,201 @@ fun LearnModeContent(
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    // Keyed on where in the quiz we are, not on the snapshot object: the same
+    // question re-emitted must not replay the transition.
+    val stage = when {
+        snapshot == null -> QuizStage.Live
+        snapshot.reveal == null -> QuizStage.Asking(snapshot.index)
+        else -> QuizStage.Revealed(snapshot.index)
+    }
+    AnimatedContent(
+        targetState = stage,
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+        label = "quiz",
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-    ) {
-        if (snapshot == null) {
-            LivePrompt(canFreeze = canFreeze, onFreeze = onFreeze)
-        } else {
-            QuestionPromptCard(
-                questionNumber = snapshot.questionNumber,
-                questionCount = snapshot.questionCount,
-            )
-            CategoryGrid(
-                // Disabled while a reveal is showing: the same double-submit
-                // gap ScanViewModel.submitLearnGuess also guards.
-                enabled = snapshot.reveal == null,
-                onGuess = onGuess,
-            )
-            TextButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.learn_exit_snapshot))
+    ) { shown ->
+        when (shown) {
+            QuizStage.Live -> LivePrompt(canFreeze = canFreeze, onFreeze = onFreeze)
+            is QuizStage.Asking -> snapshot?.let {
+                Question(snapshot = it, onGuess = onGuess, onExit = onExit)
+            }
+            is QuizStage.Revealed -> snapshot?.reveal?.let { reveal ->
+                Reveal(
+                    reveal = reveal,
+                    isLast = snapshot.questionNumber >= snapshot.questionCount,
+                    onNext = onDismissReveal,
+                )
             }
         }
     }
+}
 
-    snapshot?.reveal?.let {
-        RevealDialog(reveal = it, onDismiss = onDismissReveal)
-    }
+private sealed interface QuizStage {
+    data object Live : QuizStage
+    data class Asking(val index: Int) : QuizStage
+    data class Revealed(val index: Int) : QuizStage
 }
 
 /**
- * The live half: an instruction and the Freeze button.
+ * The live half: what the Quiz is, and the Freeze button that starts it.
  *
- * The button is what starts the quiz, so it stays disabled until there is
- * something to ask about -- but eligibility is sticky per object rather than
- * per frame (see `ScanUiState.canFreezeScene`), because a button that blinked
- * on and off with the detector's confidence would be unusable.
+ * Disabled until there is something to ask about. Eligibility is sticky per
+ * object, not per frame, so the button does not blink as the detector's
+ * confidence wobbles around the threshold.
  */
 @Composable
-private fun LivePrompt(canFreeze: Boolean, onFreeze: () -> Unit, modifier: Modifier = Modifier) {
+private fun LivePrompt(canFreeze: Boolean, onFreeze: () -> Unit) {
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        Text(
-            text = stringResource(
-                if (canFreeze) R.string.learn_ready_to_freeze else R.string.learn_awaiting_target
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+        ) {
+            ScanTargetIllustration(size = 80.dp)
+            Text(
+                text = stringResource(
+                    if (canFreeze) R.string.learn_ready_to_freeze else R.string.learn_awaiting_target,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+        }
         Button(
             onClick = onFreeze,
             enabled = canFreeze,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
         ) {
-            Text(stringResource(R.string.learn_freeze))
+            Icon(Icons.Filled.PauseCircle, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.size(Spacing.sm))
+            Text(text = stringResource(R.string.learn_freeze), style = MaterialTheme.typography.titleMedium)
         }
     }
 }
 
-/** "What material is this?", with the user's place in the set of questions. */
+/** One question: where we are in the scene, the prompt, the five bins, and the way out. */
 @Composable
-private fun QuestionPromptCard(
-    questionNumber: Int,
-    questionCount: Int,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(Elevation.level2),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        ) {
-            // Shown even for a single object: "1 of 1" answers "is there more
-            // after this?" before the user has to wonder.
-            Text(
-                text = stringResource(R.string.learn_question_counter, questionNumber, questionCount),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = stringResource(R.string.learn_question_prompt),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-/** Two per row; a lone last button gets a spacer rather than stretching to fill the row. */
-@Composable
-private fun CategoryGrid(
-    enabled: Boolean,
+private fun Question(
+    snapshot: LearnSnapshot,
     onGuess: (WasteCategory) -> Unit,
-    modifier: Modifier = Modifier,
+    onExit: () -> Unit,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        WasteCategory.detectable.chunked(2).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                row.forEach { category ->
-                    CategoryButton(
-                        category = category,
-                        enabled = enabled,
-                        onClick = { onGuess(category) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (row.size == 1) {
-                    Box(modifier = Modifier.weight(1f))
-                }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Shown even for a single object: "1 of 1" answers "is there more
+            // after this?" before the user has to wonder.
+            Pill(text = stringResource(R.string.learn_question_counter, snapshot.questionNumber, snapshot.questionCount))
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onExit) { Text(stringResource(R.string.learn_exit_snapshot)) }
         }
-    }
-}
-
-@Composable
-private fun CategoryButton(
-    category: WasteCategory,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "categoryButtonScale",
-    )
-
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .scale(scale)
-            // Comfortably above the 48dp minimum touch target.
-            .heightIn(min = 56.dp),
-    ) {
-        CategoryDisc(category = category, size = 28.dp)
         Text(
-            text = stringResource(category.displayNameRes()),
-            modifier = Modifier.padding(start = Spacing.sm),
+            text = stringResource(R.string.learn_question_prompt),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        Text(
+            text = stringResource(R.string.learn_question_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        StreamGuessRow(
+            onGuess = onGuess,
+            modifier = Modifier.padding(top = Spacing.sm),
         )
     }
 }
 
 /**
- * The guess-before-reveal payoff (WBS 2.4.3): an animated correct/incorrect
- * icon, the real category [reveal.target] actually was, and -- only when the
- * guess was wrong -- a disposal tip. The sound/vibration reward for a correct
- * guess is fired from [ScanScreen] via [playLearnCorrectFeedback], not here;
- * this dialog only draws the visual half of the feedback.
+ * The payoff: the answer's bin colour fills the panel, a tick or a cross, where
+ * it goes, and -- only when the guess was wrong -- a disposal tip. The row
+ * underneath keeps the right bin lit and fades the rest, so the answer is shown
+ * on the same control the guess was made with. On the scene's last object,
+ * Next becomes Done, since it leads back to the live camera.
+ *
+ * The sound/vibration for a correct guess fires from [ScanScreen] via
+ * [playLearnCorrectFeedback]; this draws only the visual half.
  */
 @Composable
-private fun RevealDialog(
-    reveal: LearnGuessResult,
-    onDismiss: () -> Unit,
-) {
+private fun Reveal(reveal: LearnGuessResult, isLast: Boolean, onNext: () -> Unit) {
+    val answer = reveal.target.category
+    val colors = answer.streamColors()
     val correct = reveal.correct
-    val target = reveal.target.category
 
-    // Scales in from small rather than arriving at full size with the
-    // dialog's own fade, the same trick LevelUpDialog uses -- the movement is
-    // what reads as a reaction to the guess, not just a static verdict.
+    // Scales in from small rather than arriving at full size, the same trick
+    // LevelUpDialog uses -- the movement reads as a reaction to the guess.
     var settled by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (settled) 1f else 0.4f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "learnRevealIconScale",
+        label = "revealIconScale",
     )
     LaunchedEffect(reveal) { settled = true }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = if (correct) Icons.Filled.CheckCircle else Icons.Filled.Close,
-                contentDescription = null,
-                tint = if (correct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
-            )
-        },
-        title = {
-            Text(stringResource(if (correct) R.string.learn_reveal_correct else R.string.learn_reveal_incorrect))
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                Text(
-                    text = stringResource(R.string.learn_reveal_answer, stringResource(target.displayNameRes())),
-                    style = MaterialTheme.typography.bodyMedium,
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.container,
+        contentColor = colors.onContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            ) {
+                Icon(
+                    imageVector = if (correct) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        },
                 )
-                // Only the wrong-guess case gets a tip -- a correct guess
-                // already gets the sound/vibration reward, and repeating
-                // advice the user just demonstrated they know would read as
-                // condescending, not educational.
-                if (!correct) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(tipFor(target)),
+                        text = stringResource(if (correct) R.string.learn_reveal_correct else R.string.learn_reveal_incorrect),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.learn_reveal_answer,
+                            reveal.target.label.toDisplayLabel(),
+                            stringResource(answer.disposalBin().labelRes),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Button(
+                    onClick = onNext,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.onContainer,
+                        contentColor = colors.container,
+                    ),
+                ) {
+                    Text(stringResource(if (isLast) R.string.learn_done else R.string.learn_next))
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.learn_next)) }
-        },
-    )
+            // Only the wrong-guess case gets a tip -- repeating advice the
+            // user just showed they know would read as condescending.
+            if (!correct) {
+                Text(text = stringResource(tipFor(answer)), style = MaterialTheme.typography.bodyMedium)
+            }
+            StreamGuessRow(
+                onGuess = {},
+                answer = answer,
+                guess = reveal.guess,
+            )
+        }
+    }
 }
 
 /** Disposal tips shown on an incorrect guess. */

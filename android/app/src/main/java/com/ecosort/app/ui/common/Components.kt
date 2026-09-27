@@ -4,6 +4,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,16 +24,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -270,34 +276,44 @@ private fun StreamGuessButton(
         else -> 1f
     }
 
+    // The whole column is the button, label included: people tap the word as
+    // often as the circle, and a label that ignores taps reads as broken.
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         modifier = Modifier
             .scale(scale)
-            .alpha(alpha),
+            .alpha(alpha)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(Spacing.xs),
     ) {
-        Surface(
-            onClick = onClick,
-            enabled = enabled,
-            shape = CircleShape,
-            color = colors.container,
-            contentColor = colors.onContainer,
-            border = if (emphasis == GuessEmphasis.ANSWER) {
-                BorderStroke(3.dp, colors.accent)
-            } else {
-                null
-            },
-            interactionSource = interaction,
-            modifier = Modifier.size(GuessButtonSize),
+        Box(
+            modifier = Modifier
+                .size(GuessButtonSize)
+                .clip(CircleShape)
+                .background(colors.container)
+                .then(
+                    if (emphasis == GuessEmphasis.ANSWER) {
+                        Modifier.border(BorderStroke(3.dp, colors.accent), CircleShape)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = category.icon(),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+            Icon(
+                imageVector = category.icon(),
+                contentDescription = null,
+                tint = colors.onContainer,
+                modifier = Modifier.size(28.dp),
+            )
         }
         Text(
             text = stringResource(category.displayNameRes()),

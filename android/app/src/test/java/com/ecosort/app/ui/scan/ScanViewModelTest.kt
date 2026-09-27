@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1308,6 +1309,27 @@ class ScanViewModelTest {
             3 * (UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER),
             userRepository.currentUserState().accumulatedXp,
         )
+    }
+
+    /**
+     * The screen draws the frozen still over the camera whenever a snapshot
+     * exists. Left behind by a switch to Sort it would cover the live preview
+     * there, so leaving the Quiz drops it, as Back to camera does.
+     */
+    @Test
+    fun leavingLearnMode_dropsTheFrozenScene() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        viewModel.freezeScene(null)
+        assertNotNull(viewModel.uiState.value.learnSnapshot)
+
+        viewModel.setMode(ScanMode.QUICK)
+
+        assertNull(viewModel.uiState.value.learnSnapshot)
     }
 
     /** Backing out abandons the scene without answering the rest. */

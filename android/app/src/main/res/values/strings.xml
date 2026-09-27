@@ -22,34 +22,39 @@
 
     <string name="scan_placeholder_title">Point the camera at an item</string>
     <string name="scan_camera_placeholder">Starting the camera…</string>
-    <!-- Overlay chip on a detection box: category, then confidence. -->
-    <string name="scan_box_label">%1$s %2$d%%</string>
-    <!-- Scan instrumentation (SCRUM-34, SCRUM-49). The two halves of NFR2, kept
-         apart on purpose: CAM is the camera's own delivery rate (>=30 FPS),
-         measured before frame sampling drops anything; AI is how often the
-         model actually produced a result (>=15 FPS). Either can fail while the
-         other reads as healthy. -->
+    <!-- Scan instrumentation (SCRUM-34, SCRUM-49), in the debug HUD only. The
+         two halves of NFR2, kept apart on purpose: CAM is the camera's own
+         delivery rate (>=30 FPS), measured before frame sampling drops
+         anything; AI is how often the model actually produced a result
+         (>=15 FPS). Either can fail while the other reads as healthy. -->
     <string name="scan_preview_fps">CAM %1$d fps</string>
     <string name="scan_inference_fps">AI %1$d fps</string>
     <string name="scan_detection_count">%1$d in view</string>
-    <string name="scan_mode_quick">Quick</string>
-    <string name="scan_mode_learn">Learn</string>
+    <!-- The two Scan modes. "Quiz" rather than "Learn" so the mode is not
+         mistaken for the Learn tab, which is a different thing. -->
+    <string name="scan_mode_quick">Sort</string>
+    <string name="scan_mode_learn">Quiz</string>
 
-    <string name="scan_simulate">Simulate detection</string>
-    <string name="scan_save">Save</string>
-    <!-- Detection card and AR box, once the object has a database row (SCRUM-100).
-         Read from the tracked state, not guessed from confidence. -->
+    <string name="scan_simulate">Simulate</string>
+    <string name="scan_debug_freeze">Hold</string>
+    <string name="scan_debug_unfreeze">Release</string>
+
+    <!-- The answer panel under the camera. -->
+    <string name="scan_idle_title">Point at an item</string>
+    <string name="scan_idle_body">EcoSort tells you which bin it goes in, and logs it for you.</string>
+    <string name="scan_goes_in">Goes in</string>
+    <!-- Logged by the auto-log rule or by hand; %1$s is the item, %2$d the XP. -->
+    <string name="scan_logged_xp">%1$s logged · +%2$d XP</string>
     <string name="scan_logged">Logged</string>
-    <string name="scan_box_logged">Logged ✓</string>
-    <string name="scan_last_saved">Saved %1$s (%2$d%%)</string>
-    <string name="scan_saved_count">Saved items: %1$d</string>
-    <!-- Zero-friction auto-log undo (WBS 2.4.2). Shown per pending row while
-         it is still inside its 5-second undo window. -->
-    <string name="scan_undo_row_label">Logged %1$s</string>
     <string name="scan_undo">Undo</string>
+    <!-- Below the auto-log threshold nothing is logged unless the user says so. -->
+    <string name="scan_not_sure">Not sure this is right. Take a closer look, or log it yourself.</string>
+    <string name="scan_log_it">Log it</string>
+    <string name="scan_hold_steady">Hold steady…</string>
+    <string name="scan_focus_hint">Tap a box to switch items</string>
+    <string name="scan_total_logged">%1$d logged</string>
     <!-- Points floated off a logged object at the moment it scores (WBS 2.5.4). -->
-    <string name="scan_award_points">+%1$d</string>
-    <string name="confidence_percent">%1$d%% confidence</string>
+    <string name="scan_award_points">+%1$d XP</string>
     <string name="confidence_percent_short">%1$d%%</string>
 
     <string name="history_empty_title">Nothing scanned yet</string>
@@ -151,7 +156,7 @@
     <string name="camera_permission_open_settings">Open Settings</string>
 
     <!-- Guess-before-reveal Learn Mode (ui/scan/LearnMode.kt, WBS 2.4.3). -->
-    <string name="learn_question_prompt">What material is this?</string>
+    <string name="learn_question_prompt">Which bin does it go in?</string>
     <!-- Shown in place of the prompt while no confident detection is available to guess on. -->
     <string name="learn_awaiting_target">Point your camera at an item to test yourself</string>
     <!-- Snapshot quiz flow (SCRUM-102). Freeze holds the scene so the same
@@ -160,11 +165,15 @@
     <string name="learn_freeze">Freeze &amp; Quiz</string>
     <string name="learn_question_counter">Item %1$d of %2$d</string>
     <string name="learn_exit_snapshot">Back to camera</string>
+    <string name="learn_question_hint">The highlighted box is the one being asked about.</string>
+    <!-- On the last question of a frozen scene, where Next would lead nowhere. -->
+    <string name="learn_done">Done</string>
     <!-- Reused by the Multi-Sort Challenge (ui/learn/LearnScreen.kt, WBS 2.4.4/2.5). -->
     <string name="learn_combo_multiplier">Combo x%1$d</string>
     <string name="learn_reveal_correct">Correct!</string>
     <string name="learn_reveal_incorrect">Not quite</string>
-    <string name="learn_reveal_answer">This one\'s %1$s.</string>
+    <!-- %1$s is the item, %2$s the bin it goes in. -->
+    <string name="learn_reveal_answer">%1$s goes in the %2$s.</string>
     <string name="learn_next">Next</string>
     <string name="learn_tip_paper">Flatten boxes and keep paper dry — wet paper can\'t be recycled.</string>
     <string name="learn_tip_plastic">Rinse containers and check the resin code before binning.</string>

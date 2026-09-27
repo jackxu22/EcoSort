@@ -1,64 +1,82 @@
 package com.ecosort.app.ui.scan
 
+import android.content.pm.ApplicationInfo
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.EcoSortApplication
@@ -67,23 +85,48 @@ import com.ecosort.app.model.GamificationTier
 import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
-import com.ecosort.app.ui.common.CategoryDisc
-import com.ecosort.app.ui.common.displayNameRes
-import com.ecosort.app.ui.common.markerColor
-import kotlin.math.roundToInt
-
-import androidx.compose.runtime.LaunchedEffect
+import com.ecosort.app.model.UserState
+import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.CameraPermissionFallback
 import com.ecosort.app.ui.common.CameraPermissionStatus
+import com.ecosort.app.ui.common.CategoryDisc
+import com.ecosort.app.ui.common.Pill
+import com.ecosort.app.ui.common.ScanTargetIllustration
+import com.ecosort.app.ui.common.SproutMark
+import com.ecosort.app.ui.common.TrophyIllustration
+import com.ecosort.app.ui.common.binHintRes
+import com.ecosort.app.ui.common.disposalBin
+import com.ecosort.app.ui.common.icon
 import com.ecosort.app.ui.common.rememberCameraPermissionState
+import com.ecosort.app.ui.common.streamColors
+import com.ecosort.app.ui.common.toDisplayLabel
+import com.ecosort.app.ui.theme.EcoSortTheme
 import com.ecosort.app.ui.theme.Spacing
-import com.ecosort.app.ui.theme.Elevation
-import androidx.compose.material3.CardDefaults
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.ImageBitmap
 
+/**
+ * The Scan tab: the camera, and under it the answer.
+ *
+ * The screen is built around one question -- *which bin does this go in?* --
+ * and gives the answer the most room after the camera itself. It used to show a
+ * category, a confidence bar and a Save button, with the bin as a 30dp glyph on
+ * the box and the disposal instruction nowhere on this tab at all.
+ *
+ * **Layout.** The camera runs edge to edge at the analysed frame's own 3:4, from
+ * under the status bar down. CameraX asks for 4:3 (`CameraPreview`) and the
+ * preview is FIT_CENTER, so at 3:4 the view *is* the frame: no letterbox, and
+ * boxes line up exactly. Its height is a function of the screen's width alone,
+ * so nothing below it -- one object or five, a pending undo or none -- can ever
+ * resize it, which is the invariant SCRUM-104 fixed with a 168dp results well.
+ * The well is gone; the answer panel simply takes whatever is left, and the
+ * camera only gives up height on a screen too short to leave [PanelMinHeight].
+ *
+ * **Logging** is unchanged and hybrid: at or above
+ * [ScanViewModel.CONFIDENCE_THRESHOLD] an object logs itself; below it, the user
+ * decides. What changed is that the two are visible -- solid brackets and a
+ * "logged" line for one, a dashed outline and a "Log it" button for the other --
+ * and that one log now makes one signal (the line in the panel, the +XP on the
+ * object, a haptic tick) instead of five.
+ */
 @Composable
 fun ScanScreen(
     modifier: Modifier = Modifier,
@@ -97,6 +140,7 @@ fun ScanScreen(
     val detector = remember(context) {
         (context.applicationContext as EcoSortApplication).container.wasteDetector
     }
+    val haptics = LocalHapticFeedback.current
 
     val permissionState = rememberCameraPermissionState()
 
@@ -116,16 +160,14 @@ fun ScanScreen(
     // ViewModel because when an animation has finished is a fact about the
     // composition, not about the scan -- and each is removed by its own
     // sequence number so two rewards running at once cannot cancel each other.
-    // Bumped by the Freeze button; CameraPreview answers with the pixels
-    // currently on screen (SCRUM-102).
-    var snapshotRequest by remember { mutableIntStateOf(0) }
-
-
+    // Every award is one log, auto or by hand, so it is also where the haptic
+    // tick belongs.
     var awards by remember { mutableStateOf(emptyList<SequencedAward>()) }
     var nextAwardSequence by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         viewModel.scanAwards.collect { award ->
             awards = awards + SequencedAward(nextAwardSequence++, award)
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         }
     }
 
@@ -137,10 +179,9 @@ fun ScanScreen(
         }
     }
 
-    // The correct-guess payoff for Learn Mode (WBS 2.4.3): fires once per
-    // reveal that turns out correct. Keyed on the reveal itself (not just
-    // "correct == true") so dismissing and getting a fresh correct reveal
-    // later re-fires it rather than being seen as the same key.
+    // The correct-guess payoff for the Quiz (WBS 2.4.3): fires once per reveal
+    // that turns out correct. Keyed on the reveal itself (not just
+    // "correct == true") so a fresh correct reveal later re-fires it.
     LaunchedEffect(uiState.learnSnapshot?.reveal) {
         if (uiState.learnSnapshot?.reveal?.correct == true) {
             playLearnCorrectFeedback(context)
@@ -158,262 +199,344 @@ fun ScanScreen(
         CameraPermissionFallback(
             status = permissionState.status,
             onRequestPermission = permissionState.request,
-            modifier = modifier.fillMaxSize(),
+            modifier = modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
         )
         return
     }
 
-    Column(
+    LightStatusBarIcons()
+
+    val debuggable = remember(context) {
+        context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    }
+    var showDebugHud by rememberSaveable { mutableStateOf(false) }
+    // Debug HUD only: stop feeding camera results to the ViewModel, so a
+    // simulated detection stays on screen long enough to inspect the panel --
+    // at 15 FPS the next real frame would clear it within 70ms.
+    var holdDetections by remember { mutableStateOf(false) }
+    val held by rememberUpdatedState(holdDetections)
+    // One stable lambda: CameraPreview hands it to the analyzer once, at bind
+    // time, so it has to read the flag rather than be swapped for another.
+    val onCameraDetections = remember(viewModel) {
+        { detections: List<com.ecosort.app.model.Detection>, width: Int, height: Int ->
+            if (!held) viewModel.onDetections(detections, width, height)
+        }
+    }
+    // The object the user tapped. Only a preference: see focusOf.
+    var chosenTrackId by remember { mutableStateOf<Int?>(null) }
+
+    val quiz = uiState.mode == ScanMode.LEARN
+    val focused = if (quiz) null else focusOf(uiState.detections, chosenTrackId)
+
+    // Bumped by Freeze & Quiz; CameraPreview answers with the pixels on screen
+    // and the ViewModel freezes the scene around them (SCRUM-102). A counter,
+    // not a flag, so two requests in a row are two captures.
+    var snapshotRequest by remember { mutableIntStateOf(0) }
+    // The frozen Quiz scene, if there is one. While there is, the still covers
+    // the live preview and the boxes are the scene's, not the camera's.
+    val snapshot = if (quiz) uiState.learnSnapshot else null
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(Spacing.lg),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+            .background(MaterialTheme.colorScheme.surface),
     ) {
-        // Mounted once, outside the mode branch below (SCRUM-54): CameraPreview
-        // binds CameraX and the LiteRT detector in a DisposableEffect keyed on
-        // the detector instance, not on the mode, so switching Quick<->Learn no
-        // longer tears the camera down and rebuilds it. What changes per mode is
-        // only how the overlay draws what the camera already found --
-        // concealLabel hides the category in Learn Mode, where the guess is the
-        // point.
-        // The viewfinder still takes `weight(1f)`, but what is below it no
-        // longer grows (SCRUM-104).
-        //
-        // The bug was never the weight itself: it was that every detection
-        // card, undo row and "saved" line pushed up from underneath, so
-        // finding something shrank the camera and putting the item away grew
-        // it back, letterboxing by a different amount each time. Giving the
-        // results area a fixed height freezes the only term that was moving,
-        // so the leftover the camera receives is the same on every frame.
-        //
-        // Pinning the *camera* to its aspect ratio was tried first and is the
-        // wrong end of the problem: at 3:4 it wants around 500dp of the 674dp
-        // a phone actually offers, which left roughly 30dp for the results and
-        // made the detection cards effectively invisible. Better to let the
-        // preview letterbox a fixed amount than to have nowhere to show what
-        // it found.
-        //
-        // Deliberately *not* the ticket's suggested `FILL_CENTER`. Filling
-        // crops the frame to the view, so the preview would show less than was
-        // analysed and every box would be drawn against a different field of
-        // view than it was measured in -- see the note in [CameraPreview] and
-        // [PreviewFit].
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            CameraPreview(
-                detector = detector,
-                onDetections = viewModel::onDetections,
+        val cameraHeight = min(maxWidth * 4f / 3f, maxHeight - PanelMinHeight)
+        val panelContentHeight = maxHeight - cameraHeight - Spacing.md * 2
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(MaterialTheme.shapes.extraLarge),
-                onPreviewFps = viewModel::onPreviewFps,
-                snapshotRequest = snapshotRequest,
-                onSnapshot = viewModel::freezeScene,
-            )
-            // While a Learn Mode scene is frozen, the still covers the live
-            // preview (SCRUM-102). The camera keeps running underneath --
-            // stopping and rebinding it is what SCRUM-54 removed -- but what
-            // the user sees, and what the boxes are drawn against, is the one
-            // scene the questions are about.
-            val snapshot = uiState.learnSnapshot
-            val still = snapshot?.image
-            if (still != null) {
-                Image(
-                    bitmap = still,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(MaterialTheme.shapes.extraLarge),
+                    .fillMaxWidth()
+                    .height(cameraHeight)
+                    .clip(CameraShape)
+                    .background(Color.Black),
+            ) {
+                // Mounted once, outside any mode branch (SCRUM-54): switching
+                // Sort <-> Quiz changes only how the overlay draws, never the
+                // camera binding.
+                CameraPreview(
+                    detector = detector,
+                    onDetections = onCameraDetections,
+                    modifier = Modifier.fillMaxSize(),
+                    onPreviewFps = viewModel::onPreviewFps,
+                    snapshotRequest = snapshotRequest,
+                    onSnapshot = viewModel::freezeScene,
                 )
-            }
-            DetectionOverlay(
-                detections = snapshot?.targets ?: uiState.detections,
-                frameWidth = snapshot?.frameWidth ?: uiState.frameWidth,
-                frameHeight = snapshot?.frameHeight ?: uiState.frameHeight,
-                concealLabel = uiState.mode == ScanMode.LEARN,
-                emphasisedTrackId = snapshot?.current?.trackId,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // Above the boxes so the points are never drawn under one, below
-            // the status chips so a reward cannot obscure the instruments.
-            ScanAwardOverlay(
-                awards = awards,
-                frameWidth = uiState.frameWidth,
-                frameHeight = uiState.frameHeight,
-                onAwardFinished = { sequence ->
-                    awards = awards.filterNot { it.sequence == sequence }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (uiState.frameWidth == 0) {
-                Viewfinder(modifier = Modifier.fillMaxSize())
-            }
-            AssistChip(
-                onClick = {},
-                label = { Text(stringResource(R.string.scan_saved_count, uiState.savedCount)) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Filled.CheckCircle,
+                // The camera keeps running underneath -- rebinding it is what
+                // SCRUM-54 removed -- but what the user sees, and what the boxes
+                // are drawn against, is the one scene the questions are about.
+                snapshot?.image?.let { still ->
+                    Image(
+                        bitmap = still,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(Spacing.md),
-            )
-            // Along the bottom rather than the top. These three pills used to
-            // share the top band with the saved-items chip, which worked while
-            // there were two of them; SCRUM-49 added the preview rate and they
-            // began overlapping it, leaving "N in view" unreadable. They are
-            // also instruments rather than content, so the bottom edge is
-            // where they belong once the two compete for room.
-            ScanStatusRow(
-                previewFps = uiState.previewFps,
-                inferenceFps = uiState.inferenceFps,
-                detectionCount = uiState.detectionCount,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(Spacing.md),
-            )
-        }
-
-        // A fixed height, scrolling inside it. This is the change that stops
-        // the squeezing: five detections are five cards inside a container
-        // that is exactly as tall as it was with none, so the camera above
-        // never has to give anything up. SCRUM-100 made five objects five
-        // rows, and until now that was what made the squeezing worst.
-        //
-        // Tall enough for one card plus a glimpse of the next, so it is
-        // visibly scrollable rather than looking truncated.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(DETECTION_AREA_HEIGHT)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-        ) {
-        when (uiState.mode) {
-            ScanMode.QUICK -> {
-                uiState.detections.forEach { tracked ->
-                    DetectionCard(
-                        detection = tracked,
-                        onSave = { viewModel.saveDetection(tracked) },
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
-
-                // Oldest first, each with its own 5-second window
-                // (ScanViewModel.expirePendingUndoAfterWindow) -- several
-                // detections logged in quick succession get independent rows
-                // and independent timers rather than sharing one.
-                uiState.pendingUndos.forEach { record ->
-                    UndoRow(
-                        record = record,
-                        onUndo = { viewModel.undoSave(record) },
-                    )
+                // Under the boxes, not over them: a simulated detection before
+                // the first frame used to be drawn beneath this placeholder.
+                if (uiState.frameWidth == 0) {
+                    CameraStarting(modifier = Modifier.fillMaxSize())
                 }
+                DetectionOverlay(
+                    detections = snapshot?.targets ?: uiState.detections,
+                    frameWidth = snapshot?.frameWidth ?: uiState.frameWidth,
+                    frameHeight = snapshot?.frameHeight ?: uiState.frameHeight,
+                    concealLabel = quiz,
+                    focusedTrackId = snapshot?.current?.trackId ?: focused?.trackId,
+                    revealedTrackId = snapshot?.takeIf { it.reveal != null }?.current?.trackId,
+                    onTapTrack = if (quiz) null else { id -> chosenTrackId = id },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                ScanAwardOverlay(
+                    awards = awards,
+                    frameWidth = uiState.frameWidth,
+                    frameHeight = uiState.frameHeight,
+                    onAwardFinished = { sequence ->
+                        awards = awards.filterNot { it.sequence == sequence }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-                uiState.lastSaved?.let { record ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
+                // Scrim under the status bar and the top row, so both stay
+                // legible over a bright scene.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(TopScrimHeight)
+                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))),
+                )
+                Column(
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Wordmark(
+                            // A hidden developer gesture, and only in debuggable
+                            // builds: the frame rates are NFR2's instruments,
+                            // not something a user should be reading.
+                            onLongPress = if (debuggable) {
+                                { showDebugHud = !showDebugHud }
+                            } else {
+                                null
+                            },
                         )
-                        Text(
-                            text = stringResource(
-                                R.string.scan_last_saved,
-                                stringResource(record.category.displayNameRes()),
-                                (record.confidence * 100).roundToInt(),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Spacer(Modifier.weight(1f))
+                        Pill(
+                            text = stringResource(R.string.scan_total_logged, uiState.savedCount),
+                            icon = Icons.Filled.CheckCircle,
+                            containerColor = Color.Black.copy(alpha = 0.45f),
+                            contentColor = Color.White,
+                        )
+                    }
+                    if (showDebugHud) {
+                        DebugHud(
+                            previewFps = uiState.previewFps,
+                            inferenceFps = uiState.inferenceFps,
+                            detectionCount = uiState.detectionCount,
+                            onSimulate = viewModel::simulateDetection,
+                            held = holdDetections,
+                            onToggleHold = { holdDetections = !holdDetections },
                         )
                     }
                 }
-            }
-            ScanMode.LEARN -> {
-                LearnModeContent(
-                    snapshot = uiState.learnSnapshot,
-                    canFreeze = uiState.canFreezeScene,
-                    onFreeze = { snapshotRequest++ },
-                    onGuess = viewModel::submitLearnGuess,
-                    onDismissReveal = viewModel::dismissLearnReveal,
-                    onExit = viewModel::exitSnapshot,
-                    modifier = Modifier.fillMaxWidth(),
+
+                ModeSwitch(
+                    mode = uiState.mode,
+                    onModeChange = viewModel::setMode,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = Spacing.lg),
                 )
             }
-        }
-        }
 
-        // Outside the scrolling area: the mode switch and the dev button are
-        // controls, not results, and they have to stay reachable however many
-        // cards are stacked above them.
-        ScanModeSwitcher(
-            mode = uiState.mode,
-            onModeChange = viewModel::setMode,
-        )
-
-        // Useful as a dev/QA tool in either mode now -- Learn Mode's
-        // guess-before-reveal loop is otherwise only exercisable by pointing
-        // a real camera at a real object.
-        Button(
-            onClick = viewModel::simulateDetection,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(stringResource(R.string.scan_simulate))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            ) {
+                if (quiz) {
+                    LearnModeContent(
+                        snapshot = snapshot,
+                        canFreeze = uiState.canFreezeScene,
+                        onFreeze = { snapshotRequest++ },
+                        onGuess = viewModel::submitLearnGuess,
+                        onDismissReveal = viewModel::dismissLearnReveal,
+                        onExit = viewModel::exitSnapshot,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    AnswerPanel(
+                        focused = focused,
+                        detections = uiState.detections,
+                        pendingUndo = uiState.pendingUndos.lastOrNull(),
+                        onChoose = { chosenTrackId = it },
+                        onLog = viewModel::saveDetection,
+                        onUndo = viewModel::undoSave,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = panelContentHeight),
+                    )
+                }
+            }
         }
     }
 }
 
 /**
- * Both frame rates and how many boxes are on screen, over the preview.
+ * Light status-bar icons while the camera is behind them.
  *
- * These are instruments, not decoration. Between them they separate three
- * failures that look identical from the viewfinder: the camera itself running
- * slow (CAM below 30), the model failing to keep up with it (AI below 15), and
- * the detector finding things the overlay fails to draw (count above 0, no
- * boxes). The two rates are the whole of NFR2, and SCRUM-49 deliberately
- * decouples them -- reading either alone cannot tell a slow model apart from a
- * slow camera, which is the entire reason both are here rather than one.
- *
- * All three readouts are monospaced with a floor on their width, so a value
- * crossing 9 to 10 does not shift what sits beside it.
+ * The rest of the app draws dark icons on a light surface in light mode; over
+ * a camera feed those vanish. Restored on the way out, so the next tab gets
+ * whatever the theme asked for.
  */
 @Composable
-private fun ScanStatusRow(
+private fun LightStatusBarIcons() {
+    val activity = LocalActivity.current ?: return
+    val view = LocalView.current
+    DisposableEffect(activity, view) {
+        val controller = WindowCompat.getInsetsController(activity.window, view)
+        val previous = controller.isAppearanceLightStatusBars
+        controller.isAppearanceLightStatusBars = false
+        onDispose { controller.isAppearanceLightStatusBars = previous }
+    }
+}
+
+/** The brand, top left of the camera. Long-press toggles the debug HUD where allowed. */
+@Composable
+private fun Wordmark(onLongPress: (() -> Unit)?) {
+    val gesture = if (onLongPress == null) {
+        Modifier
+    } else {
+        Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onLongPress() }) }
+    }
+    Row(
+        modifier = gesture,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        SproutMark(size = 24.dp, color = Color.White)
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+        )
+    }
+}
+
+/**
+ * Sort versus Quiz -- the control [ModeRouter] acts on (SCRUM-54/61).
+ *
+ * On the camera rather than under it: it changes what the camera is *for*, and
+ * a floating pill costs the answer panel nothing. Each segment keeps its icon,
+ * so the two read apart at a glance (SCRUM-61's "unambiguous visual cues").
+ */
+@Composable
+private fun ModeSwitch(
+    mode: ScanMode,
+    onModeChange: (ScanMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.55f),
+    ) {
+        Row(modifier = Modifier.padding(Spacing.xs)) {
+            ScanMode.entries.forEach { entry ->
+                val selected = entry == mode
+                Surface(
+                    selected = selected,
+                    onClick = { onModeChange(entry) },
+                    shape = CircleShape,
+                    color = if (selected) Color.White else Color.Transparent,
+                    contentColor = if (selected) OnWhite else Color.White,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        Icon(
+                            imageVector = when (entry) {
+                                ScanMode.QUICK -> Icons.Filled.PhotoCamera
+                                ScanMode.LEARN -> Icons.Filled.Quiz
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                when (entry) {
+                                    ScanMode.QUICK -> R.string.scan_mode_quick
+                                    ScanMode.LEARN -> R.string.scan_mode_learn
+                                },
+                            ),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Both frame rates and how many boxes are on screen, plus the simulated
+ * detection -- the developer's instruments, behind a hidden gesture.
+ *
+ * The rates separate three failures that look identical from the viewfinder:
+ * the camera running slow (CAM below 30), the model failing to keep up (AI
+ * below 15), and the detector finding things the overlay fails to draw (count
+ * above 0, no boxes). They are the whole of NFR2, which is why they survive --
+ * just not in front of users.
+ */
+@Composable
+private fun DebugHud(
     previewFps: Int,
     inferenceFps: Int,
     detectionCount: Int,
-    modifier: Modifier = Modifier,
+    onSimulate: () -> Unit,
+    held: Boolean,
+    onToggleHold: () -> Unit,
 ) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StatusPill(text = stringResource(R.string.scan_preview_fps, previewFps), minWidth = 62.dp)
-        StatusPill(text = stringResource(R.string.scan_inference_fps, inferenceFps), minWidth = 62.dp)
-        StatusPill(text = stringResource(R.string.scan_detection_count, detectionCount), minWidth = 62.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            StatusPill(stringResource(R.string.scan_preview_fps, previewFps))
+            StatusPill(stringResource(R.string.scan_inference_fps, inferenceFps))
+            StatusPill(stringResource(R.string.scan_detection_count, detectionCount))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            HudButton(text = stringResource(R.string.scan_simulate), onClick = onSimulate)
+            HudButton(
+                text = stringResource(if (held) R.string.scan_debug_unfreeze else R.string.scan_debug_freeze),
+                onClick = onToggleHold,
+            )
+        }
     }
 }
 
 @Composable
-private fun StatusPill(
-    text: String,
-    minWidth: androidx.compose.ui.unit.Dp,
-    modifier: Modifier = Modifier,
-) {
+private fun HudButton(text: String, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = CircleShape, color = Color.Black.copy(alpha = 0.7f), contentColor = Color.White) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        )
+    }
+}
+
+/** Monospaced with a floor on its width, so 9 -> 10 does not shift its neighbours. */
+@Composable
+private fun StatusPill(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
@@ -421,237 +544,255 @@ private fun StatusPill(
         fontWeight = FontWeight.Medium,
         color = Color.White,
         textAlign = TextAlign.Center,
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            // A scrim rather than a theme colour: this sits on live camera
-            // output, which can be any brightness.
+        modifier = Modifier
+            .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.55f))
-            .padding(horizontal = 10.dp, vertical = Spacing.xs)
-            .widthIn(min = minWidth),
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+            .widthIn(min = 62.dp),
     )
 }
 
-/**
- * Quick versus Learn -- the control [ModeRouter] acts on (SCRUM-54/61).
- *
- * Each segment carries its own icon in addition to M3's built-in
- * selected/unselected styling, so the two modes read apart at a glance and
- * not only once a user notices which segment is highlighted -- SCRUM-61's
- * "unambiguous visual cues". [ScanRecord.correctness][com.ecosort.app.model.ScanRecord.correctness]
- * is where the outcome this gates (SCRUM-58/59) gets recorded.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Shown until the first analysed frame arrives, and for as long as none does. */
 @Composable
-private fun ScanModeSwitcher(
-    mode: ScanMode,
-    onModeChange: (ScanMode) -> Unit,
+private fun CameraStarting(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.md, Alignment.CenterVertically),
+    ) {
+        CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(32.dp))
+        Text(
+            text = stringResource(R.string.scan_camera_placeholder),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.8f),
+        )
+    }
+}
+
+/** What the answer panel is about: stable across frames, so it animates only on a real change. */
+private data class PanelSubject(val trackId: Int, val label: String, val category: WasteCategory)
+
+/**
+ * Sort mode's answer: where the focused object goes, then one line saying what
+ * happened to it.
+ */
+@Composable
+private fun AnswerPanel(
+    focused: TrackedDetection?,
+    detections: List<TrackedDetection>,
+    pendingUndo: ScanRecord?,
+    onChoose: (Int) -> Unit,
+    onLog: (TrackedDetection) -> Unit,
+    onUndo: (ScanRecord) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SingleChoiceSegmentedButtonRow(modifier = modifier) {
-        ScanMode.entries.forEachIndexed { index, entry ->
-            SegmentedButton(
-                selected = mode == entry,
-                onClick = { onModeChange(entry) },
-                shape = SegmentedButtonDefaults.itemShape(index, ScanMode.entries.size),
-                icon = {
-                    Icon(
-                        imageVector = when (entry) {
-                            ScanMode.QUICK -> Icons.Filled.PhotoCamera
-                            ScanMode.LEARN -> Icons.AutoMirrored.Filled.MenuBook
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
-                    )
+    // Idle sits in the middle of the panel; an answer starts at the top, so a
+    // status line appearing under it does not push it around.
+    val idle = focused == null && pendingUndo == null
+    Column(
+        modifier = modifier,
+        verticalArrangement = if (idle) {
+            Arrangement.spacedBy(Spacing.md, Alignment.CenterVertically)
+        } else {
+            Arrangement.spacedBy(Spacing.md)
+        },
+    ) {
+        if (detections.size > 1) {
+            FocusChooser(detections = detections, focusedTrackId = focused?.trackId, onChoose = onChoose)
+        }
+
+        AnimatedContent(
+            targetState = focused?.let { PanelSubject(it.trackId, it.label, it.category) },
+            transitionSpec = {
+                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 }) togetherWith fadeOut(tween(120))
+            },
+            label = "answer",
+        ) { subject ->
+            if (subject == null) IdleAnswer() else BinAnswer(subject)
+        }
+
+        if (pendingUndo != null) {
+            StatusLine(
+                text = stringResource(
+                    R.string.scan_logged_xp,
+                    pendingUndo.label.toDisplayLabel(),
+                    UserState.XP_PER_SCAN,
+                ),
+                action = {
+                    TextButton(onClick = { onUndo(pendingUndo) }) { Text(stringResource(R.string.scan_undo)) }
                 },
-            ) {
-                Text(
-                    stringResource(
-                        when (entry) {
-                            ScanMode.QUICK -> R.string.scan_mode_quick
-                            ScanMode.LEARN -> R.string.scan_mode_learn
-                        }
-                    )
-                )
+            )
+        }
+        if (focused != null) {
+            val sure = focused.confidence >= ScanViewModel.CONFIDENCE_THRESHOLD
+            when {
+                focused.isLogged -> if (pendingUndo == null) {
+                    StatusLine(text = stringResource(R.string.scan_logged))
+                }
+                !sure -> NotSureLine(onLog = { onLog(focused) })
+                else -> StatusLine(text = stringResource(R.string.scan_hold_steady), icon = false)
             }
         }
     }
 }
 
-/**
- * Shown until the first analysed frame arrives, and for as long as none does.
- * Also reused by Learn Mode's mock viewfinder (SCRUM-93) with its own text,
- * since Learn Mode never analyses a frame at all in this pass.
- */
+/** Nothing in view: say what the screen is for. */
 @Composable
-internal fun Viewfinder(
-    modifier: Modifier = Modifier,
-    title: String = stringResource(R.string.scan_placeholder_title),
-    subtitle: String = stringResource(R.string.scan_camera_placeholder),
-) {
-    val frameColor = MaterialTheme.colorScheme.outlineVariant
-    Box(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.extraLarge)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .drawBehind {
-                // Inset by half the stroke so the clip doesn't shave the outer half.
-                val stroke = 2.dp.toPx()
-                drawRoundRect(
-                    color = frameColor,
-                    topLeft = Offset(stroke / 2, stroke / 2),
-                    size = Size(size.width - stroke, size.height - stroke),
-                    style = Stroke(
-                        width = stroke,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(24f, 18f)),
-                    ),
-                    cornerRadius = CornerRadius(28.dp.toPx() - stroke / 2),
-                )
-            },
-        contentAlignment = Alignment.Center,
+private fun IdleAnswer() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(Spacing.xl),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.PhotoCamera,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
+        ScanTargetIllustration(size = 96.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            Text(text = stringResource(R.string.scan_idle_title), style = MaterialTheme.typography.titleLarge)
             Text(
-                text = stringResource(R.string.scan_placeholder_title),
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.scan_camera_placeholder),
+                text = stringResource(R.string.scan_idle_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
             )
         }
     }
 }
 
-/**
- * One row per object in view. The right-hand side reads the object's actual
- * logged state rather than guessing it from the confidence: a low-confidence
- * object the user saved by hand is logged, and a high-confidence one the
- * de-duplication declined is not. Guessing showed "Auto-saved" for both.
- */
+/** The answer itself: a block in the bin's colour, bin first, item second, then what to do. */
 @Composable
-private fun DetectionCard(
-    detection: TrackedDetection,
-    onSave: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(Elevation.level2),
+private fun BinAnswer(subject: PanelSubject) {
+    val colors = subject.category.streamColors()
+    val bin = subject.category.disposalBin()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.container,
+        contentColor = colors.onContainer,
     ) {
         Row(
             modifier = Modifier.padding(Spacing.lg),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
-            CategoryDisc(category = detection.category, size = 44.dp)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = stringResource(detection.category.displayNameRes()),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                LinearProgressIndicator(
-                    progress = { detection.confidence },
-                    color = detection.category.markerColor(),
-                    trackColor = detection.category.markerColor().copy(alpha = 0.15f),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(
-                        R.string.confidence_percent,
-                        (detection.confidence * 100).roundToInt(),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Icon(
+                    imageVector = bin.icon(),
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(30.dp),
                 )
             }
-            if (detection.isLogged) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.scan_goes_in).uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.graphicsLayer { alpha = 0.75f },
+                )
+                Text(text = stringResource(bin.labelRes), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = subject.label.toDisplayLabel(),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.graphicsLayer { alpha = 0.8f },
+                )
+                Spacer(Modifier.height(Spacing.sm))
+                Text(text = stringResource(subject.category.binHintRes()), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
+
+/** Several objects in view: one chip each, the focused one filled. */
+@Composable
+private fun FocusChooser(
+    detections: List<TrackedDetection>,
+    focusedTrackId: Int?,
+    onChoose: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        detections.forEach { detection ->
+            val selected = detection.trackId == focusedTrackId
+            val colors = detection.category.streamColors()
+            Surface(
+                selected = selected,
+                onClick = { onChoose(detection.trackId) },
+                shape = CircleShape,
+                color = if (selected) colors.container else MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = if (selected) colors.onContainer else MaterialTheme.colorScheme.onSurface,
+            ) {
                 Row(
+                    modifier = Modifier.padding(start = Spacing.xs, end = Spacing.md, top = Spacing.xs, bottom = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 ) {
-                    Icon(
-                        Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    CategoryDisc(category = detection.category, size = 28.dp)
                     Text(
-                        text = stringResource(R.string.scan_logged),
+                        text = detection.label.toDisplayLabel(),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-            } else {
-                FilledTonalButton(onClick = onSave) {
-                    Text(stringResource(R.string.scan_save))
                 }
             }
         }
     }
 }
 
-/**
- * One row per record still inside its undo window (WBS 2.4.2). Tapping Undo
- * removes the row immediately -- the ViewModel treats a stale tap (the window
- * already closed) as a no-op, so there is no error state to show here.
- */
 @Composable
-private fun UndoRow(
-    record: ScanRecord,
-    onUndo: () -> Unit,
-    modifier: Modifier = Modifier,
+private fun StatusLine(
+    text: String,
+    icon: Boolean = true,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        if (icon) {
             Icon(
                 Icons.Filled.CheckCircle,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = stringResource(
-                    R.string.scan_undo_row_label,
-                    stringResource(record.category.displayNameRes()),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
         }
-        TextButton(onClick = onUndo) {
-            Text(stringResource(R.string.scan_undo))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        action?.invoke()
+    }
+}
+
+/** Below the auto-log threshold: say so, and let the user decide. */
+@Composable
+private fun NotSureLine(onLog: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Text(
+            text = stringResource(R.string.scan_not_sure),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Button(onClick = onLog) {
+            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(Spacing.xs))
+            Text(stringResource(R.string.scan_log_it))
         }
     }
 }
@@ -660,9 +801,9 @@ private fun UndoRow(
  * The level-up celebration (SCRUM-62).
  *
  * A modal rather than a snackbar: crossing a tier is the payoff the whole ladder
- * exists to deliver, and a snackbar sliding in under the bottom bar while the
- * camera keeps running is easy to miss -- the one thing a reward must not be. It
- * is also the only dialog on the Scan tab, so it never competes for attention.
+ * exists to deliver, and a snackbar sliding in while the camera keeps running
+ * is easy to miss -- the one thing a reward must not be. In the reward accent,
+ * which nothing else on this tab uses, so it cannot be mistaken for a bin.
  *
  * The trophy scales in instead of arriving with the dialog's default fade,
  * because the movement is what reads as a celebration.
@@ -682,55 +823,51 @@ private fun LevelUpDialog(
     // Flipped from an effect rather than at composition so the first frame is
     // drawn at the small value; setting it inline would leave nothing to animate.
     LaunchedEffect(tier) { settled = true }
+    val colors = EcoSortTheme.colors
 
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         icon = {
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.EmojiEvents,
-                    contentDescription = stringResource(R.string.level_up_icon_desc),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(36.dp),
-                )
-            }
+            TrophyIllustration(
+                size = 112.dp,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+            )
         },
         title = {
             Text(
                 text = stringResource(R.string.level_up_title),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center,
             )
         },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(
                         R.string.level_up_body,
                         tier.level,
                         stringResource(tier.titleRes),
                     ),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(Spacing.lg))
                 TierLadder(reachedLevel = tier.level)
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.reward,
+                    contentColor = colors.onReward,
+                ),
+            ) {
                 Text(stringResource(R.string.level_up_confirm))
             }
         },
@@ -741,13 +878,14 @@ private fun LevelUpDialog(
  * The five rungs as dots, lit up to [reachedLevel].
  *
  * Says where on the ladder the user landed, not only that they moved -- showing
- * the two rungs still dark is what makes the next promotion worth chasing.
+ * the rungs still dark is what makes the next promotion worth chasing.
  */
 @Composable
 private fun TierLadder(reachedLevel: Int, modifier: Modifier = Modifier) {
+    val reward = EcoSortTheme.colors.reward
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GamificationTier.entries.forEach { entry ->
@@ -755,28 +893,23 @@ private fun TierLadder(reachedLevel: Int, modifier: Modifier = Modifier) {
                 modifier = Modifier
                     // The rung just reached is the largest, so the row has a
                     // single obvious focus instead of five equal marks.
-                    .size(if (entry.level == reachedLevel) 12.dp else 8.dp)
+                    .size(if (entry.level == reachedLevel) 16.dp else 10.dp)
                     .clip(CircleShape)
                     .background(
-                        if (entry.level <= reachedLevel) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
+                        if (entry.level <= reachedLevel) reward else MaterialTheme.colorScheme.surfaceContainerHighest,
                     ),
             )
         }
     }
 }
 
+/** Rounded only where the camera meets the panel; the top runs under the status bar. */
+private val CameraShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 
+/** Enough for the answer block and one status line without scrolling. */
+private val PanelMinHeight: Dp = 232.dp
 
-/**
- * Height of the results area under the viewfinder.
- *
- * Fixed, not derived from how many detections there are -- that is the
- * whole point (SCRUM-104). One detection card is about 130dp, so this shows
- * one comfortably and the top of the next, which is what makes it read as a
- * scrollable list rather than as content cut off.
- */
-private val DETECTION_AREA_HEIGHT = 168.dp
+private val TopScrimHeight: Dp = 140.dp
+
+/** Text and icons on the white selected segment and the white debug button. */
+private val OnWhite = Color(0xFF1A1C1A)

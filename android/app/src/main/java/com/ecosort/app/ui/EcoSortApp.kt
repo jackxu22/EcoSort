@@ -102,9 +102,16 @@ fun EcoSortApp() {
             }
         },
     ) { innerPadding ->
+        // Scan runs its camera up under the status bar, so it takes only the
+        // bottom inset; everything else keeps the full inner padding.
+        val drawsUnderStatusBar = currentTopLevel == TopLevelDestination.SCAN
         EcoSortNavHost(
             navController = navController,
-            modifier = Modifier.padding(innerPadding),
+            modifier = if (drawsUnderStatusBar) {
+                Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+            } else {
+                Modifier.padding(innerPadding)
+            },
         )
     }
 }

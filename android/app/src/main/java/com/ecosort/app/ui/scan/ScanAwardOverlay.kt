@@ -11,7 +11,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -22,10 +24,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ecosort.app.R
+import com.ecosort.app.ui.theme.BrandFontFamily
+import com.ecosort.app.ui.theme.LightReward
 
 /**
  * The payoff at the moment of the action (WBS 2.5.4): the viewfinder flashes
- * green and the points float up off the object that earned them.
+ * and the XP floats up off the object that earned it, on a pill in the reward
+ * accent -- the one colour on this screen that never means a bin.
  *
  * This is Goal G2's whole premise -- the reward has to land *when* the scan
  * does, on the thing that was scanned, or it stops reading as a consequence of
@@ -83,7 +88,8 @@ fun ScanAwardOverlay(
 data class SequencedAward(val sequence: Long, val award: ScanAward)
 
 /**
- * A single green wash over the viewfinder, brightest at the start.
+ * A single white wash over the viewfinder, brightest at the start -- a shutter,
+ * not a colour. It used to be green, which now means glass.
  *
  * Deliberately brief and deliberately weak: this sits on top of a live camera
  * feed the user is still aiming, and anything stronger would hide the very
@@ -100,7 +106,7 @@ private fun FlashLayer(trigger: Long, modifier: Modifier = Modifier) {
 
     Canvas(modifier) {
         if (alpha.value <= 0f) return@Canvas
-        drawRect(color = AwardGreen.copy(alpha = alpha.value), size = size)
+        drawRect(color = Color.White.copy(alpha = alpha.value), size = size)
     }
 }
 
@@ -131,7 +137,7 @@ private fun PointsLayer(
 
         val measured = textMeasurer.measure(
             text = label,
-            style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+            style = TextStyle(fontFamily = BrandFontFamily, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold),
         )
         val fit = PreviewFit.of(frameWidth, frameHeight, size.width, size.height)
         val box = award.award.boundingBox
@@ -150,13 +156,22 @@ private fun PointsLayer(
         }
         if (alpha <= 0f) return@Canvas
 
+        val padH = 10.dp.toPx()
+        val padV = 4.dp.toPx()
+        val pillWidth = measured.size.width + padH * 2
+        val pillHeight = measured.size.height + padV * 2
+        val pillLeft = centreX - pillWidth / 2f
+        val pillTop = startY - pillHeight - travelled
+        drawRoundRect(
+            color = AwardPill.copy(alpha = alpha),
+            topLeft = Offset(pillLeft, pillTop),
+            size = Size(pillWidth, pillHeight),
+            cornerRadius = CornerRadius(pillHeight / 2f),
+        )
         drawText(
             textLayoutResult = measured,
-            color = AwardGreen.copy(alpha = alpha),
-            topLeft = Offset(
-                x = centreX - measured.size.width / 2f,
-                y = startY - measured.size.height - travelled,
-            ),
+            color = Color.White.copy(alpha = alpha),
+            topLeft = Offset(pillLeft + padH, pillTop + padV),
         )
     }
 }
@@ -183,11 +198,11 @@ private fun Context.animatorDurationScale(): Float =
     Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
 
 /**
- * The one green both halves share, and the same green the "Logged" chip uses
- * in [DetectionOverlay]. Fixed rather than themed for the same reason: it is
- * drawn over live camera output, which is any colour and any brightness.
+ * The reward accent's light value, fixed rather than themed: this is drawn over
+ * live camera output, which is any colour and any brightness, and white text on
+ * it holds up on all of them.
  */
-private val AwardGreen = Color(0xFF388E3C)
+private val AwardPill = LightReward
 
 private const val FLASH_MILLIS = 320
 private const val FLASH_PEAK_ALPHA = 0.28f
