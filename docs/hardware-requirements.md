@@ -32,7 +32,7 @@ not to produce numbers.
 
 | ID | Requirement | Status |
 |----|-------------|--------|
-| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.885** by ultralytics' standard protocol, **0.830** as the app runs the shipped model — 9 of 11 classes. Clears the bar by the first, misses it by the second, on a test set that is not the one the bar was written against; read NFR1 below before quoting either |
+| NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.880** by ultralytics' standard protocol, **0.811** as the app runs the shipped model — all 10 classes. Clears the bar by the first, misses it by the second, on a test set that is not the one the bar was written against; read NFR1 below before quoting either |
 | NFR2 | Performance: ≥30 FPS camera preview with ≥15 FPS inference (frame-skip) on the reference device | inference **~15 FPS, met**; preview rate not measured |
 | NFR3 | Responsiveness: ≤3 s from app launch to first inference | not measured |
 
@@ -77,26 +77,27 @@ The readout covers the inference half only. The preview rate has to be counted
 where the frames arrive, in `WasteImageAnalyzer.analyze()`, before sampling
 discards half of them.
 
-### NFR1 — 0.885 by the standard protocol, 0.830 as the app runs it
+### NFR1 — 0.880 by the standard protocol, 0.811 as the app runs it
 
-`models/0.1.0/model_card.json` records `heldout_map50` **0.885** and
-`heldout_map50_95` 0.729 (run `yolo26n_320-8`, 2026-09-23), scored over **9 of
-the 11 classes**. `fruit` and `food_waste` have no held-out instances because
-the carve deliberately skipped them — their labels have never been reviewed and
-whether the classes survive is undecided — so they are absent from the average
-rather than scored zero in it.
+`models/0.1.0/model_card.json` records `heldout_map50` **0.880** and
+`heldout_map50_95` 0.740 (run `yolo26n_320-9`, 2026-09-26), scored over **all
+10 classes** of `classes.yaml` 0.9.0 on 839 reviewed held-out images. Organic
+was set aside that day and `battery` added; see README.md for what that does to
+any comparison with the previous figures.
 
 **That is the `.pt` through ultralytics' validator. The file the phone runs
-scores 0.830** on the same 797 images, measured by `score_litert.py` the way
+scores 0.811** on the same 839 images, measured by `score_litert.py` the way
 the app runs it ([ADR 0005](decisions/0005-full-int8-measured.md)):
 
 | | mAP50 | mAP50-95 |
 |---|---|---|
-| `.pt`, ultralytics val — the model card, `09_eval_heldout.py` | 0.885 | 0.729 |
-| shipped w8a32 `.tflite`, as the app runs it — `score_litert.py` | **0.830** | 0.680 |
+| `.pt`, ultralytics val — the model card, `09_eval_heldout.py` | 0.880 | 0.740 |
+| shipped w8a32 `.tflite`, as the app runs it — `score_litert.py` | **0.811** | 0.679 |
 
-None of the gap is quantization, and none of it is the model. Taken apart on
-the `.pt`, one change at a time:
+None of the gap is quantization, and none of it is the model. It was taken
+apart on the previous model, `yolo26n_320-8` on 797 images, one change at a
+time; the steps are properties of the export and do not depend on which
+weights go through it:
 
 | protocol | mAP50 |
 |---|---|
@@ -114,10 +115,10 @@ one box count once for every class it scores, and keeps boxes down to conf
 
 **Which number NFR1 means is a decision for the team, not a measurement.** The
 requirement says "mAP@50 on the held-out test set" and names no protocol.
-0.885 is the convention every published YOLO figure follows, and the one to
-use against the literature. 0.830 is what someone using the app gets on this
-set. Quote the one that fits the claim, and name it; quoting 0.885 as the app's
-accuracy overstates it by 0.055.
+0.880 is the convention every published YOLO figure follows, and the one to
+use against the literature. 0.811 is what someone using the app gets on this
+set. Quote the one that fits the claim, and name it; quoting 0.880 as the app's
+accuracy overstates it by 0.069.
 
 **Do not report "NFR1 met" without the sentence that follows it.** The standard
 figure crossed 0.85 at the same moment the test set changed, and most of the
@@ -129,15 +130,17 @@ movement is the test set:
   alone went 0.534 → 0.824 on that change, against a measured recall of 83% on
   single-box images and 28% on crowded ones — the model did not improve, the
   question did.
-- it covers 9 classes, not 11, and the two left out were the two worst.
+- it covered 9 classes then, not 11, and the two left out were the two worst;
+  it covers 10 now, organic set aside and `battery` added, which scores 0.973
+  on 40 images from one source.
 - `food_can`'s labels were corrected: 615 drink cans that used to be scored
   under it are `aluminum_can` now.
 
 No comparison with the earlier 0.6259 is available in either direction: each
 model trained on images in the other's held-out set. What the numbers support
 is a narrower claim than NFR1 as written — **on one object, correctly
-labelled, large enough to see, the model reaches 0.885 over nine classes by
-the standard protocol, and 0.830 as the app runs it** — and the honest gap is
+labelled, large enough to see, the model reaches 0.880 over ten classes by
+the standard protocol, and 0.811 as the app runs it** — and the honest gap is
 that no test set in this project was shot on the reference device at all. See
 README.md, "Where the model stands".
 
