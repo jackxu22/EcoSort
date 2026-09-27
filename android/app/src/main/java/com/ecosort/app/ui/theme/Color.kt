@@ -76,3 +76,23 @@ val DarkSurfaceContainerLow = Color(0xFF181D19)
 val DarkSurfaceContainer = Color(0xFF1C211D)
 val DarkSurfaceContainerHigh = Color(0xFF262C27)
 val DarkSurfaceContainerHighest = Color(0xFF313732)
+
+// Reward accent -- XP, streaks, the challenge, level-ups. Violet because it is
+// the one hue the five disposal streams leave free (blue, yellow, grey, green,
+// orange): a reward must never be mistaken for a bin.
+val LightReward = Color(0xFF6B4EE6)
+val LightOnReward = Color(0xFFFFFFFF)
+val LightRewardContainer = Color(0xFFE8E0FF)
+val LightOnRewardContainer = Color(0xFF22005D)
+
+val DarkReward = Color(0xFFC8BCFF)
+val DarkOnReward = Color(0xFF32168F)
+val DarkRewardContainer = Color(0xFF4A30B4)
+val DarkOnRewardContainer = Color(0xFFE8E0FF)
+
+// Brand hero gradient, deep forest to a lighter leaf; used on the one hero
+// block a screen may have (the Impact profile, the Learn challenge card).
+val LightHeroStart = Color(0xFF1B4D36)
+val LightHeroEnd = Color(0xFF3F8F66)
+val DarkHeroStart = Color(0xFF0E2F20)
+val DarkHeroEnd = Color(0xFF2A6B4A)

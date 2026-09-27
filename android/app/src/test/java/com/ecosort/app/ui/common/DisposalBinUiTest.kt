@@ -3,6 +3,8 @@ package com.ecosort.app.ui.common
 import androidx.compose.ui.graphics.Color
 import com.ecosort.app.R
 import com.ecosort.app.model.WasteCategory
+import com.ecosort.app.ui.theme.DarkStreamPalette
+import com.ecosort.app.ui.theme.StreamColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -81,10 +83,31 @@ class DisposalBinUiTest {
     fun everyBinCarriesItsDesignatedColour() {
         assertEquals(Color(0xFF1E88E5), DisposalBin.PAPER.tagColor())
         assertEquals(Color(0xFFF9A825), DisposalBin.PLASTIC.tagColor())
-        assertEquals(Color(0xFF546E7A), DisposalBin.METAL.tagColor())
-        assertEquals(Color(0xFF00897B), DisposalBin.GLASS.tagColor())
-        assertEquals(Color(0xFFD84315), DisposalBin.E_WASTE.tagColor())
+        assertEquals(Color(0xFF607D8B), DisposalBin.METAL.tagColor())
+        assertEquals(Color(0xFF43A047), DisposalBin.GLASS.tagColor())
+        assertEquals(Color(0xFFE8590C), DisposalBin.E_WASTE.tagColor())
         assertEquals(Color(0xFF757575), DisposalBin.GENERAL.tagColor())
+    }
+
+    /**
+     * The box the overlay draws round an object and the bin it says the object
+     * goes in are one colour. They were two palettes once, and a plastic bottle
+     * got a blue box with a yellow bin badge.
+     */
+    @Test
+    fun aCategoryTakesItsBinsColour() {
+        for (category in WasteCategory.entries) {
+            assertEquals(category.disposalBin().tagColor(), category.markerColor())
+        }
+    }
+
+    /** Dark mode keeps every stream apart too, as a stroke and as a fill. */
+    @Test
+    fun theDarkPaletteKeepsTheStreamsDistinct() {
+        for (role in listOf<(StreamColors) -> Color>({ it.accent }, { it.container })) {
+            val colours = DisposalBin.entries.map { role(DarkStreamPalette.of(it)) }
+            assertEquals(colours.size, colours.distinct().size)
+        }
     }
 
     /** Every bin needs a colour and a glyph, or the AR badge draws a blank. */

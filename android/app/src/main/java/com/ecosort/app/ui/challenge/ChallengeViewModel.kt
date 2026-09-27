@@ -12,7 +12,7 @@ import com.ecosort.app.data.LeaderboardRepository
 import com.ecosort.app.data.UserRepository
 import com.ecosort.app.model.WasteCategory
 import java.time.Clock
-import java.util.Locale
+import com.ecosort.app.ui.common.toDisplayLabel
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -150,12 +150,7 @@ class ChallengeViewModel(
 
     /** "plastic_bottle" -> "Plastic Bottle"; a bare category label passes through unchanged. */
     private fun itemLabelFor(category: WasteCategory): String =
-        randomModelLabel(category)
-            .split('_', ' ')
-            .filter { it.isNotBlank() }
-            .joinToString(" ") { word ->
-                word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
-            }
+        randomModelLabel(category).toDisplayLabel()
 
     /**
      * Submits the run's score, but only if [LeaderboardRepository.submitScore]

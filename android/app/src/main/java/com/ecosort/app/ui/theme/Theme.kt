@@ -8,6 +8,12 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val LightColorScheme = lightColorScheme(
@@ -84,6 +90,55 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerHighest = DarkSurfaceContainerHighest,
 )
 
+/**
+ * The brand colours Material's [androidx.compose.material3.ColorScheme] has no
+ * slot for: the disposal streams, the reward accent and the hero gradient.
+ * Read through [EcoSortTheme.colors].
+ */
+@Immutable
+data class EcoSortColors(
+    val streams: StreamPalette,
+    val reward: Color,
+    val onReward: Color,
+    val rewardContainer: Color,
+    val onRewardContainer: Color,
+    val heroStart: Color,
+    val heroEnd: Color,
+) {
+    /** The hero block's background, diagonal so it reads as a surface, not a stripe. */
+    val heroBrush: Brush get() = Brush.linearGradient(listOf(heroStart, heroEnd))
+}
+
+private val LightEcoSortColors = EcoSortColors(
+    streams = LightStreamPalette,
+    reward = LightReward,
+    onReward = LightOnReward,
+    rewardContainer = LightRewardContainer,
+    onRewardContainer = LightOnRewardContainer,
+    heroStart = LightHeroStart,
+    heroEnd = LightHeroEnd,
+)
+
+private val DarkEcoSortColors = EcoSortColors(
+    streams = DarkStreamPalette,
+    reward = DarkReward,
+    onReward = DarkOnReward,
+    rewardContainer = DarkRewardContainer,
+    onRewardContainer = DarkOnRewardContainer,
+    heroStart = DarkHeroStart,
+    heroEnd = DarkHeroEnd,
+)
+
+private val LocalEcoSortColors = staticCompositionLocalOf { LightEcoSortColors }
+
+/** Access to the brand colours, alongside [MaterialTheme]'s own. */
+object EcoSortTheme {
+    val colors: EcoSortColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalEcoSortColors.current
+}
+
 @Composable
 fun EcoSortTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -101,10 +156,14 @@ fun EcoSortTheme(
         else -> LightColorScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        shapes = EcoSortShapes,
-        content = content,
-    )
+    CompositionLocalProvider(
+        LocalEcoSortColors provides if (darkTheme) DarkEcoSortColors else LightEcoSortColors,
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            shapes = EcoSortShapes,
+            content = content,
+        )
+    }
 }

@@ -7,8 +7,8 @@ import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.DisposalBin
 import com.ecosort.app.ui.common.disposalBin
+import com.ecosort.app.ui.common.toDisplayLabel
 import java.time.Instant
-import java.util.Locale
 
 /**
  * Read-model types for the History & Stats tab (WBS 2.6 / 2.7), plus the
@@ -121,10 +121,3 @@ fun ScanRecord.toMockItem(): MockScanItem = MockScanItem(
     bin = category.disposalBin(),
     wasCorrect = correctness,
 )
-
-/** "plastic_bottle" -> "Plastic Bottle"; already-title-cased category labels pass through unchanged. */
-private fun String.toDisplayLabel(): String = split('_', ' ')
-    .filter { it.isNotBlank() }
-    .joinToString(" ") { word ->
-        word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
-    }

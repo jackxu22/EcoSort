@@ -8,10 +8,16 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.WineBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ecosort.app.R
 import com.ecosort.app.model.WasteCategory
+import com.ecosort.app.ui.theme.EcoSortTheme
+import com.ecosort.app.ui.theme.LightStreamPalette
+import com.ecosort.app.ui.theme.StreamColors
+import com.ecosort.app.ui.theme.StreamPalette
 
 /**
  * Where an item goes, and how that is shown (WBS 2.3.4, SCRUM-51).
@@ -48,14 +54,32 @@ enum class DisposalBin(@param:StringRes val labelRes: Int) {
     GENERAL(R.string.history_bin_general),
 }
 
-/** Tag colour per disposal stream; mid-tones that read on both themes. */
-fun DisposalBin.tagColor(): Color = when (this) {
-    DisposalBin.PAPER -> Color(0xFF1E88E5)
-    DisposalBin.PLASTIC -> Color(0xFFF9A825)
-    DisposalBin.METAL -> Color(0xFF546E7A)
-    DisposalBin.GLASS -> Color(0xFF00897B)
-    DisposalBin.E_WASTE -> Color(0xFFD84315)
-    DisposalBin.GENERAL -> Color(0xFF757575)
+/**
+ * The stream's colours for the current theme -- filled blocks, discs, tags.
+ * See [StreamColors] for which of the three to use where.
+ */
+@Composable
+@ReadOnlyComposable
+fun DisposalBin.streamColors(): StreamColors = EcoSortTheme.colors.streams.of(this)
+
+/**
+ * The stream's mid-tone accent, the same in both themes.
+ *
+ * Not composable on purpose: the AR overlay draws inside a `Canvas` over live
+ * camera output, where neither the theme nor a composition is available, and
+ * where a colour that shifted with dark mode would be wrong anyway. This is the
+ * light palette's accent, which is chosen to hold up on any background.
+ */
+fun DisposalBin.tagColor(): Color = LightStreamPalette.of(this).accent
+
+/** One palette lookup, so a new bin cannot be added without a colour. */
+fun StreamPalette.of(bin: DisposalBin): StreamColors = when (bin) {
+    DisposalBin.PAPER -> paper
+    DisposalBin.PLASTIC -> plastic
+    DisposalBin.METAL -> metal
+    DisposalBin.GLASS -> glass
+    DisposalBin.E_WASTE -> eWaste
+    DisposalBin.GENERAL -> general
 }
 
 /**

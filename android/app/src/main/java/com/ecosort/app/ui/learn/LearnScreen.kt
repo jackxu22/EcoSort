@@ -1,5 +1,6 @@
 package com.ecosort.app.ui.learn
 
+import com.ecosort.app.ui.common.ScreenHeader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,8 @@ fun LearnScreen(
             .padding(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
+        ScreenHeader(title = stringResource(R.string.destination_learn))
+
         ChallengeEntryCard(
             onStartChallenge = onNavigateToChallenge,
             onViewLeaderboard = onNavigateToLeaderboard,

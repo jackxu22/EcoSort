@@ -1,5 +1,6 @@
 package com.ecosort.app.ui.impact
 
+import com.ecosort.app.ui.common.ScreenHeader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +93,9 @@ fun ImpactScreen(
         contentPadding = PaddingValues(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
+        item(key = "header") {
+            ScreenHeader(title = stringResource(R.string.destination_impact))
+        }
         item(key = "profile") {
             ProfileHeader(
                 userState = uiState.userState,

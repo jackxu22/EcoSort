@@ -50,22 +50,30 @@ fun EcoSortApp() {
     val titleRes = when (currentDestination?.route) {
         LearnDestinations.CHALLENGE -> R.string.challenge_entry_title
         LearnDestinations.LEADERBOARD -> R.string.leaderboard_title
-        else -> currentTopLevel?.labelRes ?: R.string.app_name
+        else -> R.string.app_name
     }
+
+    // Only pushed screens get a top bar, and it is there for the back arrow.
+    // The four tabs draw their own title in the content (ScreenHeader): a bar
+    // that repeated the name of the tab just tapped cost 64dp on every screen,
+    // most of all on Scan, where the camera needs the room. With no top bar the
+    // Scaffold's inner padding carries the status-bar inset instead.
+    // `currentDestination != null`: before the graph resolves its start
+    // destination on a cold launch, currentTopLevel is null too, and the bar
+    // would flash over Scan for a frame.
+    val showTopBar = !isAuthScreen && currentDestination != null && currentTopLevel == null
 
     Scaffold(
         topBar = {
-            if (!isAuthScreen) {
+            if (showTopBar) {
                 CenterAlignedTopAppBar(
                     title = { Text(stringResource(titleRes)) },
                     navigationIcon = {
-                        if (currentTopLevel == null) {
-                            IconButton(onClick = { navController.popBackStack() }) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = stringResource(R.string.nav_back),
-                                )
-                            }
+                        IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.nav_back),
+                            )
                         }
                     },
                 )

@@ -1,5 +1,6 @@
 package com.ecosort.app.ui.history
 
+import com.ecosort.app.ui.common.ScreenHeader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -98,6 +99,9 @@ fun HistoryScreen(
         contentPadding = PaddingValues(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
+        item(key = "header") {
+            ScreenHeader(title = stringResource(R.string.destination_history))
+        }
         item(key = "filters") {
             TimeWindowChips(
                 selected = selectedFilter,

@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.WineBar
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +24,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ecosort.app.R
 import com.ecosort.app.model.WasteCategory
+import com.ecosort.app.ui.theme.StreamColors
+import java.util.Locale
 
 @StringRes
 fun WasteCategory.displayNameRes(): Int = when (this) {
@@ -44,41 +47,57 @@ fun WasteCategory.icon(): ImageVector = when (this) {
 }
 
 /**
- * Marker color for overlay boxes, icons and progress bars. Mid-tones chosen to
- * stay legible on both the light and dark surface, so there is one set for
- * both themes.
+ * The category's stream accent -- overlay boxes, bars, glyphs on a neutral
+ * surface. A category has no colour of its own any more: it takes its bin's, so
+ * the box around an object and the badge that says where it goes can never
+ * disagree again (see [StreamColors]).
  */
-fun WasteCategory.markerColor(): Color = when (this) {
-    WasteCategory.PAPER -> Color(0xFF8D6E63)
-    WasteCategory.PLASTIC -> Color(0xFF1E88E5)
-    WasteCategory.METAL -> Color(0xFF607D8B)
-    WasteCategory.GLASS -> Color(0xFF00897B)
-    WasteCategory.E_WASTE -> Color(0xFFE64A19)
-    WasteCategory.UNKNOWN -> Color(0xFF757575)
-}
+fun WasteCategory.markerColor(): Color = disposalBin().tagColor()
 
-/** Category icon in a tinted circle — the shared list/card leading element. */
+/** The category's stream colours for the current theme. */
+@Composable
+@ReadOnlyComposable
+fun WasteCategory.streamColors(): StreamColors = disposalBin().streamColors()
+
+/**
+ * Category glyph in a disc of its stream's container colour -- the shared
+ * leading element for lists and cards. The glyph takes `onContainer` rather
+ * than the accent: plastic's yellow on a pale yellow disc is unreadable.
+ */
 @Composable
 fun CategoryDisc(
     category: WasteCategory,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
 ) {
+    val colors = category.streamColors()
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(category.markerColor().copy(alpha = 0.16f)),
+            .background(colors.container),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = category.icon(),
             contentDescription = null,
-            tint = category.markerColor(),
+            tint = colors.onContainer,
             modifier = Modifier.size(size * 0.55f),
         )
     }
 }
+
+/**
+ * A model label as a person would read it: `plastic_food_container` ->
+ * "Plastic Food Container". Category labels pass through the same way
+ * ("plastic" -> "Plastic"), which is what rows written before the LiteRT swap
+ * contain. The one formatter for History, the Scan overlay and the Challenge.
+ */
+fun String.toDisplayLabel(): String = split('_', ' ')
+    .filter { it.isNotBlank() }
+    .joinToString(" ") { word ->
+        word.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+    }
 
 /**
  * Where the item belongs. Shown on Learn.
