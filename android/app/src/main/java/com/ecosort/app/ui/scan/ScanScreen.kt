@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,6 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,6 +107,7 @@ import com.ecosort.app.ui.common.streamColors
 import com.ecosort.app.ui.common.toDisplayLabel
 import com.ecosort.app.ui.theme.EcoSortTheme
 import com.ecosort.app.ui.theme.Spacing
+import kotlin.math.roundToInt
 
 /**
  * The Scan tab: the camera, and under it the answer.
@@ -377,6 +383,7 @@ fun ScanScreen(
                         focused = focused,
                         detections = uiState.detections,
                         pendingUndo = uiState.pendingUndos.lastOrNull(),
+                        minConfidence = uiState.minConfidence,
                         onChoose = { chosenTrackId = it },
                         onLog = viewModel::saveDetection,
                         onUndo = viewModel::undoSave,
@@ -581,6 +588,7 @@ private fun AnswerPanel(
     focused: TrackedDetection?,
     detections: List<TrackedDetection>,
     pendingUndo: ScanRecord?,
+    minConfidence: Float,
     onChoose: (Int) -> Unit,
     onLog: (TrackedDetection) -> Unit,
     onUndo: (ScanRecord) -> Unit,
@@ -609,6 +617,17 @@ private fun AnswerPanel(
             label = "answer",
         ) { subject ->
             if (subject == null) IdleAnswer() else BinAnswer(subject)
+        }
+
+        // Outside the animated block: the number moves every frame, and the
+        // block should only animate when the object itself changes.
+        if (focused != null) {
+            ConfidenceMeter(
+                confidence = focused.confidence,
+                boxThreshold = minConfidence,
+                autoLogThreshold = ScanViewModel.CONFIDENCE_THRESHOLD,
+                accent = focused.category.streamColors().accent,
+            )
         }
 
         if (pendingUndo != null) {
@@ -700,6 +719,80 @@ private fun BinAnswer(subject: PanelSubject) {
                 Spacer(Modifier.height(Spacing.sm))
                 Text(text = stringResource(subject.category.binHintRes()), style = MaterialTheme.typography.bodyMedium)
             }
+        }
+    }
+}
+
+/**
+ * How sure the model is, and where that sits between the two thresholds that
+ * decide what the app does: a box appears from [boxThreshold] (the model
+ * card's floor), and the object logs itself from [autoLogThreshold]. Between
+ * the two the box is dashed and logging is the user's call.
+ *
+ * Secondary to the bin on purpose -- small type under the answer, not a
+ * headline -- but always there, so the hybrid rule can be seen and not only
+ * felt.
+ */
+@Composable
+private fun ConfidenceMeter(
+    confidence: Float,
+    boxThreshold: Float,
+    autoLogThreshold: Float,
+    accent: Color,
+) {
+    val track = MaterialTheme.colorScheme.surfaceContainerHighest
+    val tick = MaterialTheme.colorScheme.onSurfaceVariant
+    val shown by animateFloatAsState(confidence, tween(150), label = "confidence")
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.scan_confidence_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(R.string.scan_percent, (confidence * 100).roundToInt()),
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp),
+        ) {
+            val barHeight = 6.dp.toPx()
+            val top = (size.height - barHeight) / 2f
+            val radius = CornerRadius(barHeight / 2f)
+            drawRoundRect(track, Offset(0f, top), Size(size.width, barHeight), radius)
+            drawRoundRect(accent, Offset(0f, top), Size(size.width * shown.coerceIn(0f, 1f), barHeight), radius)
+            for (threshold in listOf(boxThreshold, autoLogThreshold)) {
+                if (threshold <= 0f) continue
+                val x = size.width * threshold
+                drawLine(tick, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
+            }
+        }
+        // Each label hangs from its own tick: the box one to the right of it,
+        // the auto-log one to the left, so neither runs off the edge.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val width = maxWidth
+            if (boxThreshold > 0f) {
+                Text(
+                    text = stringResource(R.string.scan_threshold_box, (boxThreshold * 100).roundToInt()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tick,
+                    modifier = Modifier.offset(x = width * boxThreshold),
+                )
+            }
+            Text(
+                text = stringResource(R.string.scan_threshold_autolog, (autoLogThreshold * 100).roundToInt()),
+                style = MaterialTheme.typography.labelSmall,
+                color = tick,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = width * (1f - autoLogThreshold)),
+            )
         }
     }
 }

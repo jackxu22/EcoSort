@@ -173,6 +173,12 @@ data class ScanUiState(
      * disabled as confidence wobbled around the threshold.
      */
     val canFreezeScene: Boolean = false,
+    /**
+     * The detector's confidence floor -- where a box first appears. Fixed for
+     * the life of the detector; carried here so the screen can draw it next to
+     * [ScanViewModel.CONFIDENCE_THRESHOLD] without reaching for the detector.
+     */
+    val minConfidence: Float = 0f,
 ) {
     /** Boxes currently on screen, which is what the badge reports. */
     val detectionCount: Int get() = detections.size
@@ -188,7 +194,7 @@ class ScanViewModel(
     private val tracker: BoxTracker = BoxTracker(),
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ScanUiState())
+    private val _uiState = MutableStateFlow(ScanUiState(minConfidence = detector.minConfidence))
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
 
     /**

@@ -39,6 +39,7 @@ class LiteRtWasteDetector private constructor(
     private val card: ModelCard,
     private val decoder: DetectionDecoder,
     private val dispatcher: CoroutineDispatcher,
+    override val minConfidence: Float,
 ) : WasteDetector {
 
     override val modelVersion: String = card.version
@@ -163,14 +164,18 @@ class LiteRtWasteDetector private constructor(
                 )
             }
 
+            val decoderThreshold = confidenceThreshold ?: card.output.confThreshold
             return LiteRtWasteDetector(
                 interpreter = interpreter,
                 card = card,
                 decoder = DetectionDecoder(
                     labels = labels,
-                    confidenceThreshold = confidenceThreshold ?: card.output.confThreshold,
+                    confidenceThreshold = decoderThreshold,
                 ),
                 dispatcher = dispatcher,
+                // The graph drops everything under the card's value and the
+                // decoder everything under its own, so the stricter one wins.
+                minConfidence = maxOf(card.output.confThreshold, decoderThreshold),
             )
         }
 

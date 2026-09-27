@@ -50,8 +50,14 @@
     <string name="scan_not_sure">Not sure this is right. Take a closer look, or log it yourself.</string>
     <string name="scan_log_it">Log it</string>
     <string name="scan_hold_steady">Hold steady…</string>
-    <string name="scan_focus_hint">Tap a box to switch items</string>
     <string name="scan_total_logged">%1$d logged</string>
+    <!-- Confidence meter under the answer: the value, and the two thresholds
+         either side of it: where a box appears (the model card's floor) and
+         where an object logs itself (ScanViewModel.CONFIDENCE_THRESHOLD). -->
+    <string name="scan_confidence_label">Confidence</string>
+    <string name="scan_percent">%1$d%%</string>
+    <string name="scan_threshold_box">Box from %1$d%%</string>
+    <string name="scan_threshold_autolog">Auto-log from %1$d%%</string>
     <!-- Points floated off a logged object at the moment it scores (WBS 2.5.4). -->
     <string name="scan_award_points">+%1$d XP</string>
 
@@ -71,6 +77,8 @@
     <!-- Shown only once at least one Quiz answer has been judged. -->
     <string name="history_stat_accuracy_label">quiz accuracy</string>
     <string name="history_stat_accuracy_value">%1$s%%</string>
+    <!-- Under the item in a History row: the time, then the model's confidence. -->
+    <string name="history_row_meta">%1$s · %2$d%% confidence</string>
     <string name="history_quiz_right">Guessed right</string>
     <string name="history_quiz_wrong">Guessed wrong</string>
     <string name="history_bin_blue_paper">Blue Bin (Paper)</string>

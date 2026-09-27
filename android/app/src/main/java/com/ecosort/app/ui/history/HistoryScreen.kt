@@ -16,9 +16,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -51,6 +52,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * The combined History & Stats tab (WBS 2.6 / 2.7).
@@ -249,9 +251,8 @@ private fun Breakdown(state: CategoryBreakdownUiState) {
 }
 
 /**
- * One scan: what it was, when, and where it went. A Quiz answer carries its
- * outcome. No confidence figure -- it was the model's business, not the
- * user's, and the row is about what they did.
+ * One scan: what it was, when, how sure the model was, and where it went. A
+ * Quiz answer carries its outcome.
  */
 @Composable
 private fun ScanRow(item: MockScanItem, zone: ZoneId) {
@@ -273,14 +274,25 @@ private fun ScanRow(item: MockScanItem, zone: ZoneId) {
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
-                    text = timeFormatter.format(item.capturedAt.atZone(zone)),
+                    text = stringResource(
+                        R.string.history_row_meta,
+                        timeFormatter.format(item.capturedAt.atZone(zone)),
+                        (item.confidence * 100).roundToInt(),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // An icon, not a labelled pill: the line also carries the time
+                // and the confidence, and a pill squeezed to "✓ ..." there.
+                // The words stay, as the screen reader's description.
                 item.wasCorrect?.let { correct ->
-                    Pill(
-                        text = stringResource(if (correct) R.string.history_quiz_right else R.string.history_quiz_wrong),
-                        icon = if (correct) Icons.Filled.Check else Icons.Filled.Close,
+                    Icon(
+                        imageVector = if (correct) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+                        contentDescription = stringResource(
+                            if (correct) R.string.history_quiz_right else R.string.history_quiz_wrong,
+                        ),
+                        tint = if (correct) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
