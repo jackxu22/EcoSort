@@ -24,10 +24,16 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Firebase-backed [AuthRepository].
@@ -51,15 +57,12 @@ class FirebaseAuthRepository(
     context: Context,
     private val auth: FirebaseAuth,
     private val syncScheduler: SyncScheduler,
+    private val clearCredentialState: suspend () -> Unit =
+        credentialCleaner(context.applicationContext),
 ) : AuthRepository {
 
-    /**
-     * Application context only. The repository lives as long as the process, so
-     * capturing an [android.app.Activity] here would leak it for the whole
-     * session; [signOut] needs a context solely to reach the Android Credential
-     * Manager, and the application context is the correct, leak-free handle.
-     */
-    private val context: Context = context.applicationContext
+    /** Serialize session mutations, including sign-out's suspending cleanup. */
+    private val sessionMutex = Mutex()
 
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
     override val authState: StateFlow<AuthState> = _authState.asStateFlow()
@@ -67,34 +70,14 @@ class FirebaseAuthRepository(
     /**
      * Tracks the previous state so the listener can detect *transitions*
      * rather than re-emissions. FirebaseAuth invokes the listener once on
-     * registration and again on every change; without this guard a cold start
-     * with a persisted session would trigger a sync that `MainActivity.onStart`
-     * already requested, and a sign-out would cancel work twice.
+     * registration and again on every change. Operation completion also
+     * publishes state, so repeated callbacks must not enqueue duplicate syncs.
      */
     private var previousState: AuthState = AuthState.Loading
 
     init {
         auth.addAuthStateListener { firebaseAuth ->
-            val newState = mapAuthState(firebaseAuth.currentUser)
-            val oldState = previousState
-            previousState = newState
-            _authState.value = newState
-
-            when {
-                newState is AuthState.Authenticated && oldState !is AuthState.Authenticated -> {
-                    // A session just appeared (cold start with a persisted token,
-                    // a fresh sign-in, or an anonymous account that was linked).
-                    // Upload anything that accumulated offline and pull the
-                    // remote profile down.
-                    syncScheduler.requestSync()
-                }
-
-                newState is AuthState.Unauthenticated && oldState is AuthState.Authenticated -> {
-                    // The previous user's immediate sync chain must not run
-                    // against the new (absent) identity.
-                    syncScheduler.cancelSync()
-                }
-            }
+            publishAuthState(mapAuthState(firebaseAuth.currentUser))
         }
     }
 
@@ -106,70 +89,62 @@ class FirebaseAuthRepository(
     // ------------------------------------------------------------------
 
     override suspend fun signInWithEmail(email: String, password: String): Result<EcoSortUser> =
-        runCatching {
+        sessionOperation {
             val credential = EmailAuthProvider.getCredential(email, password)
             val user = linkOrSignIn(credential) {
                 auth.signInWithEmailAndPassword(email, password).await().user
                     ?: throw IllegalStateException("signInWithEmailAndPassword returned no user")
             }
             user.toEcoSortUser()
-        }.recoverCatching { throw it.toAuthException() }
+        }
 
     override suspend fun signUpWithEmail(email: String, password: String): Result<EcoSortUser> =
-        runCatching {
+        sessionOperation {
             val credential = EmailAuthProvider.getCredential(email, password)
             val user = linkOrSignIn(credential) {
                 auth.createUserWithEmailAndPassword(email, password).await().user
                     ?: throw IllegalStateException("createUserWithEmailAndPassword returned no user")
             }
             user.toEcoSortUser()
-        }.recoverCatching { throw it.toAuthException() }
+        }
 
     // ------------------------------------------------------------------
     // Anonymous
     // ------------------------------------------------------------------
 
     override suspend fun signInAnonymously(): Result<EcoSortUser> =
-        runCatching {
-            // Guest-deadlock recovery. "Continue as Guest" is reachable straight
-            // after a sign-out, and if that sign-out left a stale or partially
-            // detached user on FirebaseAuth -- the Credential Manager state and
-            // the Firebase session clear on different schedules -- a bare
-            // signInAnonymously can resolve against the lingering identity or
-            // fail to mint a fresh one, stranding the caller on a UID it cannot
-            // use. Detach whatever is there first so the anonymous sign-in below
-            // always starts clean and returns a brand-new UID.
-            //
-            // This path never links: linkOrSignIn is reserved for permanent
-            // account upgrades, and folding it in here is what would turn a
-            // fresh guest session into a reuse of the stale one.
-            if (auth.currentUser != null) {
-                Log.i(TAG, "Stale session present before anonymous sign-in; signing out first")
-                runCatching { auth.signOut() }
-                    .onFailure { Log.w(TAG, "signOut before anonymous sign-in failed", it) }
-                syncScheduler.cancelSync()
-            }
+        sessionOperation {
+            // Firebase reuses an existing anonymous user. Reset both Firebase
+            // and our cached state before asking it to mint a fresh identity.
+            // A failed detach must not fall through to anonymous sign-in.
+            clearFirebaseSession()
 
             val result = auth.signInAnonymously().await()
             val user = result.user
                 ?: throw IllegalStateException("signInAnonymously returned no user")
             user.toEcoSortUser()
-        }.recoverCatching { throw it.toAuthException() }
+        }
 
     // ------------------------------------------------------------------
     // Google (Credential Manager)
     // ------------------------------------------------------------------
 
     override suspend fun signInWithGoogle(context: Context): Result<EcoSortUser> =
-        runCatching {
-            val idToken = requestGoogleIdToken(context)
-            val credential = GoogleAuthProvider.getCredential(idToken, null)
-            val user = linkOrSignIn(credential) {
-                auth.signInWithCredential(credential).await().user
-                    ?: throw IllegalStateException("signInWithCredential returned no user")
+        authResult {
+            sessionMutex.withLock {
+                // Wait for any previous credential cleanup before opening the
+                // picker. The picker itself remains cancellable.
+                val idToken = requestGoogleIdToken(context)
+                completeSessionOperation {
+                    val credential = GoogleAuthProvider.getCredential(idToken, null)
+                    val user = linkOrSignIn(credential) {
+                        auth.signInWithCredential(credential).await().user
+                            ?: throw IllegalStateException("signInWithCredential returned no user")
+                    }
+                    user.toEcoSortUser()
+                }.getOrThrow()
             }
-            user.toEcoSortUser()
-        }.recoverCatching { throw it.toAuthException() }
+        }
 
     /**
      * Drives the Credential Manager bottom-sheet and extracts the Google ID
@@ -240,35 +215,66 @@ class FirebaseAuthRepository(
     // ------------------------------------------------------------------
 
     override suspend fun signOut() {
-        // Clear the Android Credential Manager's cached state first, and
-        // separately from Firebase. The two are independent: FirebaseAuth.signOut
-        // ends the Firebase session but leaves the OS-level credential (the
-        // Google account the picker last returned) in place, so switching
-        // accounts or dropping back to guest mode can silently re-present the
-        // previous user. Best-effort -- a failure here must never block the
-        // sign-out that follows.
-        runCatching {
-            CredentialManager.create(context)
-                .clearCredentialState(ClearCredentialStateRequest())
-        }.onFailure { Log.w(TAG, "Failed to clear CredentialManager state", it) }
+        sessionMutex.withLock {
+            // Navigation can cancel the caller as soon as Unauthenticated is
+            // emitted. Finish cleanup, but bound the external provider's wait.
+            withContext(NonCancellable) {
+                runCatching { clearFirebaseSession() }
+                    .onFailure { Log.w(TAG, "FirebaseAuth.signOut failed", it) }
+                runCatching {
+                    withTimeoutOrNull(CREDENTIAL_CLEAR_TIMEOUT_MS) {
+                        clearCredentialState()
+                    }
+                }.onFailure { Log.w(TAG, "Failed to clear CredentialManager state", it) }
+            }
+        }
+    }
 
-        runCatching { auth.signOut() }
-            .onFailure { Log.w(TAG, "FirebaseAuth.signOut failed", it) }
-
-        // The auth state listener fires synchronously inside auth.signOut() and
-        // already cancels the sync chain; this is the belt-and-braces call for
-        // the case where the listener was never registered (a test double).
-        syncScheduler.cancelSync()
-
-        // Guarantee the terminal state. The listener normally flips _authState
-        // to Unauthenticated, but if it never fired -- no listener attached, or
-        // signOut threw before detaching -- a lingering Authenticated here is
-        // exactly the stale state that deadlocks the next guest sign-in. Setting
-        // it explicitly makes the transition unconditional.
-        if (_authState.value !is AuthState.Unauthenticated) {
+    private fun clearFirebaseSession() {
+        try {
+            auth.signOut()
+            check(auth.currentUser == null) { "Firebase session was not cleared" }
+        } finally {
+            // Do not depend on the timing (or delivery) of an auth callback.
             previousState = AuthState.Unauthenticated
             _authState.value = AuthState.Unauthenticated
+            syncScheduler.cancelSync()
         }
+    }
+
+    private suspend fun sessionOperation(
+        operation: suspend () -> EcoSortUser,
+    ): Result<EcoSortUser> = sessionMutex.withLock {
+        completeSessionOperation(operation)
+    }
+
+    private suspend fun completeSessionOperation(
+        operation: suspend () -> EcoSortUser,
+    ): Result<EcoSortUser> = withContext(NonCancellable) {
+        // Cancelling Task.await does not cancel the Firebase request. Keep the
+        // lock until it finishes so a late result cannot undo a later sign-out.
+        authResult {
+            operation().also { publishAuthState(AuthState.Authenticated(it)) }
+        }
+    }
+
+    private suspend fun authResult(operation: suspend () -> EcoSortUser): Result<EcoSortUser> =
+        try {
+            Result.success(operation())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error.toAuthException())
+        }
+
+    private fun publishAuthState(newState: AuthState) {
+        val oldState = previousState
+        previousState = newState
+        _authState.value = newState
+        val oldUid = (oldState as? AuthState.Authenticated)?.user?.uid
+        val newUid = (newState as? AuthState.Authenticated)?.user?.uid
+        if (oldUid != null && oldUid != newUid) syncScheduler.cancelSync()
+        if (newUid != null && oldState != newState) syncScheduler.requestSync()
     }
 
     // ------------------------------------------------------------------
@@ -361,6 +367,13 @@ class FirebaseAuthRepository(
 
     private companion object {
         const val TAG = "EcoSort"
+        const val CREDENTIAL_CLEAR_TIMEOUT_MS = 5_000L
+
+        // Capture only the application context for this process-lived repository.
+        fun credentialCleaner(context: Context): suspend () -> Unit = {
+            CredentialManager.create(context)
+                .clearCredentialState(ClearCredentialStateRequest())
+        }
     }
 }
 

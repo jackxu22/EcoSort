@@ -33,7 +33,14 @@ data class AuthUiState(
     val authState: AuthState = AuthState.Loading,
     val isLoading: Boolean = false,
     @StringRes val errorMessageRes: Int? = null,
-)
+    val signInCompleted: Boolean = false,
+) {
+    // A restored guest session must stay on this screen to upgrade its account.
+    // Only a permanent session or an explicit successful action should leave it.
+    val shouldCloseAuthScreen: Boolean
+        get() = signInCompleted ||
+            (authState as? AuthState.Authenticated)?.user?.isAnonymous == false
+}
 
 /**
  * Drives the Login and Register screens.
@@ -72,7 +79,12 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
     }
 
     fun signInAnonymously() {
-        executeOperation { repository.signInAnonymously() }
+        executeOperation {
+            // Returning from the upgrade screen as a guest must keep the UID
+            // that owns this guest's scans, rather than create another account.
+            val guest = repository.currentUser?.takeIf { it.isAnonymous }
+            if (guest != null) Result.success(guest) else repository.signInAnonymously()
+        }
     }
 
     fun signOut() {
@@ -122,16 +134,22 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
      * to "something went wrong" in production.
      */
     private fun executeOperation(operation: suspend () -> Result<*>) {
-        _uiState.update { it.copy(isLoading = true, errorMessageRes = null) }
+        _uiState.update {
+            it.copy(isLoading = true, errorMessageRes = null, signInCompleted = false)
+        }
         viewModelScope.launch {
-            val result = operation()
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    errorMessageRes = result.exceptionOrNull()?.let { error ->
-                        mapErrorToMessage(error)
-                    },
-                )
+            try {
+                val result = operation()
+                _uiState.update {
+                    it.copy(
+                        signInCompleted = result.isSuccess,
+                        errorMessageRes = result.exceptionOrNull()?.let { error ->
+                            mapErrorToMessage(error)
+                        },
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
             }
         }
     }

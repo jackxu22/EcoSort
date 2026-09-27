@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
-import com.ecosort.app.model.AuthState
 import com.ecosort.app.ui.theme.Spacing
 
 /**
@@ -67,8 +66,8 @@ fun RegisterScreen(
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.authState) {
-        if (uiState.authState is AuthState.Authenticated) onAuthSuccess()
+    LaunchedEffect(uiState.shouldCloseAuthScreen) {
+        if (uiState.shouldCloseAuthScreen) onAuthSuccess()
     }
 
     Column(

@@ -23,9 +23,9 @@ import org.junit.Test
  * UID, the collision fallback that mints a new one, and the error envelope
  * every operation returns.
  *
- * [FirebaseAuthRepository] itself is covered by instrumented tests, because
- * `FirebaseAuth` and the Credential Manager sheet are Android-only. What is
- * tested here is the *contract* the ViewModels and the sync engine depend on.
+ * [FirebaseAuthRepositoryTest] covers production session recovery with mocked
+ * Firebase dependencies. This suite covers the contract the ViewModels and
+ * sync engine depend on.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthRepositoryTest {

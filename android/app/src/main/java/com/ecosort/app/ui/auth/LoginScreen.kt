@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
-import com.ecosort.app.model.AuthState
 import com.ecosort.app.ui.theme.Spacing
 
 /**
@@ -53,10 +52,9 @@ import com.ecosort.app.ui.theme.Spacing
  * blocks the Scan tab. A user who dismisses it without signing in keeps the
  * guest identity the ledger already resolved, and nothing is lost.
  *
- * [onAuthSuccess] is called when [AuthState.Authenticated] appears, which
- * covers both a fresh sign-in and a cold start where the session was already
- * persisted -- the screen pops itself rather than waiting for the user to
- * notice they are already signed in.
+ * Existing guests stay here so they can link a permanent account. The screen
+ * closes after an explicit successful sign-in (including Continue as Guest),
+ * or when a permanent account is already signed in.
  */
 @Composable
 fun LoginScreen(
@@ -72,10 +70,8 @@ fun LoginScreen(
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
-    // Pop as soon as a session exists. LaunchedEffect keyed on the state so a
-    // recomposition that does not change it does not re-fire.
-    LaunchedEffect(uiState.authState) {
-        if (uiState.authState is AuthState.Authenticated) onAuthSuccess()
+    LaunchedEffect(uiState.shouldCloseAuthScreen) {
+        if (uiState.shouldCloseAuthScreen) onAuthSuccess()
     }
 
     Column(

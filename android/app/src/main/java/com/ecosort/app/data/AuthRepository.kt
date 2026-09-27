@@ -60,8 +60,8 @@ interface AuthRepository {
      * Creates an anonymous Firebase session.
      *
      * The soft-gate entry point: a user who taps "Continue as Guest" gets a
-     * real Firebase UID, so the sync engine can upload their scans and the
-     * profile survives a reinstall, while the account can later be linked to
+     * real Firebase UID, so the sync engine can upload their scans, while
+     * the account can later be linked to
      * a permanent credential without moving any data.
      *
      * Implementations must return a *fresh* anonymous identity even when a
@@ -69,6 +69,8 @@ interface AuthRepository {
      * [signOut] is the normal path, and reusing a lingering identity is what
      * deadlocks the guest flow. This method never links an existing session;
      * linking is reserved for the permanent-account upgrades above.
+     * If the existing Firebase session cannot be cleared, return a failure
+     * rather than silently reuse it. Concurrent session changes are serialized.
      */
     suspend fun signInAnonymously(): Result<EcoSortUser>
 
@@ -96,7 +98,8 @@ interface AuthRepository {
      * The Android Credential Manager's cached credential state must be cleared
      * as part of this too: ending the Firebase session alone leaves the
      * OS-level credential in place, which otherwise re-presents the previous
-     * account on the next sign-in or guest fallback. On return, [authState]
+     * account on the next Google sign-in. Provider cleanup is best-effort and
+     * bounded; it must not prevent Firebase session cleanup. On return, [authState]
      * must be [AuthState.Unauthenticated] -- unconditionally, even if the
      * underlying auth listener never fired.
      */

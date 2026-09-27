@@ -4,9 +4,11 @@ import com.ecosort.app.MainDispatcherRule
 import com.ecosort.app.R
 import com.ecosort.app.data.AuthErrorType
 import com.ecosort.app.data.AuthException
+import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.FakeAuthRepository
 import com.ecosort.app.model.AuthState
 import com.ecosort.app.model.EcoSortUser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -119,6 +121,30 @@ class AuthViewModelTest {
         // state: not loading, no error, session established.
         viewModel.signInAnonymously()
 
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(viewModel.uiState.value.authState is AuthState.Authenticated)
+    }
+
+    @Test
+    fun `cancelled guest request clears loading and allows retry`() = runTest {
+        val fake = FakeAuthRepository()
+        var cancelNextRequest = true
+        val repository = object : AuthRepository by fake {
+            override suspend fun signInAnonymously(): Result<EcoSortUser> {
+                if (cancelNextRequest) {
+                    cancelNextRequest = false
+                    throw CancellationException("Request cancelled")
+                }
+                return fake.signInAnonymously()
+            }
+        }
+        val viewModel = AuthViewModel(repository)
+
+        viewModel.signInAnonymously()
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertNull(viewModel.uiState.value.errorMessageRes)
+
+        viewModel.signInAnonymously()
         assertFalse(viewModel.uiState.value.isLoading)
         assertTrue(viewModel.uiState.value.authState is AuthState.Authenticated)
     }
@@ -258,6 +284,76 @@ class AuthViewModelTest {
     // ------------------------------------------------------------------
     // Auth state propagation
     // ------------------------------------------------------------------
+
+    @Test
+    fun `opening auth with an existing guest does not close the screen`() = runTest {
+        val repository = FakeAuthRepository().apply { setAnonymous("guest-with-scans") }
+        val viewModel = AuthViewModel(repository)
+
+        assertFalse(viewModel.uiState.value.shouldCloseAuthScreen)
+        assertEquals("guest-with-scans", repository.currentUser?.uid)
+        assertTrue(repository.operationLog.isEmpty())
+    }
+
+    @Test
+    fun `continue as guest closes the screen but reopening for backup stays open`() = runTest {
+        val repository = FakeAuthRepository().apply { setUnauthenticated() }
+        val firstScreen = AuthViewModel(repository)
+        firstScreen.signInAnonymously()
+        assertTrue(firstScreen.uiState.value.shouldCloseAuthScreen)
+        val guestUid = repository.currentUser?.uid
+
+        val backupScreen = AuthViewModel(repository)
+        assertFalse(backupScreen.uiState.value.shouldCloseAuthScreen)
+        repository.operationLog.clear()
+        backupScreen.signInAnonymously()
+
+        assertTrue(backupScreen.uiState.value.shouldCloseAuthScreen)
+        assertEquals(guestUid, repository.currentUser?.uid)
+        assertTrue(repository.operationLog.isEmpty())
+    }
+
+    @Test
+    fun `guest Google upgrade closes screen and links the existing identity`() = runTest {
+        val repository = FakeAuthRepository().apply { setAnonymous("guest-with-scans") }
+        val viewModel = AuthViewModel(repository)
+        assertFalse(viewModel.uiState.value.shouldCloseAuthScreen)
+
+        viewModel.signInWithGoogle(android.content.ContextWrapper(null))
+
+        assertTrue(viewModel.uiState.value.shouldCloseAuthScreen)
+        assertEquals("guest-with-scans", repository.currentUser?.uid)
+        assertEquals(false, repository.currentUser?.isAnonymous)
+        assertEquals(listOf("signInWithGoogle:link-success"), repository.operationLog)
+    }
+
+    @Test
+    fun `cancelled Google upgrade keeps guest on screen and retry can succeed`() = runTest {
+        val repository = FakeAuthRepository().apply {
+            setAnonymous("guest-with-scans")
+            nextOperationError = AuthException(AuthErrorType.GOOGLE_CANCELLED, "Dismissed")
+        }
+        val viewModel = AuthViewModel(repository)
+
+        viewModel.signInWithGoogle(android.content.ContextWrapper(null))
+
+        assertFalse(viewModel.uiState.value.shouldCloseAuthScreen)
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertEquals("guest-with-scans", repository.currentUser?.uid)
+        assertEquals(true, repository.currentUser?.isAnonymous)
+
+        viewModel.signInWithGoogle(android.content.ContextWrapper(null))
+        assertTrue(viewModel.uiState.value.shouldCloseAuthScreen)
+    }
+
+    @Test
+    fun `restored permanent account still closes auth screen`() = runTest {
+        val repository = FakeAuthRepository().apply {
+            setAuthenticated(EcoSortUser("permanent", "user@example.com", null, false))
+        }
+
+        assertTrue(AuthViewModel(repository).uiState.value.shouldCloseAuthScreen)
+    }
 
     @Test
     fun `authState from the repository is surfaced in the UI state`() = runTest {
