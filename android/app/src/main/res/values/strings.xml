@@ -152,7 +152,7 @@
     <string name="challenge_entry_title">Multi-Sort Challenge</string>
     <string name="challenge_entry_body">Sort as many items as you can in 30 seconds. Beat your personal best to climb the leaderboard.</string>
     <string name="challenge_entry_cta">Start Challenge</string>
-    <string name="leaderboard_entry_cta">View Leaderboard</string>
+    <string name="leaderboard_entry_cta">Leaderboard</string>
 
     <!-- Camera permission gate (ui/common/CameraPermission.kt) -->
     <string name="camera_permission_title">Camera access needed</string>

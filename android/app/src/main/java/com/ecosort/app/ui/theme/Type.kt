@@ -2,19 +2,48 @@ package com.ecosort.app.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.ecosort.app.R
 
 /**
- * The brand face. One family, so swapping it is a one-line change.
+ * The brand face: Nunito, bundled as one variable font (res/font/nunito.ttf,
+ * SIL Open Font License 1.1 -- the licence travels in
+ * assets/licenses/Nunito-OFL.txt, as the OFL requires).
  *
- * Headings run heavy (ExtraBold display and headline, Bold titles) because the
- * screens are built around a few large answers -- which bin, how many items,
- * how much CO2 -- and those have to carry the screen at a glance. Body text
- * stays Regular for reading.
+ * Rounded terminals make it read friendly rather than corporate, which suits a
+ * sorting game, and it stays legible at the small sizes the camera chips use.
+ * Bundled rather than fetched through Google Play's font provider: a demo room
+ * without a network would otherwise start in the system font.
+ *
+ * Each weight below is the same file at a different point on its `wght` axis.
+ * Headings run heavy -- ExtraBold
+ * display and headline, Bold titles -- because the screens are built around a
+ * few large answers; body text stays Regular for reading.
  */
-val BrandFontFamily: FontFamily = FontFamily.Default
+val BrandFontFamily: FontFamily = FontFamily(
+    nunito(FontWeight.Normal),
+    nunito(FontWeight.Medium),
+    nunito(FontWeight.SemiBold),
+    nunito(FontWeight.Bold),
+    nunito(FontWeight.ExtraBold),
+)
+
+/**
+ * One weight of the variable file, with its `wght` axis set explicitly.
+ *
+ * The short `Font(resId, weight)` form does not touch the axis, so every weight
+ * rendered at the file's default instance -- ExtraLight -- and a screen full of
+ * ExtraBold headlines came out hairline-thin. Checked on the emulator.
+ */
+private fun nunito(weight: FontWeight) = Font(
+    resId = R.font.nunito,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+)
 
 private fun style(
     size: Int,
