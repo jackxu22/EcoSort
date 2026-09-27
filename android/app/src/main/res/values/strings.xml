@@ -143,6 +143,7 @@
     <string name="learn_bin_e_waste">Batteries and electronics. Take them to an e-waste collection point, never the bin.</string>
     <string name="learn_bin_unknown">Not recognised. Check your local guidance.</string>
     <!-- Multi-Sort Challenge entry point on the Learn tab (WBS 2.4.4/2.5, SCRUM-60/99). -->
+    <string name="learn_where_title">Where things go</string>
     <string name="challenge_entry_title">Multi-Sort Challenge</string>
     <string name="challenge_entry_body">Sort as many items as you can in 30 seconds. Beat your personal best to climb the leaderboard.</string>
     <string name="challenge_entry_cta">Start Challenge</string>
@@ -222,11 +223,10 @@
     <string name="challenge_ready_body">You\'ll have 30 seconds. Tap the material each item belongs to as fast as you can — a run of correct guesses builds a combo multiplier.</string>
     <string name="challenge_guest_hint">Playing as a guest — sign in to submit your score to the leaderboard.</string>
     <string name="challenge_start">Start</string>
-    <string name="challenge_score">Score: %1$d</string>
+    <string name="challenge_score_label">Score</string>
     <string name="challenge_item_prompt">Which bin does this belong in?</string>
-    <string name="challenge_time_left">%1$ds left</string>
     <string name="challenge_result_title">Time\'s up!</string>
-    <string name="challenge_result_score">You scored %1$d points</string>
+    <string name="challenge_result_points">points</string>
     <string name="challenge_result_new_best">New personal best!</string>
     <string name="challenge_play_again">Play again</string>
     <string name="challenge_view_leaderboard">View leaderboard</string>
@@ -237,8 +237,10 @@
     <string name="leaderboard_period_daily">Daily</string>
     <string name="leaderboard_period_weekly">Weekly</string>
     <string name="leaderboard_period_all_time">All-time</string>
-    <string name="leaderboard_empty">No scores yet for this period — play a challenge to be the first.</string>
-    <string name="leaderboard_error">Couldn\'t load the leaderboard. Check your connection and try again.</string>
+    <string name="leaderboard_empty_title">No scores yet</string>
+    <string name="leaderboard_empty">Play a challenge to be the first on the board for this period.</string>
+    <string name="leaderboard_error_title">Couldn\'t load the leaderboard</string>
+    <string name="leaderboard_error">Check your connection and try again.</string>
     <string name="leaderboard_retry">Retry</string>
     <string name="leaderboard_unavailable">The leaderboard is currently unavailable. Please try again later.</string>
     <string name="leaderboard_sign_in_required">Sign in or continue as a guest to view the leaderboard.</string>

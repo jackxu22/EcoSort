@@ -90,6 +90,13 @@ val DarkOnReward = Color(0xFF32168F)
 val DarkRewardContainer = Color(0xFF4A30B4)
 val DarkOnRewardContainer = Color(0xFFE8E0FF)
 
+// Reward hero gradient -- the challenge card. Deep in both themes, with white
+// on it, so the one playful block on a screen reads the same by day and night.
+val LightRewardHeroStart = Color(0xFF5134D1)
+val LightRewardHeroEnd = Color(0xFF8C6CF8)
+val DarkRewardHeroStart = Color(0xFF3A2596)
+val DarkRewardHeroEnd = Color(0xFF6448D6)
+
 // Brand hero gradient, deep forest to a lighter leaf; used on the one hero
 // block a screen may have (the Impact profile, the Learn challenge card).
 val LightHeroStart = Color(0xFF1B4D36)

@@ -1,25 +1,38 @@
 package com.ecosort.app.ui.challenge
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -27,20 +40,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.model.WasteCategory
-import com.ecosort.app.ui.common.CategoryDisc
-import com.ecosort.app.ui.common.displayNameRes
+import com.ecosort.app.ui.common.Pill
+import com.ecosort.app.ui.common.StreamGuessRow
+import com.ecosort.app.ui.common.TrophyIllustration
+import com.ecosort.app.ui.theme.EcoSortTheme
 import com.ecosort.app.ui.theme.Spacing
-import com.ecosort.app.ui.theme.Elevation
-import androidx.compose.material3.CardDefaults
 
 /**
  * The Multi-Sort Challenge screen (WBS 2.4.4, SCRUM-60): a ready screen, the
  * 30-second guess loop, and the result screen, driven entirely by
  * [ChallengeViewModel.uiState] -- this composable holds no game state of its
- * own, unlike the Sprint 1 mock it replaces.
+ * own.
+ *
+ * In the reward accent throughout: this is the game, and the one place in the
+ * app a colour should say "play" rather than "bin".
  */
 @Composable
 fun ChallengeScreen(
@@ -50,9 +67,15 @@ fun ChallengeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    Box(modifier = modifier.fillMaxSize().padding(Spacing.lg)) {
+    // Ready and result scroll; the game does not -- it fills the screen so the
+    // guess buttons sit at the bottom, where the thumb already is.
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(Spacing.lg),
+    ) {
         when (uiState.phase) {
-            ChallengePhase.READY -> ReadyCard(
+            ChallengePhase.READY -> ReadyContent(
                 isGuest = uiState.isGuest,
                 onStart = viewModel::startChallenge,
             )
@@ -63,7 +86,7 @@ fun ChallengeScreen(
                 itemLabel = uiState.itemLabel,
                 onGuess = viewModel::submitGuess,
             )
-            ChallengePhase.FINISHED -> ResultCard(
+            ChallengePhase.FINISHED -> ResultContent(
                 score = uiState.score,
                 isNewPersonalBest = uiState.isNewPersonalBest,
                 isGuest = uiState.isGuest,
@@ -75,30 +98,29 @@ fun ChallengeScreen(
 }
 
 @Composable
-private fun ReadyCard(isGuest: Boolean, onStart: () -> Unit, modifier: Modifier = Modifier) {
+private fun ReadyContent(isGuest: Boolean, onStart: () -> Unit) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = Spacing.xl),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
+        TrophyIllustration(size = 144.dp)
         Text(
             text = stringResource(R.string.challenge_ready_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
         )
         Text(
             text = stringResource(R.string.challenge_ready_body),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
         )
-        if (isGuest) {
-            Text(
-                text = stringResource(R.string.challenge_guest_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.tertiary,
-            )
-        }
-        Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.challenge_start))
-        }
+        if (isGuest) GuestNote()
+        RewardButton(text = stringResource(R.string.challenge_start), onClick = onStart)
     }
 }
 
@@ -109,184 +131,194 @@ private fun PlayingContent(
     combo: Int,
     itemLabel: String?,
     onGuess: (WasteCategory) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xl),
     ) {
-        ChallengeHeader(secondsRemaining = secondsRemaining, combo = combo)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            elevation = CardDefaults.cardElevation(Elevation.level2),
+        ChallengeHeader(secondsRemaining = secondsRemaining, score = score, combo = combo)
+
+        // The item is the hero: the thing being sorted, never the bare
+        // category (that would hand over the answer). A new item slides in,
+        // so a fast player sees that the question changed.
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .heightIn(min = 180.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(Spacing.xl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterVertically),
             ) {
                 Text(
-                    text = stringResource(R.string.challenge_score, score),
+                    text = stringResource(R.string.challenge_item_prompt),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                // The actual thing being sorted -- a specific item name, never
-                // the bare category (that would just hand over the answer).
-                Text(
-                    text = itemLabel.orEmpty(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(R.string.challenge_item_prompt),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                AnimatedContent(
+                    targetState = itemLabel.orEmpty(),
+                    transitionSpec = { (fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.9f)) togetherWith fadeOut(tween(90)) },
+                    label = "challengeItem",
+                ) { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.displaySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
-        CategoryGrid(onGuess = onGuess)
+
+        StreamGuessRow(onGuess = onGuess, modifier = Modifier.padding(bottom = Spacing.lg))
     }
 }
 
-/** Real countdown (not a decoration): a player glancing away mid-guess still knows how long is left. */
+/**
+ * Time, score and combo in one row. The timer is a real countdown, not a
+ * decoration: a player glancing away mid-guess still knows how long is left.
+ */
 @Composable
-private fun ChallengeHeader(secondsRemaining: Int, combo: Int, modifier: Modifier = Modifier) {
+private fun ChallengeHeader(secondsRemaining: Int, score: Int, combo: Int) {
+    val colors = EcoSortTheme.colors
+    val progress by animateFloatAsState(
+        targetValue = secondsRemaining.toFloat() / ChallengeViewModel.CHALLENGE_DURATION_SECONDS,
+        animationSpec = tween(900),
+        label = "timer",
+    )
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
         Box(contentAlignment = Alignment.Center) {
             CircularProgressIndicator(
-                progress = {
-                    secondsRemaining.toFloat() / ChallengeViewModel.CHALLENGE_DURATION_SECONDS
-                },
-                modifier = Modifier.size(48.dp),
-                strokeWidth = 4.dp,
+                progress = { progress },
+                modifier = Modifier.size(68.dp),
+                strokeWidth = 6.dp,
+                color = colors.reward,
+                trackColor = colors.rewardContainer,
             )
             Text(
-                text = stringResource(R.string.challenge_time_left, secondsRemaining),
-                style = MaterialTheme.typography.labelSmall,
+                text = secondsRemaining.toString(),
+                style = MaterialTheme.typography.titleLarge,
             )
         }
-        AssistChip(
-            onClick = {},
-            label = { Text(stringResource(R.string.learn_combo_multiplier, combo)) },
-            leadingIcon = {
-                Icon(
-                    Icons.Filled.EmojiEvents,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            },
-        )
-    }
-}
-
-/** Two per row; a lone last button gets a spacer rather than stretching to fill the row. */
-@Composable
-private fun CategoryGrid(
-    onGuess: (WasteCategory) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        WasteCategory.detectable.chunked(2).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                row.forEach { category ->
-                    CategoryButton(
-                        category = category,
-                        onClick = { onGuess(category) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (row.size == 1) {
-                    Box(modifier = Modifier.weight(1f))
-                }
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.challenge_score_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(text = score.toString(), style = MaterialTheme.typography.headlineLarge)
+        }
+        if (combo > 1) {
+            Pill(
+                text = stringResource(R.string.learn_combo_multiplier, combo),
+                icon = Icons.Filled.LocalFireDepartment,
+                containerColor = colors.rewardContainer,
+                contentColor = colors.onRewardContainer,
+            )
         }
     }
 }
 
 @Composable
-private fun CategoryButton(
-    category: WasteCategory,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        // Comfortably above the 48dp minimum touch target.
-        modifier = modifier.heightIn(min = 56.dp),
-    ) {
-        CategoryDisc(category = category, size = 28.dp)
-        Text(
-            text = stringResource(category.displayNameRes()),
-            modifier = Modifier.padding(start = Spacing.sm),
-        )
-    }
-}
-
-@Composable
-private fun ResultCard(
+private fun ResultContent(
     score: Int,
     isNewPersonalBest: Boolean,
     isGuest: Boolean,
     onPlayAgain: () -> Unit,
     onViewLeaderboard: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
+    val colors = EcoSortTheme.colors
+    // Counts up from zero: the number arriving is the payoff, a static total
+    // is just a total.
+    val shown by animateIntAsState(targetValue = score, animationSpec = tween(900), label = "resultScore")
+
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = Spacing.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
+        TrophyIllustration(size = 128.dp)
         Text(
             text = stringResource(R.string.challenge_result_title),
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            text = stringResource(R.string.challenge_result_score, score),
-            style = MaterialTheme.typography.titleLarge,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+            text = shown.toString(),
+            style = MaterialTheme.typography.displayLarge,
+            color = colors.reward,
+        )
+        Text(
+            text = stringResource(R.string.challenge_result_points),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (isNewPersonalBest) {
-            AssistChip(
-                onClick = {},
-                label = { Text(stringResource(R.string.challenge_result_new_best)) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Filled.EmojiEvents,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
+            Pill(
+                text = stringResource(R.string.challenge_result_new_best),
+                icon = Icons.Filled.EmojiEvents,
+                containerColor = colors.rewardContainer,
+                contentColor = colors.onRewardContainer,
             )
         }
-        if (isGuest) {
-            Text(
-                text = stringResource(R.string.challenge_guest_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.tertiary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Button(onClick = onPlayAgain, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.challenge_play_again))
-        }
-        OutlinedButton(onClick = onViewLeaderboard, modifier = Modifier.fillMaxWidth()) {
+        if (isGuest) GuestNote()
+        Spacer(Modifier.height(Spacing.sm))
+        RewardButton(text = stringResource(R.string.challenge_play_again), onClick = onPlayAgain)
+        OutlinedButton(
+            onClick = onViewLeaderboard,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp),
+        ) {
             Text(stringResource(R.string.challenge_view_leaderboard))
         }
+    }
+}
+
+@Composable
+private fun RewardButton(text: String, onClick: () -> Unit) {
+    val colors = EcoSortTheme.colors
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = colors.reward, contentColor = colors.onReward),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+    ) {
+        Text(text = text, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** Why a guest's score will not reach the leaderboard -- information, not a warning. */
+@Composable
+private fun GuestNote() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Icon(
+            Icons.Filled.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = stringResource(R.string.challenge_guest_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

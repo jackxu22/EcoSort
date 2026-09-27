@@ -1,29 +1,52 @@
 package com.ecosort.app.ui.leaderboard
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -31,13 +54,17 @@ import com.ecosort.app.R
 import com.ecosort.app.data.LeaderboardFailure
 import com.ecosort.app.model.LeaderboardEntry
 import com.ecosort.app.model.LeaderboardPeriod
+import com.ecosort.app.ui.common.EmptyState
+import com.ecosort.app.ui.common.TrophyIllustration
+import com.ecosort.app.ui.theme.EcoSortTheme
 import com.ecosort.app.ui.theme.Spacing
-import com.ecosort.app.ui.theme.Elevation
 
 /**
  * The global Multi-Sort Challenge leaderboard (WBS 2.4.5, SCRUM-99):
  * Daily/Weekly/All-time tabs, a Top-3 podium, and the rest of the field below
- * it with the current user's own row highlighted wherever it falls.
+ * it with the current user's own row highlighted wherever it falls -- and
+ * pinned to the bottom of the screen while it is scrolled out of view, since
+ * "where am I" is the question anyone opening this is asking.
  */
 @Composable
 fun LeaderboardScreen(
@@ -46,18 +73,36 @@ fun LeaderboardScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // No heading of its own. `EcoSortApp`'s top bar already puts
-    // "Leaderboard" above this screen, and repeating it left the word on
-    // screen twice, one above the other. Every other pushed screen follows the
-    // same rule: Challenge's bar says "Multi-Sort Challenge" and its content
-    // opens with "Ready to sort?", which is a heading that earns its place.
     Column(modifier = modifier.fillMaxSize()) {
         PeriodTabs(selected = uiState.period, onSelect = viewModel::selectPeriod)
 
         when {
-            uiState.isLoading -> LoadingState()
-            uiState.isError -> ErrorState(failure = uiState.failure, onRetry = viewModel::retry)
-            uiState.entries.isEmpty() -> EmptyState()
+            uiState.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            // Why it failed decides what the user can do about it: a network
+            // problem is worth a retry, a missing sign-in is not.
+            uiState.isError -> EmptyState(
+                title = stringResource(R.string.leaderboard_error_title),
+                body = stringResource(
+                    when (uiState.failure) {
+                        LeaderboardFailure.NETWORK -> R.string.leaderboard_error
+                        LeaderboardFailure.SIGN_IN_REQUIRED -> R.string.leaderboard_sign_in_required
+                        else -> R.string.leaderboard_unavailable
+                    },
+                ),
+                illustration = { TrophyIllustration() },
+                action = {
+                    OutlinedButton(onClick = viewModel::retry) { Text(stringResource(R.string.leaderboard_retry)) }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            uiState.entries.isEmpty() -> EmptyState(
+                title = stringResource(R.string.leaderboard_empty_title),
+                body = stringResource(R.string.leaderboard_empty),
+                illustration = { TrophyIllustration() },
+                modifier = Modifier.fillMaxSize(),
+            )
             else -> LeaderboardList(entries = uiState.entries, currentUserId = uiState.currentUserId)
         }
     }
@@ -87,108 +132,103 @@ private fun LeaderboardPeriod.labelRes(): Int = when (this) {
     LeaderboardPeriod.ALL_TIME -> R.string.leaderboard_period_all_time
 }
 
-@Composable
-private fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
-    }
-}
-
-@Composable
-private fun EmptyState(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize().padding(Spacing.xl), contentAlignment = Alignment.Center) {
-        Text(
-            text = stringResource(R.string.leaderboard_empty),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun ErrorState(
-    failure: LeaderboardFailure?,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.fillMaxSize().padding(Spacing.xl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-    ) {
-        Text(
-            text = stringResource(when (failure) {
-                LeaderboardFailure.NETWORK -> R.string.leaderboard_error
-                LeaderboardFailure.SIGN_IN_REQUIRED -> R.string.leaderboard_sign_in_required
-                else -> R.string.leaderboard_unavailable
-            }),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        OutlinedButton(onClick = onRetry) {
-            Text(stringResource(R.string.leaderboard_retry))
-        }
-    }
-}
-
 /**
- * Top 3 as a podium card, everyone else as a ranked list below it. Both read
- * the same [entries] list -- there is no separate podium query -- so a period
- * with fewer than 3 players just renders a shorter podium row rather than a
- * broken layout.
+ * The podium, then everyone else. Both read the same [entries] -- there is no
+ * separate podium query -- so a period with fewer than three players renders a
+ * shorter podium rather than a broken layout.
  */
 @Composable
 private fun LeaderboardList(
     entries: List<LeaderboardEntry>,
     currentUserId: String?,
-    modifier: Modifier = Modifier,
 ) {
     val podium = entries.take(3)
     val rest = entries.drop(3)
+    val listState = rememberLazyListState()
 
-    LazyColumn(modifier = modifier.fillMaxSize()) {
-        item {
-            PodiumCard(
-                podium = podium,
-                currentUserId = currentUserId,
-                modifier = Modifier.padding(Spacing.lg),
-            )
+    // The user's own row, when it is below the podium: its rank, and its index
+    // in the list (the podium is item 0, so row n of `rest` is item n + 1).
+    val ownIndexInRest = rest.indexOfFirst { it.userId == currentUserId }
+    val ownRowScrolledAway by remember(ownIndexInRest) {
+        derivedStateOf {
+            ownIndexInRest >= 0 &&
+                listState.layoutInfo.visibleItemsInfo.none { it.index == ownIndexInRest + 1 }
         }
-        items(rest, key = { it.userId }) { entry ->
-            val rank = entries.indexOf(entry) + 1
-            LeaderboardRow(
-                rank = rank,
-                entry = entry,
-                isCurrentUser = entry.userId == currentUserId,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
-            )
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = if (ownIndexInRest >= 0) 88.dp else Spacing.lg),
+        ) {
+            item(key = "podium") {
+                Podium(podium = podium, currentUserId = currentUserId)
+            }
+            itemsIndexed(rest, key = { _, entry -> entry.userId }) { index, entry ->
+                LeaderboardRow(
+                    rank = index + 4,
+                    entry = entry,
+                    isCurrentUser = entry.userId == currentUserId,
+                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = ownRowScrolledAway,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            if (ownIndexInRest >= 0) {
+                Surface(
+                    tonalElevation = 3.dp,
+                    shadowElevation = 6.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    LeaderboardRow(
+                        rank = ownIndexInRest + 4,
+                        entry = rest[ownIndexInRest],
+                        isCurrentUser = true,
+                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    )
+                }
+            }
         }
     }
 }
 
+/**
+ * First, second and third standing on steps of three heights, 2-1-3 left to
+ * right as a podium is read. The steps grow up from nothing when the list
+ * arrives, so the ranking lands as a small event rather than a table.
+ */
 @Composable
-private fun PodiumCard(
-    podium: List<LeaderboardEntry>,
-    currentUserId: String?,
-    modifier: Modifier = Modifier,
-) {
+private fun Podium(podium: List<LeaderboardEntry>, currentUserId: String?) {
     if (podium.isEmpty()) return
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(Elevation.level2),
+    var raised by remember { mutableStateOf(false) }
+    LaunchedEffect(podium) { raised = true }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg, vertical = Spacing.xl),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            // Rendered in visual podium order (2nd, 1st, 3rd) but each still
-            // carries its real rank number, so a two-player leaderboard shows
-            // #1 and #2 rather than inventing a 3rd place.
-            podium.getOrNull(1)?.let { PodiumSpot(rank = 2, entry = it, isCurrentUser = it.userId == currentUserId, modifier = Modifier.weight(1f)) }
-            podium.getOrNull(0)?.let { PodiumSpot(rank = 1, entry = it, isCurrentUser = it.userId == currentUserId, modifier = Modifier.weight(1f)) }
-            podium.getOrNull(2)?.let { PodiumSpot(rank = 3, entry = it, isCurrentUser = it.userId == currentUserId, modifier = Modifier.weight(1f)) }
+        for (rank in listOf(2, 1, 3)) {
+            val entry = podium.getOrNull(rank - 1)
+            Box(modifier = Modifier.weight(1f)) {
+                if (entry != null) {
+                    PodiumSpot(
+                        rank = rank,
+                        entry = entry,
+                        isCurrentUser = entry.userId == currentUserId,
+                        raised = raised,
+                    )
+                }
+            }
         }
     }
 }
@@ -198,31 +238,52 @@ private fun PodiumSpot(
     rank: Int,
     entry: LeaderboardEntry,
     isCurrentUser: Boolean,
-    modifier: Modifier = Modifier,
+    raised: Boolean,
 ) {
+    val medal = medalColour(rank)
+    val stepHeight by animateDpAsState(
+        targetValue = if (raised) stepHeightFor(rank) else 0.dp,
+        animationSpec = tween(durationMillis = 500 + rank * 120),
+        label = "podiumStep",
+    )
+    val name = entry.displayName.ifBlank { stringResource(R.string.leaderboard_guest_name) }
+
     Column(
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
-        Text(text = stringResource(R.string.leaderboard_rank, rank), style = MaterialTheme.typography.labelLarge)
+        Avatar(
+            name = name,
+            size = if (rank == 1) 64.dp else 52.dp,
+            ring = medal,
+        )
         Text(
-            text = entry.displayName.ifBlank { stringResource(R.string.leaderboard_guest_name) },
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (isCurrentUser) FontWeight.Bold else FontWeight.Normal,
-            textAlign = TextAlign.Center,
+            text = if (isCurrentUser) stringResource(R.string.leaderboard_you_tag) else name,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (isCurrentUser) EcoSortTheme.colors.reward else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
         Text(
             text = stringResource(R.string.leaderboard_score_points, entry.bestScore),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (isCurrentUser) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(stepHeight)
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                .background(medal.copy(alpha = 0.28f)),
+            contentAlignment = Alignment.TopCenter,
+        ) {
             Text(
-                text = stringResource(R.string.leaderboard_you_tag),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
+                text = rank.toString(),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = Spacing.sm),
             )
         }
     }
@@ -235,42 +296,70 @@ private fun LeaderboardRow(
     isCurrentUser: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = if (isCurrentUser) {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        } else {
-            CardDefaults.cardColors()
-        },
+    val colors = EcoSortTheme.colors
+    val name = entry.displayName.ifBlank { stringResource(R.string.leaderboard_guest_name) }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(if (isCurrentUser) colors.rewardContainer else Color.Transparent)
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.leaderboard_rank, rank),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.displayName.ifBlank { stringResource(R.string.leaderboard_guest_name) },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isCurrentUser) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1,
-                )
-                if (isCurrentUser) {
-                    Text(
-                        text = stringResource(R.string.leaderboard_you_tag),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            Text(
-                text = stringResource(R.string.leaderboard_score_points, entry.bestScore),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
+        Text(
+            text = rank.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(28.dp),
+        )
+        Avatar(name = name, size = 40.dp, ring = null)
+        Text(
+            text = if (isCurrentUser) "$name · ${stringResource(R.string.leaderboard_you_tag)}" else name,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (isCurrentUser) colors.onRewardContainer else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = stringResource(R.string.leaderboard_score_points, entry.bestScore),
+            style = MaterialTheme.typography.titleMedium,
+        )
     }
+}
+
+/** Initials in a circle; a medal-coloured ring on the podium. */
+@Composable
+private fun Avatar(name: String, size: Dp, ring: Color?) {
+    val initials = name.split(' ', '.', '_').filter { it.isNotBlank() }.take(2)
+        .joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .then(if (ring != null) Modifier.border(3.dp, ring, CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initials,
+            style = if (size >= 52.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+}
+
+private fun stepHeightFor(rank: Int): Dp = when (rank) {
+    1 -> 104.dp
+    2 -> 76.dp
+    else -> 56.dp
+}
+
+/** Gold, silver, bronze -- muted, so they sit next to the bin colours without shouting. */
+private fun medalColour(rank: Int): Color = when (rank) {
+    1 -> Color(0xFFE0A800)
+    2 -> Color(0xFF9EA7B0)
+    else -> Color(0xFFB87333)
 }

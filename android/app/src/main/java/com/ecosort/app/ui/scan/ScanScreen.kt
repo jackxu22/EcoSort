@@ -681,7 +681,7 @@ private fun BinAnswer(subject: PanelSubject) {
                 Icon(
                     imageVector = bin.icon(),
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = colors.onAccent,
                     modifier = Modifier.size(30.dp),
                 )
             }

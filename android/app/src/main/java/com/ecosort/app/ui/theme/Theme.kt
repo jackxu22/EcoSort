@@ -104,9 +104,14 @@ data class EcoSortColors(
     val onRewardContainer: Color,
     val heroStart: Color,
     val heroEnd: Color,
+    val rewardHeroStart: Color,
+    val rewardHeroEnd: Color,
 ) {
     /** The hero block's background, diagonal so it reads as a surface, not a stripe. */
     val heroBrush: Brush get() = Brush.linearGradient(listOf(heroStart, heroEnd))
+
+    /** The same, in the reward accent, for the challenge. White content on it. */
+    val rewardHeroBrush: Brush get() = Brush.linearGradient(listOf(rewardHeroStart, rewardHeroEnd))
 }
 
 private val LightEcoSortColors = EcoSortColors(
@@ -117,6 +122,8 @@ private val LightEcoSortColors = EcoSortColors(
     onRewardContainer = LightOnRewardContainer,
     heroStart = LightHeroStart,
     heroEnd = LightHeroEnd,
+    rewardHeroStart = LightRewardHeroStart,
+    rewardHeroEnd = LightRewardHeroEnd,
 )
 
 private val DarkEcoSortColors = EcoSortColors(
@@ -127,6 +134,8 @@ private val DarkEcoSortColors = EcoSortColors(
     onRewardContainer = DarkOnRewardContainer,
     heroStart = DarkHeroStart,
     heroEnd = DarkHeroEnd,
+    rewardHeroStart = DarkRewardHeroStart,
+    rewardHeroEnd = DarkRewardHeroEnd,
 )
 
 private val LocalEcoSortColors = staticCompositionLocalOf { LightEcoSortColors }
