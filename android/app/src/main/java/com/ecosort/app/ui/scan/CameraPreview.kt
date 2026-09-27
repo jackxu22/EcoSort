@@ -26,6 +26,9 @@ import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.runtime.LaunchedEffect
 
 /**
  * Live preview with detection running over the analysed frames.
@@ -51,6 +54,18 @@ fun CameraPreview(
     onDetections: (List<Detection>, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
     onPreviewFps: (Int) -> Unit = {},
+    /**
+     * Incremented by the caller to ask for a still of what is on screen
+     * (SCRUM-102). A counter rather than a boolean so two requests in a row
+     * are two captures; a flag would need resetting and could be missed.
+     */
+    snapshotRequest: Int = 0,
+    /**
+     * Called with the preview's own pixels, or null if the camera has not
+     * produced a frame yet. View-sized, so [PreviewFit] maps detection boxes
+     * onto it exactly as it does onto the live preview.
+     */
+    onSnapshot: (ImageBitmap?) -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -124,6 +139,13 @@ fun CameraPreview(
             analyzer?.release()
             executor.shutdown()
         }
+    }
+
+    // Skips the first composition: `snapshotRequest` starts at 0 and a
+    // LaunchedEffect runs on its initial key, which would fire a capture
+    // nobody asked for the moment the screen appears.
+    LaunchedEffect(snapshotRequest) {
+        if (snapshotRequest > 0) onSnapshot(previewView.bitmap?.asImageBitmap())
     }
 
     AndroidView(factory = { previewView }, modifier = modifier)

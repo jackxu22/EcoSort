@@ -2,6 +2,7 @@ package com.ecosort.app.ui.scan
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +81,8 @@ import com.ecosort.app.ui.theme.Elevation
 import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.ImageBitmap
 
 @Composable
 fun ScanScreen(
@@ -113,6 +116,11 @@ fun ScanScreen(
     // ViewModel because when an animation has finished is a fact about the
     // composition, not about the scan -- and each is removed by its own
     // sequence number so two rewards running at once cannot cancel each other.
+    // Bumped by the Freeze button; CameraPreview answers with the pixels
+    // currently on screen (SCRUM-102).
+    var snapshotRequest by remember { mutableIntStateOf(0) }
+
+
     var awards by remember { mutableStateOf(emptyList<SequencedAward>()) }
     var nextAwardSequence by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
@@ -133,8 +141,8 @@ fun ScanScreen(
     // reveal that turns out correct. Keyed on the reveal itself (not just
     // "correct == true") so dismissing and getting a fresh correct reveal
     // later re-fires it rather than being seen as the same key.
-    LaunchedEffect(uiState.learnReveal) {
-        if (uiState.learnReveal?.correct == true) {
+    LaunchedEffect(uiState.learnSnapshot?.reveal) {
+        if (uiState.learnSnapshot?.reveal?.correct == true) {
             playLearnCorrectFeedback(context)
         }
     }
@@ -203,12 +211,31 @@ fun ScanScreen(
                     .fillMaxSize()
                     .clip(MaterialTheme.shapes.extraLarge),
                 onPreviewFps = viewModel::onPreviewFps,
+                snapshotRequest = snapshotRequest,
+                onSnapshot = viewModel::freezeScene,
             )
+            // While a Learn Mode scene is frozen, the still covers the live
+            // preview (SCRUM-102). The camera keeps running underneath --
+            // stopping and rebinding it is what SCRUM-54 removed -- but what
+            // the user sees, and what the boxes are drawn against, is the one
+            // scene the questions are about.
+            val snapshot = uiState.learnSnapshot
+            val still = snapshot?.image
+            if (still != null) {
+                Image(
+                    bitmap = still,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.extraLarge),
+                )
+            }
             DetectionOverlay(
-                detections = uiState.detections,
-                frameWidth = uiState.frameWidth,
-                frameHeight = uiState.frameHeight,
+                detections = snapshot?.targets ?: uiState.detections,
+                frameWidth = snapshot?.frameWidth ?: uiState.frameWidth,
+                frameHeight = snapshot?.frameHeight ?: uiState.frameHeight,
                 concealLabel = uiState.mode == ScanMode.LEARN,
+                emphasisedTrackId = snapshot?.current?.trackId,
                 modifier = Modifier.fillMaxSize(),
             )
             // Above the boxes so the points are never drawn under one, below
@@ -317,10 +344,12 @@ fun ScanScreen(
             }
             ScanMode.LEARN -> {
                 LearnModeContent(
-                    target = uiState.learnTarget,
-                    reveal = uiState.learnReveal,
+                    snapshot = uiState.learnSnapshot,
+                    canFreeze = uiState.canFreezeScene,
+                    onFreeze = { snapshotRequest++ },
                     onGuess = viewModel::submitLearnGuess,
                     onDismissReveal = viewModel::dismissLearnReveal,
+                    onExit = viewModel::exitSnapshot,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

@@ -43,6 +43,7 @@ import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.theme.Spacing
 import com.ecosort.app.ui.theme.Elevation
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
 
 /**
  * Guess-before-reveal Learn Mode (WBS 2.4.3, merging SCRUM-58/59).
@@ -53,47 +54,113 @@ import androidx.compose.material3.CardDefaults
  * ever compares a guess against [target]; it has no target of its own to
  * pick, unlike the SCRUM-93 mock this replaced.
  */
+/**
+ * Learn Mode below the viewfinder (SCRUM-102).
+ *
+ * Two states. Live: a Freeze button, enabled once anything in view has been
+ * confident enough to ask about. Frozen: the quiz, one question per object,
+ * over a scene that is no longer moving.
+ */
 @Composable
 fun LearnModeContent(
-    target: Detection?,
-    reveal: LearnGuessResult?,
+    snapshot: LearnSnapshot?,
+    canFreeze: Boolean,
+    onFreeze: () -> Unit,
     onGuess: (WasteCategory) -> Unit,
     onDismissReveal: () -> Unit,
+    onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        QuestionPromptCard(hasTarget = target != null)
-        CategoryGrid(
-            // Disabled with nothing to guess on, and while a reveal for the
-            // last guess is still showing -- both close the same
-            // double-submit gap ScanViewModel.submitLearnGuess also guards.
-            enabled = target != null && reveal == null,
-            onGuess = onGuess,
-        )
+        if (snapshot == null) {
+            LivePrompt(canFreeze = canFreeze, onFreeze = onFreeze)
+        } else {
+            QuestionPromptCard(
+                questionNumber = snapshot.questionNumber,
+                questionCount = snapshot.questionCount,
+            )
+            CategoryGrid(
+                // Disabled while a reveal is showing: the same double-submit
+                // gap ScanViewModel.submitLearnGuess also guards.
+                enabled = snapshot.reveal == null,
+                onGuess = onGuess,
+            )
+            TextButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.learn_exit_snapshot))
+            }
+        }
     }
 
-    reveal?.let {
+    snapshot?.reveal?.let {
         RevealDialog(reveal = it, onDismiss = onDismissReveal)
     }
 }
 
+/**
+ * The live half: an instruction and the Freeze button.
+ *
+ * The button is what starts the quiz, so it stays disabled until there is
+ * something to ask about -- but eligibility is sticky per object rather than
+ * per frame (see `ScanUiState.canFreezeScene`), because a button that blinked
+ * on and off with the detector's confidence would be unusable.
+ */
 @Composable
-private fun QuestionPromptCard(hasTarget: Boolean, modifier: Modifier = Modifier) {
+private fun LivePrompt(canFreeze: Boolean, onFreeze: () -> Unit, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Text(
+            text = stringResource(
+                if (canFreeze) R.string.learn_ready_to_freeze else R.string.learn_awaiting_target
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = onFreeze,
+            enabled = canFreeze,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.learn_freeze))
+        }
+    }
+}
+
+/** "What material is this?", with the user's place in the set of questions. */
+@Composable
+private fun QuestionPromptCard(
+    questionNumber: Int,
+    questionCount: Int,
+    modifier: Modifier = Modifier,
+) {
     Card(
         modifier = modifier.fillMaxWidth(),
         elevation = CardDefaults.cardElevation(Elevation.level2),
     ) {
-        Text(
-            text = stringResource(
-                if (hasTarget) R.string.learn_question_prompt else R.string.learn_awaiting_target
-            ),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
+        Column(
             modifier = Modifier.fillMaxWidth().padding(Spacing.lg),
-        )
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            // Shown even for a single object: "1 of 1" answers "is there more
+            // after this?" before the user has to wonder.
+            Text(
+                text = stringResource(R.string.learn_question_counter, questionNumber, questionCount),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = stringResource(R.string.learn_question_prompt),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 

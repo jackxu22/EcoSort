@@ -154,6 +154,12 @@
     <string name="learn_question_prompt">What material is this?</string>
     <!-- Shown in place of the prompt while no confident detection is available to guess on. -->
     <string name="learn_awaiting_target">Point your camera at an item to test yourself</string>
+    <!-- Snapshot quiz flow (SCRUM-102). Freeze holds the scene so the same
+         picture can be asked about once per detected object. -->
+    <string name="learn_ready_to_freeze">Freeze the scene to test yourself on what you see</string>
+    <string name="learn_freeze">Freeze &amp; Quiz</string>
+    <string name="learn_question_counter">Item %1$d of %2$d</string>
+    <string name="learn_exit_snapshot">Back to camera</string>
     <!-- Reused by the Multi-Sort Challenge (ui/learn/LearnScreen.kt, WBS 2.4.4/2.5). -->
     <string name="learn_combo_multiplier">Combo x%1$d</string>
     <string name="learn_reveal_correct">Correct!</string>
