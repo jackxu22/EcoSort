@@ -230,6 +230,8 @@
     <string name="leaderboard_empty">No scores yet for this period — play a challenge to be the first.</string>
     <string name="leaderboard_error">Couldn\'t load the leaderboard. Check your connection and try again.</string>
     <string name="leaderboard_retry">Retry</string>
+    <string name="leaderboard_unavailable">The leaderboard is currently unavailable. Please try again later.</string>
+    <string name="leaderboard_sign_in_required">Sign in or continue as a guest to view the leaderboard.</string>
     <string name="leaderboard_you_tag">You</string>
     <string name="leaderboard_guest_name">Guest</string>
     <string name="leaderboard_score_points">%1$d pts</string>

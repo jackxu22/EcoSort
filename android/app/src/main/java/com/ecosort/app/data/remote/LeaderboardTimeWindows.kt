@@ -23,6 +23,18 @@ import java.time.temporal.TemporalAdjusters
  */
 object LeaderboardTimeWindows {
 
+    data class Window(val startInclusiveMs: Long, val endExclusiveMs: Long)
+
+    fun daily(nowEpochMs: Long): Window {
+        val start = dailyStartMs(nowEpochMs)
+        return Window(start, start + 24 * 60 * 60 * 1_000L)
+    }
+
+    fun weekly(nowEpochMs: Long): Window {
+        val start = weeklyStartMs(nowEpochMs)
+        return Window(start, start + 7 * 24 * 60 * 60 * 1_000L)
+    }
+
     /**
      * Epoch millis of `00:00:00.000 UTC` on the UTC day containing [nowEpochMs].
      * The inclusive lower bound of the Daily window.

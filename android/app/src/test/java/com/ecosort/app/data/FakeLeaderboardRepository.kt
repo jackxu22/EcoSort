@@ -80,14 +80,14 @@ class FakeLeaderboardRepository : LeaderboardRepository {
         fetchGate?.await()
         throwIfErrored()
 
-        val windowStartMs = when (period) {
-            LeaderboardPeriod.DAILY -> LeaderboardTimeWindows.dailyStartMs(nowEpochMs)
-            LeaderboardPeriod.WEEKLY -> LeaderboardTimeWindows.weeklyStartMs(nowEpochMs)
-            LeaderboardPeriod.ALL_TIME -> Long.MIN_VALUE
+        val window = when (period) {
+            LeaderboardPeriod.DAILY -> LeaderboardTimeWindows.daily(nowEpochMs)
+            LeaderboardPeriod.WEEKLY -> LeaderboardTimeWindows.weekly(nowEpochMs)
+            LeaderboardPeriod.ALL_TIME -> null
         }
 
         return entriesByUser.values
-            .filter { it.achievedAtMs >= windowStartMs }
+            .filter { window == null || it.achievedAtMs in window.startInclusiveMs until window.endExclusiveMs }
             .sortedByDescending { it.bestScore }
             .take(limit)
     }

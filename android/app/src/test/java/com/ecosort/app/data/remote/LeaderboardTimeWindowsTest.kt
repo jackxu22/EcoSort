@@ -60,6 +60,20 @@ class LeaderboardTimeWindowsTest {
         assertEquals(utcMillis(2026, 9, 21), results.first())
     }
 
+    @Test
+    fun dailyEndIsExclusiveNextUtcMidnightAcrossLeapDay() {
+        val window = LeaderboardTimeWindows.daily(Instant.parse("2024-02-29T23:59:59Z").toEpochMilli())
+        assertEquals(utcMillis(2024, 2, 29), window.startInclusiveMs)
+        assertEquals(utcMillis(2024, 3, 1), window.endExclusiveMs)
+    }
+
+    @Test
+    fun weeklyWindowCrossesYearBoundaryAtMondayUtc() {
+        val window = LeaderboardTimeWindows.weekly(Instant.parse("2027-01-01T02:00:00Z").toEpochMilli())
+        assertEquals(utcMillis(2026, 12, 28), window.startInclusiveMs)
+        assertEquals(utcMillis(2027, 1, 4), window.endExclusiveMs)
+    }
+
     /**
      * Runs [block] once per fixed-offset default timezone (UTC+8, UTC-5, UTC+0),
      * returning each result. Fixed offsets rather than named zones so no DST rule

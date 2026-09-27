@@ -1,10 +1,14 @@
 package com.ecosort.app.data.remote
 
+import android.util.Log
+import com.ecosort.app.data.LeaderboardFailure
+import com.ecosort.app.data.LeaderboardLoadException
 import com.ecosort.app.data.LeaderboardRepository
 import com.ecosort.app.model.LeaderboardEntry
 import com.ecosort.app.model.LeaderboardPeriod
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import java.time.Instant
 import java.time.ZoneId
@@ -37,7 +41,7 @@ import kotlinx.coroutines.tasks.await
  *
  * A range filter on `achieved_at_ms` combined with an `orderBy` on a different
  * field (`best_score`) requires a Firestore composite index --
- * `achieved_at_ms ASCENDING, best_score DESCENDING`, COLLECTION scope -- which is
+ * `best_score DESCENDING, achieved_at_ms DESCENDING`, COLLECTION scope -- which is
  * declared in `firestore.indexes.json`. Without it the Daily/Weekly tabs fail
  * with `FAILED_PRECONDITION`; the console's own error message links straight to
  * the index-creation form the first time an unindexed query runs.
@@ -77,29 +81,59 @@ class FirestoreLeaderboardRepository(
         zone: ZoneId,
         limit: Int,
     ): List<LeaderboardEntry> {
+        require(limit > 0) { "Leaderboard limit must be positive" }
+        try {
+            return fetchRows(period, nowEpochMs, limit)
+        } catch (error: FirebaseFirestoreException) {
+            Log.w("EcoSort", "Leaderboard $period failed: ${error.code}", error)
+            throw error.toLeaderboardException()
+        }
+    }
+
+    private suspend fun fetchRows(
+        period: LeaderboardPeriod,
+        nowEpochMs: Long,
+        limit: Int,
+    ): List<LeaderboardEntry> {
         var query: Query = firestore.collection(COLLECTION_LEADERBOARD)
         // [zone] is intentionally not consulted here: the Daily/Weekly windows
         // are absolute UTC instants (LeaderboardTimeWindows), so the range bound
         // is the same for every caller regardless of their device timezone.
-        query = when (period) {
-            LeaderboardPeriod.DAILY ->
-                query.whereGreaterThanOrEqualTo(
-                    FIELD_ACHIEVED_AT_MS,
-                    LeaderboardTimeWindows.dailyStartMs(nowEpochMs),
-                )
-            LeaderboardPeriod.WEEKLY ->
-                query.whereGreaterThanOrEqualTo(
-                    FIELD_ACHIEVED_AT_MS,
-                    LeaderboardTimeWindows.weeklyStartMs(nowEpochMs),
-                )
-            LeaderboardPeriod.ALL_TIME -> query
+        val window = when (period) {
+            LeaderboardPeriod.DAILY -> LeaderboardTimeWindows.daily(nowEpochMs)
+            LeaderboardPeriod.WEEKLY -> LeaderboardTimeWindows.weekly(nowEpochMs)
+            LeaderboardPeriod.ALL_TIME -> null
+        }
+        if (window != null) {
+            query = query
+                .whereGreaterThanOrEqualTo(FIELD_ACHIEVED_AT_MS, window.startInclusiveMs)
+                .whereLessThan(FIELD_ACHIEVED_AT_MS, window.endExclusiveMs)
+        }
+        query = query.orderBy(FIELD_BEST_SCORE, Query.Direction.DESCENDING)
+        if (window != null) {
+            query = query.orderBy(FIELD_ACHIEVED_AT_MS, Query.Direction.DESCENDING)
         }
         val snapshot = query
-            .orderBy(FIELD_BEST_SCORE, Query.Direction.DESCENDING)
             .limit(limit.toLong())
             .get()
             .await()
         return snapshot.documents.mapNotNull { it.toLeaderboardEntry() }
+    }
+
+    private fun FirebaseFirestoreException.toLeaderboardException(): LeaderboardLoadException {
+        val failure = when (code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED -> LeaderboardFailure.ACCESS_DENIED
+            FirebaseFirestoreException.Code.UNAUTHENTICATED -> LeaderboardFailure.SIGN_IN_REQUIRED
+            FirebaseFirestoreException.Code.FAILED_PRECONDITION,
+            FirebaseFirestoreException.Code.INVALID_ARGUMENT -> LeaderboardFailure.CONFIGURATION
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+            FirebaseFirestoreException.Code.ABORTED,
+            FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED,
+            FirebaseFirestoreException.Code.INTERNAL -> LeaderboardFailure.NETWORK
+            else -> LeaderboardFailure.UNKNOWN
+        }
+        return LeaderboardLoadException(failure, retryable = failure == LeaderboardFailure.NETWORK, this)
     }
 
     private fun leaderboardDocument(userId: String) =

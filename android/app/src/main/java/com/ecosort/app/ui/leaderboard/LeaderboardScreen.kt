@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
+import com.ecosort.app.data.LeaderboardFailure
 import com.ecosort.app.model.LeaderboardEntry
 import com.ecosort.app.model.LeaderboardPeriod
 import com.ecosort.app.ui.theme.Spacing
@@ -55,7 +56,7 @@ fun LeaderboardScreen(
 
         when {
             uiState.isLoading -> LoadingState()
-            uiState.isError -> ErrorState(onRetry = viewModel::retry)
+            uiState.isError -> ErrorState(failure = uiState.failure, onRetry = viewModel::retry)
             uiState.entries.isEmpty() -> EmptyState()
             else -> LeaderboardList(entries = uiState.entries, currentUserId = uiState.currentUserId)
         }
@@ -106,14 +107,22 @@ private fun EmptyState(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ErrorState(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+private fun ErrorState(
+    failure: LeaderboardFailure?,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier.fillMaxSize().padding(Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Text(
-            text = stringResource(R.string.leaderboard_error),
+            text = stringResource(when (failure) {
+                LeaderboardFailure.NETWORK -> R.string.leaderboard_error
+                LeaderboardFailure.SIGN_IN_REQUIRED -> R.string.leaderboard_sign_in_required
+                else -> R.string.leaderboard_unavailable
+            }),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

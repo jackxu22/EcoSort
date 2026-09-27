@@ -3,6 +3,9 @@ package com.ecosort.app.ui.leaderboard
 import com.ecosort.app.MainDispatcherRule
 import com.ecosort.app.data.FakeLeaderboardRepository
 import com.ecosort.app.data.FakeUserRepository
+import com.ecosort.app.data.LeaderboardFailure
+import com.ecosort.app.data.LeaderboardLoadException
+import java.io.IOException
 import com.ecosort.app.model.LeaderboardEntry
 import com.ecosort.app.model.LeaderboardPeriod
 import java.time.Clock
@@ -102,7 +105,7 @@ class LeaderboardViewModelTest {
 
     @Test
     fun aPersistentlyFailedLoad_surfacesAsAnErrorOnlyAfterRetriesAreExhausted() = runTest {
-        leaderboardRepository.persistentError = IllegalStateException("offline, no cache")
+        leaderboardRepository.persistentError = IOException("offline, no cache")
 
         val viewModel = viewModel()
 
@@ -121,7 +124,7 @@ class LeaderboardViewModelTest {
     fun aSingleTransientFailure_isRetriedAndNeverSurfacesAsAnError() = runTest {
         // nextError is one-shot: the first attempt fails, the retry succeeds, so a
         // momentary blip must not cost the user the screen.
-        leaderboardRepository.nextError = IllegalStateException("transient blip")
+        leaderboardRepository.nextError = IOException("transient blip")
 
         val viewModel = viewModel()
 
@@ -133,7 +136,7 @@ class LeaderboardViewModelTest {
 
     @Test
     fun retry_reloadsAndClearsTheErrorOnSuccess() = runTest {
-        leaderboardRepository.persistentError = IllegalStateException("offline, no cache")
+        leaderboardRepository.persistentError = IOException("offline, no cache")
         val viewModel = viewModel()
         assertTrue(viewModel.uiState.value.isError)
 
@@ -174,5 +177,59 @@ class LeaderboardViewModelTest {
         // The cancelled DAILY load (which would have returned empty) must not have
         // overwritten the ALL_TIME result.
         assertEquals(listOf("Ada"), state.entries.map { it.displayName })
+    }
+
+    @Test
+    fun permissionDeniedIsNotRetriedOrReportedAsANetworkError() = runTest {
+        leaderboardRepository.persistentError = LeaderboardLoadException(
+            LeaderboardFailure.ACCESS_DENIED, cause = IllegalStateException("rules expired"),
+        )
+        val state = viewModel().uiState.value
+        assertTrue(state.isError)
+        assertEquals(LeaderboardFailure.ACCESS_DENIED, state.failure)
+        assertEquals(1, leaderboardRepository.fetchAttempts)
+    }
+
+    @Test
+    fun failedRefreshPreservesTheSamePeriodsCachedPodium() = runTest {
+        leaderboardRepository.seed(LeaderboardEntry("a", "Ada", 350, clock.millis()), clock.millis(), clock.zone)
+        val vm = viewModel()
+        leaderboardRepository.persistentError = IOException("offline")
+        vm.retry()
+        assertFalse(vm.uiState.value.isError)
+        assertFalse(vm.uiState.value.isLoading)
+        assertEquals(listOf("Ada"), vm.uiState.value.entries.map { it.displayName })
+    }
+
+    @Test
+    fun failedDifferentPeriodDoesNotReuseThePreviousPeriodsRows() = runTest {
+        leaderboardRepository.seed(LeaderboardEntry("a", "Ada", 350, clock.millis()), clock.millis(), clock.zone)
+        val vm = viewModel()
+        leaderboardRepository.persistentError = IOException("offline")
+        vm.selectPeriod(LeaderboardPeriod.ALL_TIME)
+        assertTrue(vm.uiState.value.isError)
+        assertTrue(vm.uiState.value.entries.isEmpty())
+    }
+
+    @Test
+    fun yesterdayCacheIsNotUsedAfterUtcMidnight() = runTest {
+        leaderboardRepository.seed(LeaderboardEntry("a", "Ada", 350, clock.millis()), clock.millis(), clock.zone)
+        val vm = viewModel()
+        clock.now = Instant.parse("2026-09-23T00:00:00Z")
+        leaderboardRepository.persistentError = IOException("offline")
+        vm.retry()
+        assertTrue(vm.uiState.value.isError)
+        assertTrue(vm.uiState.value.entries.isEmpty())
+    }
+
+    @Test
+    fun revokedPermissionsAreNotHiddenByCachedRows() = runTest {
+        val vm = viewModel()
+        leaderboardRepository.persistentError = LeaderboardLoadException(
+            LeaderboardFailure.ACCESS_DENIED, cause = IllegalStateException("denied"),
+        )
+        vm.retry()
+        assertTrue(vm.uiState.value.isError)
+        assertEquals(LeaderboardFailure.ACCESS_DENIED, vm.uiState.value.failure)
     }
 }

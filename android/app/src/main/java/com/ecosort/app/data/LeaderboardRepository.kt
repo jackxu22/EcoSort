@@ -15,9 +15,8 @@ import java.time.ZoneId
  * leaderboard row is a user who *set* their personal best today, not one who
  * merely played today.
  *
- * [ZoneId] is threaded through explicitly (as it is on [UserRepository]'s
- * streak math) so "today" and "this week" are the user's local calendar, not
- * whatever timezone the query happens to run in.
+ * Daily and Weekly use UTC calendar windows on every device. [ZoneId] remains
+ * in the API for compatibility with callers and legacy score metadata.
  */
 interface LeaderboardRepository {
 
@@ -55,3 +54,12 @@ interface LeaderboardRepository {
         const val DEFAULT_LIMIT = 50
     }
 }
+
+/** Failures callers can handle without depending on Firebase exception types. */
+enum class LeaderboardFailure { NETWORK, ACCESS_DENIED, SIGN_IN_REQUIRED, CONFIGURATION, UNKNOWN }
+
+class LeaderboardLoadException(
+    val failure: LeaderboardFailure,
+    val retryable: Boolean = false,
+    cause: Throwable,
+) : Exception(cause.message, cause)
