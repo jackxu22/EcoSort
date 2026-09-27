@@ -80,7 +80,7 @@ class UserStateTest {
     @Test
     fun `a skipped day resets the streak but keeps the longest`() {
         val after = state(streak = 6, longest = 9, lastActive = at(10))
-            .afterScan(WasteCategory.ORGANIC, correctness = null, nowEpochMs = at(12), zone)
+            .afterScan(WasteCategory.E_WASTE, correctness = null, nowEpochMs = at(12), zone)
 
         assertEquals(1, after.currentStreak)
         assertEquals(9, after.longestStreak)

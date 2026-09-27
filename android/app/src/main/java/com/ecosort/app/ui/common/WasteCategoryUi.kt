@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.LocalDrink
@@ -30,7 +30,7 @@ fun WasteCategory.displayNameRes(): Int = when (this) {
     WasteCategory.PLASTIC -> R.string.category_plastic
     WasteCategory.METAL -> R.string.category_metal
     WasteCategory.GLASS -> R.string.category_glass
-    WasteCategory.ORGANIC -> R.string.category_organic
+    WasteCategory.E_WASTE -> R.string.category_e_waste
     WasteCategory.UNKNOWN -> R.string.category_unknown
 }
 
@@ -39,7 +39,7 @@ fun WasteCategory.icon(): ImageVector = when (this) {
     WasteCategory.PLASTIC -> Icons.Filled.LocalDrink
     WasteCategory.METAL -> Icons.Filled.Hardware
     WasteCategory.GLASS -> Icons.Filled.WineBar
-    WasteCategory.ORGANIC -> Icons.Filled.Eco
+    WasteCategory.E_WASTE -> Icons.Filled.BatteryChargingFull
     WasteCategory.UNKNOWN -> Icons.Filled.HelpOutline
 }
 
@@ -53,7 +53,7 @@ fun WasteCategory.markerColor(): Color = when (this) {
     WasteCategory.PLASTIC -> Color(0xFF1E88E5)
     WasteCategory.METAL -> Color(0xFF607D8B)
     WasteCategory.GLASS -> Color(0xFF00897B)
-    WasteCategory.ORGANIC -> Color(0xFF689F38)
+    WasteCategory.E_WASTE -> Color(0xFFE64A19)
     WasteCategory.UNKNOWN -> Color(0xFF757575)
 }
 
@@ -93,6 +93,6 @@ fun WasteCategory.binHintRes(): Int = when (this) {
     WasteCategory.PLASTIC -> R.string.learn_bin_plastic
     WasteCategory.METAL -> R.string.learn_bin_metal
     WasteCategory.GLASS -> R.string.learn_bin_glass
-    WasteCategory.ORGANIC -> R.string.learn_bin_organic
+    WasteCategory.E_WASTE -> R.string.learn_bin_e_waste
     WasteCategory.UNKNOWN -> R.string.learn_bin_unknown
 }

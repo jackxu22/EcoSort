@@ -12,12 +12,16 @@ import java.util.Locale
  *
  * Two vocabularies reach [fromLabel], and both have to keep resolving:
  *
- * - the **model labels** in [modelLabels] -- the fifteen fine-grained names
- *   the detector emits, e.g. `plastic_bottle`;
+ * - the **model labels** in [modelLabels] -- the ten fine-grained names the
+ *   detector emits since classes.yaml 0.9.0, e.g. `plastic_bottle`;
  * - the **category labels** in [label] -- the five coarse names, which is what
  *   `StubWasteDetector` emits and what every `scan_records` row written before
  *   the LiteRT swap already contains. Dropping them would not fail a build; it
  *   would quietly turn existing History and Stats rows into "Unknown".
+ *
+ * That last point was accepted once, deliberately: `organic` rows resolve to
+ * [UNKNOWN] since ORGANIC was removed with classes.yaml 0.9.0, which set the
+ * organic classes aside and added `battery` under [E_WASTE].
  */
 enum class WasteCategory(val label: String, val modelLabels: Set<String>) {
     PAPER(
@@ -38,8 +42,10 @@ enum class WasteCategory(val label: String, val modelLabels: Set<String>) {
         "plastic",
         setOf(
             "plastic_bottle",
-            "plastic_cup",
             "plastic_bag",
+            // plastic_cup, plastic_bottle_cap, plastic_cutlery and straw were
+            // here until classes.yaml 0.7.0 deleted them; this set outlived
+            // that by a release and WasteCategoryTest said so.
             // --- classes.yaml 0.5.0 ---------------------------------------
             // These four name their material, so the bucket is not a judgement
             // call. What goes in the bucket says nothing about disposal, and
@@ -59,24 +65,14 @@ enum class WasteCategory(val label: String, val modelLabels: Set<String>) {
             //   copy keys off the model label, never off this enum.
             "plastic_food_container",
             "snack_bag",
-            "plastic_bottle_cap",
-            "plastic_cutlery",
-            // straw is the one guess in this block. Unlike its four
-            // neighbours the class name does not state a material, and paper
-            // straws are now common in the target market -- Malaysia has been
-            // phasing plastic ones out. PLASTIC is the reading the source
-            // supports: the class comes from a plastics-heavy recycling
-            // dataset and sits beside plastic_cutlery and plastic_bottle_cap
-            // in it. Getting it wrong misfiles a paper straw, and the model
-            // scores 0.016 on straws with 11 held-out instances, so it will
-            // rarely fire either way. Revisit if the class ever becomes
-            // measurable, or split it by material at the classes.yaml level.
-            "straw",
         ),
     ),
     METAL("metal", setOf("aluminum_can", "food_can")),
     GLASS("glass", setOf("glass_bottle")),
-    ORGANIC("organic", setOf("fruit", "food_waste")),
+    // Batteries of every kind -- dry cells, button cells, phone and laptop
+    // packs -- are one model label, and none of them belongs in recycling or
+    // in general waste. Added with classes.yaml 0.9.0 in place of ORGANIC.
+    E_WASTE("e_waste", setOf("battery")),
     UNKNOWN("", emptySet());
 
     companion object {

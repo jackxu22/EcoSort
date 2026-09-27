@@ -289,7 +289,7 @@ class HistoryViewModelTest {
     /**
      * Counts and accuracy are summed across every day in the window, and all
      * five detectable categories appear even when a material has no scans -- the
-     * breakdown must not silently drop ORGANIC just because it is zero, or the
+     * breakdown must not silently drop E_WASTE just because it is zero, or the
      * palette would drift from the viewfinder overlay's.
      */
     @Test
@@ -328,7 +328,7 @@ class HistoryViewModelTest {
         assertEquals(1, byCategory.getValue(WasteCategory.PAPER).count)
         assertEquals(2, byCategory.getValue(WasteCategory.METAL).count)
         assertEquals(1, byCategory.getValue(WasteCategory.GLASS).count)
-        assertEquals(0, byCategory.getValue(WasteCategory.ORGANIC).count)
+        assertEquals(0, byCategory.getValue(WasteCategory.E_WASTE).count)
 
         // Plastic is 4 of the 8 scans.
         assertEquals(0.5f, byCategory.getValue(WasteCategory.PLASTIC).share, 1e-4f)

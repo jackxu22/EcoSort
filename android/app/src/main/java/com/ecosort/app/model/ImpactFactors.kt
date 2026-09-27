@@ -7,9 +7,7 @@ package com.ecosort.app.model
  * ## Sources
  *
  * - **US EPA Waste Reduction Model (WARM v16)** — the lifecycle greenhouse-gas
- *   deltas for recycling one tonne of a material instead of virgin-producing it
- *   (and, for organics, composting instead of landfilling, which is where the
- *   avoided methane comes from).
+ *   deltas for recycling one tonne of a material instead of virgin-producing it.
  * - **US EPA Greenhouse Gas Equivalencies Calculator (2023 update)** — the
  *   "one tree seedling grown for 10 years sequesters 0.060 metric tons of CO2"
  *   equivalence behind [treeSeedlings].
@@ -23,7 +21,7 @@ package com.ecosort.app.model
  * single-item figures (a PET bottle, an aluminium can, a cardboard box), and the
  * material savings are the WARM deltas. They are good enough to make the
  * feedback loop motivating and to rank categories honestly -- aluminium
- * dominates, organics barely move the needle -- and they are **not** a
+ * dominates -- and they are **not** a
  * measurement of any individual user's footprint. That is why the screen labels
  * them "avoided" and "preserved" rather than "you saved".
  *
@@ -50,8 +48,11 @@ object ImpactFactors {
         WasteCategory.METAL -> 0.120
         // 400 g glass bottle x ~0.3 kg CO2e per kg of cullet.
         WasteCategory.GLASS -> 0.120
-        // 200 g food waste composted instead of landfilled (methane avoided).
-        WasteCategory.ORGANIC -> 0.050
+        // No sourced per-item figure for a battery, so none is claimed: the
+        // scan counts, the impact does not. Returning it to a drop-off keeps
+        // it out of landfill, which is the point, but WARM has no battery
+        // material to put a number on that.
+        WasteCategory.E_WASTE -> 0.0
         // An item the model could not place is not a diverted item.
         WasteCategory.UNKNOWN -> 0.0
     }
@@ -63,7 +64,7 @@ object ImpactFactors {
         WasteCategory.PAPER -> 6.0
         WasteCategory.METAL -> 3.0
         WasteCategory.GLASS -> 12.0
-        WasteCategory.ORGANIC -> 2.0
+        WasteCategory.E_WASTE -> 0.0
         WasteCategory.UNKNOWN -> 0.0
     }
 

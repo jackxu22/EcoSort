@@ -109,7 +109,7 @@ class GamificationEngineTest {
     @Test
     fun `a week of inactivity also restarts at one`() {
         val after = profile(streak = 12, longest = 12, lastActive = at(kualaLumpur, day = 1, hour = 8))
-            .afterScan(WasteCategory.ORGANIC, null, nowEpochMs = at(kualaLumpur, day = 19, hour = 22), kualaLumpur)
+            .afterScan(WasteCategory.E_WASTE, null, nowEpochMs = at(kualaLumpur, day = 19, hour = 22), kualaLumpur)
 
         assertEquals(1, after.currentStreak)
         assertEquals(12, after.longestStreak)
@@ -364,14 +364,14 @@ class GamificationEngineTest {
         assertEquals(0.135, ImpactFactors.co2Kg(WasteCategory.PAPER), TOLERANCE)
         assertEquals(0.120, ImpactFactors.co2Kg(WasteCategory.METAL), TOLERANCE)
         assertEquals(0.120, ImpactFactors.co2Kg(WasteCategory.GLASS), TOLERANCE)
-        assertEquals(0.050, ImpactFactors.co2Kg(WasteCategory.ORGANIC), TOLERANCE)
+        assertEquals(0.0, ImpactFactors.co2Kg(WasteCategory.E_WASTE), TOLERANCE)
         assertEquals(0.0, ImpactFactors.co2Kg(WasteCategory.UNKNOWN), TOLERANCE)
 
         assertEquals(1.2, ImpactFactors.waterLitres(WasteCategory.PLASTIC), TOLERANCE)
         assertEquals(6.0, ImpactFactors.waterLitres(WasteCategory.PAPER), TOLERANCE)
         assertEquals(3.0, ImpactFactors.waterLitres(WasteCategory.METAL), TOLERANCE)
         assertEquals(12.0, ImpactFactors.waterLitres(WasteCategory.GLASS), TOLERANCE)
-        assertEquals(2.0, ImpactFactors.waterLitres(WasteCategory.ORGANIC), TOLERANCE)
+        assertEquals(0.0, ImpactFactors.waterLitres(WasteCategory.E_WASTE), TOLERANCE)
         assertEquals(0.0, ImpactFactors.waterLitres(WasteCategory.UNKNOWN), TOLERANCE)
     }
 

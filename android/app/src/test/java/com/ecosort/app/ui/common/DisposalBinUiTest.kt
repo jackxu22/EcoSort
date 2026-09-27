@@ -36,7 +36,7 @@ class DisposalBinUiTest {
         assertEquals(DisposalBin.PLASTIC, WasteCategory.PLASTIC.disposalBin())
         assertEquals(DisposalBin.METAL, WasteCategory.METAL.disposalBin())
         assertEquals(DisposalBin.GLASS, WasteCategory.GLASS.disposalBin())
-        assertEquals(DisposalBin.ORGANIC, WasteCategory.ORGANIC.disposalBin())
+        assertEquals(DisposalBin.E_WASTE, WasteCategory.E_WASTE.disposalBin())
     }
 
     /** The four recyclable materials must no longer share a single stream. */
@@ -72,7 +72,7 @@ class DisposalBinUiTest {
         assertEquals(R.string.history_bin_yellow_plastic, DisposalBin.PLASTIC.labelRes)
         assertEquals(R.string.history_bin_grey_metal, DisposalBin.METAL.labelRes)
         assertEquals(R.string.history_bin_green_glass, DisposalBin.GLASS.labelRes)
-        assertEquals(R.string.history_bin_green_organic, DisposalBin.ORGANIC.labelRes)
+        assertEquals(R.string.history_bin_e_waste, DisposalBin.E_WASTE.labelRes)
         assertEquals(R.string.history_bin_general, DisposalBin.GENERAL.labelRes)
     }
 
@@ -83,7 +83,7 @@ class DisposalBinUiTest {
         assertEquals(Color(0xFFF9A825), DisposalBin.PLASTIC.tagColor())
         assertEquals(Color(0xFF546E7A), DisposalBin.METAL.tagColor())
         assertEquals(Color(0xFF00897B), DisposalBin.GLASS.tagColor())
-        assertEquals(Color(0xFF43A047), DisposalBin.ORGANIC.tagColor())
+        assertEquals(Color(0xFFD84315), DisposalBin.E_WASTE.tagColor())
         assertEquals(Color(0xFF757575), DisposalBin.GENERAL.tagColor())
     }
 

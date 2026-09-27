@@ -301,5 +301,6 @@ private fun tipFor(category: WasteCategory): Int = when (category) {
     WasteCategory.PLASTIC -> R.string.learn_tip_plastic
     WasteCategory.METAL -> R.string.learn_tip_metal
     WasteCategory.GLASS -> R.string.learn_tip_glass
-    WasteCategory.ORGANIC, WasteCategory.UNKNOWN -> R.string.learn_tip_organic
+    WasteCategory.E_WASTE -> R.string.learn_tip_e_waste
+    WasteCategory.UNKNOWN -> R.string.learn_tip_unknown
 }

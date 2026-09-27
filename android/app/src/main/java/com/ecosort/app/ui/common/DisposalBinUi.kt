@@ -2,12 +2,12 @@ package com.ecosort.app.ui.common
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.WineBar
-import androidx.compose.material.icons.filled.Yard
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ecosort.app.R
@@ -43,7 +43,8 @@ enum class DisposalBin(@param:StringRes val labelRes: Int) {
     PLASTIC(R.string.history_bin_yellow_plastic),
     METAL(R.string.history_bin_grey_metal),
     GLASS(R.string.history_bin_green_glass),
-    ORGANIC(R.string.history_bin_green_organic),
+    // Not a kerbside bin at all: batteries go to an e-waste drop-off point.
+    E_WASTE(R.string.history_bin_e_waste),
     GENERAL(R.string.history_bin_general),
 }
 
@@ -53,7 +54,7 @@ fun DisposalBin.tagColor(): Color = when (this) {
     DisposalBin.PLASTIC -> Color(0xFFF9A825)
     DisposalBin.METAL -> Color(0xFF546E7A)
     DisposalBin.GLASS -> Color(0xFF00897B)
-    DisposalBin.ORGANIC -> Color(0xFF43A047)
+    DisposalBin.E_WASTE -> Color(0xFFD84315)
     DisposalBin.GENERAL -> Color(0xFF757575)
 }
 
@@ -70,7 +71,7 @@ fun DisposalBin.icon(): ImageVector = when (this) {
     DisposalBin.PLASTIC -> Icons.Filled.LocalDrink
     DisposalBin.METAL -> Icons.Filled.Hardware
     DisposalBin.GLASS -> Icons.Filled.WineBar
-    DisposalBin.ORGANIC -> Icons.Filled.Yard
+    DisposalBin.E_WASTE -> Icons.Filled.BatteryAlert
     DisposalBin.GENERAL -> Icons.Filled.Delete
 }
 
@@ -88,6 +89,6 @@ fun WasteCategory.disposalBin(): DisposalBin = when (this) {
     WasteCategory.PLASTIC -> DisposalBin.PLASTIC
     WasteCategory.METAL -> DisposalBin.METAL
     WasteCategory.GLASS -> DisposalBin.GLASS
-    WasteCategory.ORGANIC -> DisposalBin.ORGANIC
+    WasteCategory.E_WASTE -> DisposalBin.E_WASTE
     WasteCategory.UNKNOWN -> DisposalBin.GENERAL
 }

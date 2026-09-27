@@ -318,7 +318,7 @@ class RoomScanLedgerTest {
 
         val day = database.dailyStatsDao().getByDate("2026-03-10")!!
         assertEquals(1, day.totalScans)
-        assertEquals(0, day.plasticCount + day.paperCount + day.metalCount + day.glassCount + day.organicCount)
+        assertEquals(0, day.plasticCount + day.paperCount + day.metalCount + day.glassCount + day.eWasteCount)
 
         val profile = database.userStateDao().getUserState(UID)!!
         assertEquals(UserState.XP_PER_SCAN, profile.accumulatedXp)
@@ -364,7 +364,7 @@ class RoomScanLedgerTest {
             paperDelta: Int,
             metalDelta: Int,
             glassDelta: Int,
-            organicDelta: Int,
+            eWasteDelta: Int,
             totalDelta: Int,
             correctDelta: Int,
             incorrectDelta: Int,

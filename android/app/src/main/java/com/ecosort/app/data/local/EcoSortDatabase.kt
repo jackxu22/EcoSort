@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [ScanRecordEntity::class, DailyStatsEntity::class, UserStateEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class EcoSortDatabase : RoomDatabase() {
@@ -133,6 +133,27 @@ abstract class EcoSortDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Schema v6: `daily_stats.e_waste_count`, for the E_WASTE category that
+         * replaced ORGANIC when classes.yaml 0.9.0 set the organic classes aside
+         * and added `battery`.
+         *
+         * Additive only. `organic_count` stays, unwritten, because dropping a
+         * column needs SQLite 3.35 or a full table rebuild; see
+         * [DailyStatsEntity.legacyOrganicCount]. The `DEFAULT 0` fills existing
+         * days and matches the entity's declared default, so the migrated table
+         * and a fresh v6 install agree -- Room validates the pair against
+         * `app/schemas/.../6.json`, and `Migration5To6Test` fails first if they
+         * drift apart.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE daily_stats ADD COLUMN e_waste_count INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         @Volatile
         private var instance: EcoSortDatabase? = null
 
@@ -144,7 +165,9 @@ abstract class EcoSortDatabase : RoomDatabase() {
                     EcoSortDatabase::class.java,
                     "ecosort.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+                    )
                     .build()
                     .also { instance = it }
             }

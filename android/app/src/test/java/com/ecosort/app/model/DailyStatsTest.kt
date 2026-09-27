@@ -25,7 +25,7 @@ class DailyStatsTest {
         assertEquals(0, after.plasticCount)
         assertEquals(0, after.paperCount)
         assertEquals(0, after.glassCount)
-        assertEquals(0, after.organicCount)
+        assertEquals(0, after.eWasteCount)
         assertEquals(1, after.totalScans)
     }
 
@@ -70,17 +70,17 @@ class DailyStatsTest {
 
         assertEquals(1, after.totalScans)
         assertEquals(0, after.plasticCount + after.paperCount + after.metalCount +
-            after.glassCount + after.organicCount)
+            after.glassCount + after.eWasteCount)
     }
 
     @Test
     fun `repeated scans stack up in one day`() {
         var day = DailyStats.empty("2026-03-10")
         repeat(3) { day = day.afterScan(WasteCategory.PLASTIC, correctness = null) }
-        day = day.afterScan(WasteCategory.ORGANIC, correctness = null)
+        day = day.afterScan(WasteCategory.E_WASTE, correctness = null)
 
         assertEquals(3, day.plasticCount)
-        assertEquals(1, day.organicCount)
+        assertEquals(1, day.eWasteCount)
         assertEquals(4, day.totalScans)
     }
 
@@ -94,7 +94,7 @@ class DailyStatsTest {
             paperCount = 1,
             metalCount = 0,
             glassCount = 2,
-            organicCount = 0,
+            eWasteCount = 0,
             totalScans = 7,
             correctCount = 3,
             incorrectCount = 1,
@@ -105,7 +105,7 @@ class DailyStatsTest {
             paperCount = 5,
             metalCount = 1,
             glassCount = 2,
-            organicCount = 0,
+            eWasteCount = 0,
             totalScans = 10,
             correctCount = 2,
             incorrectCount = 4,

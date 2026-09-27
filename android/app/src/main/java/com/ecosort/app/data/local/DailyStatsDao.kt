@@ -42,7 +42,7 @@ interface DailyStatsDao {
             paper_count = paper_count + :paperDelta,
             metal_count = metal_count + :metalDelta,
             glass_count = glass_count + :glassDelta,
-            organic_count = organic_count + :organicDelta,
+            e_waste_count = e_waste_count + :eWasteDelta,
             total_scans = total_scans + :totalDelta,
             correct_count = correct_count + :correctDelta,
             incorrect_count = incorrect_count + :incorrectDelta
@@ -55,7 +55,7 @@ interface DailyStatsDao {
         paperDelta: Int,
         metalDelta: Int,
         glassDelta: Int,
-        organicDelta: Int,
+        eWasteDelta: Int,
         totalDelta: Int,
         correctDelta: Int,
         incorrectDelta: Int,

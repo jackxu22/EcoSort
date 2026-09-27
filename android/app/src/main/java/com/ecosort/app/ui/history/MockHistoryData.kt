@@ -107,7 +107,7 @@ private fun DailyStats.countFor(category: WasteCategory): Int = when (category) 
     WasteCategory.PLASTIC -> plasticCount
     WasteCategory.METAL -> metalCount
     WasteCategory.GLASS -> glassCount
-    WasteCategory.ORGANIC -> organicCount
+    WasteCategory.E_WASTE -> eWasteCount
     WasteCategory.UNKNOWN -> 0
 }
 

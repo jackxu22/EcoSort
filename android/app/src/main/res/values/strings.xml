@@ -17,7 +17,7 @@
     <string name="category_plastic">Plastic</string>
     <string name="category_metal">Metal</string>
     <string name="category_glass">Glass</string>
-    <string name="category_organic">Organic</string>
+    <string name="category_e_waste">E-waste</string>
     <string name="category_unknown">Unknown</string>
 
     <string name="scan_placeholder_title">Point the camera at an item</string>
@@ -75,7 +75,7 @@
     <string name="history_bin_yellow_plastic">Yellow Bin (Plastic)</string>
     <string name="history_bin_grey_metal">Grey Bin (Metal)</string>
     <string name="history_bin_green_glass">Green Bin (Glass)</string>
-    <string name="history_bin_green_organic">Green Food Waste Bin</string>
+    <string name="history_bin_e_waste">E-waste Drop-off</string>
     <string name="history_bin_general">General Waste</string>
     <string name="history_time_today">Today, %1$s</string>
     <string name="history_time_yesterday">Yesterday, %1$s</string>
@@ -135,7 +135,7 @@
     <string name="learn_bin_plastic">Container recycling. Empty and rinse before binning.</string>
     <string name="learn_bin_metal">Container recycling. Cans can be rinsed and crushed.</string>
     <string name="learn_bin_glass">Glass recycling. Separate by colour where your council requires it.</string>
-    <string name="learn_bin_organic">Food and garden waste. Compost or use the green bin.</string>
+    <string name="learn_bin_e_waste">Batteries and electronics. Take them to an e-waste collection point, never the bin.</string>
     <string name="learn_bin_unknown">Not recognised. Check your local guidance.</string>
     <!-- Multi-Sort Challenge entry point on the Learn tab (WBS 2.4.4/2.5, SCRUM-60/99). -->
     <string name="challenge_entry_title">Multi-Sort Challenge</string>
@@ -170,7 +170,8 @@
     <string name="learn_tip_plastic">Rinse containers and check the resin code before binning.</string>
     <string name="learn_tip_metal">Cans don\'t need to be spotless — a quick rinse is enough.</string>
     <string name="learn_tip_glass">Remove lids; most kerbside programs take glass bottles and jars.</string>
-    <string name="learn_tip_organic">Food scraps belong in compost or organic waste, not general recycling.</string>
+    <string name="learn_tip_e_waste">Batteries never go in recycling or general waste. Tape the terminals and take them to an e-waste drop-off.</string>
+    <string name="learn_tip_unknown">Not sure where it goes? Check the label or your council\'s guide before binning it.</string>
 
     <!-- Authentication (ui/auth/) -->
     <string name="auth_login_title">Welcome back</string>

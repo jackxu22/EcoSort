@@ -128,7 +128,7 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
         FIELD_PAPER_COUNT to paperCount,
         FIELD_METAL_COUNT to metalCount,
         FIELD_GLASS_COUNT to glassCount,
-        FIELD_ORGANIC_COUNT to organicCount,
+        FIELD_E_WASTE_COUNT to eWasteCount,
         FIELD_TOTAL_SCANS to totalScans,
         FIELD_CORRECT_COUNT to correctCount,
         FIELD_INCORRECT_COUNT to incorrectCount,
@@ -157,7 +157,7 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
             paperCount = int(FIELD_PAPER_COUNT),
             metalCount = int(FIELD_METAL_COUNT),
             glassCount = int(FIELD_GLASS_COUNT),
-            organicCount = int(FIELD_ORGANIC_COUNT),
+            eWasteCount = int(FIELD_E_WASTE_COUNT),
             totalScans = int(FIELD_TOTAL_SCANS),
             correctCount = int(FIELD_CORRECT_COUNT),
             incorrectCount = int(FIELD_INCORRECT_COUNT),
@@ -220,7 +220,9 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
         const val FIELD_PAPER_COUNT = "paper_count"
         const val FIELD_METAL_COUNT = "metal_count"
         const val FIELD_GLASS_COUNT = "glass_count"
-        const val FIELD_ORGANIC_COUNT = "organic_count"
+        // organic_count was written until classes.yaml 0.9.0 removed ORGANIC;
+        // documents synced before that still hold it, and nothing reads it.
+        const val FIELD_E_WASTE_COUNT = "e_waste_count"
         const val FIELD_TOTAL_SCANS = "total_scans"
         const val FIELD_CORRECT_COUNT = "correct_count"
         const val FIELD_INCORRECT_COUNT = "incorrect_count"
