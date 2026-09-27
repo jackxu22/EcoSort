@@ -57,6 +57,15 @@ fun DetectionOverlay(
      * and not the colour is not an option here.
      */
     concealLabel: Boolean = false,
+    /**
+     * Track id of the object currently being asked about in a frozen Learn
+     * Mode scene (SCRUM-102), or null when nothing is singled out.
+     *
+     * The others stay on screen rather than being hidden: "this one of three"
+     * is the context the quiz depends on, and a scene that drops to one box
+     * loses it.
+     */
+    emphasisedTrackId: Int? = null,
 ) {
     // Resolved here rather than in the draw scope: stringResource is a
     // composable, and DrawScope is not a composition. Skipped entirely when
@@ -100,12 +109,16 @@ fun DetectionOverlay(
                 val height = fit.y(box.bottom) - top
                 if (width <= 0f || height <= 0f) continue
 
+                // Emphasis is weight and opacity, never colour: the category
+                // colour is the answer, and Learn Mode is the one screen that
+                // must not give it away.
+                val isTarget = emphasisedTrackId == null || detection.trackId == emphasisedTrackId
                 drawRoundRect(
-                    color = concealedColor,
+                    color = concealedColor.copy(alpha = if (isTarget) 1f else 0.3f),
                     topLeft = Offset(left, top),
                     size = Size(width, height),
                     cornerRadius = corner,
-                    style = Stroke(width = strokeWidth),
+                    style = Stroke(width = if (isTarget) strokeWidth * 2f else strokeWidth),
                 )
             }
             return@Canvas

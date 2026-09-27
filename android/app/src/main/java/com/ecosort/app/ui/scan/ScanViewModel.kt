@@ -1,5 +1,6 @@
 package com.ecosort.app.ui.scan
 
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -48,6 +49,52 @@ data class LearnGuessResult(
     val guess: WasteCategory,
 ) {
     val correct: Boolean get() = guess == target.category
+}
+
+/**
+ * A frozen scene and the questions being asked about it (SCRUM-102).
+ *
+ * Learn Mode used to ask about one object over a live preview, which meant the
+ * scene moved under the question and the box was pinned to a position the
+ * object had already left. Now the user taps Freeze, and everything that was
+ * confidently detected at that instant becomes a question in turn -- the same
+ * still image each time, with a different box emphasised.
+ *
+ * [targets] are the smoothed boxes [BoxTracker] had settled on rather than
+ * whatever the detector emitted on the tap frame, which is what "freezes the
+ * bounding box coordinates cleanly" asks for.
+ *
+ * [image] lives here, with the quiz, rather than in the composition. It was
+ * held in the composition first, on the grounds that which pixels are on
+ * screen is a fact about the screen -- and rotating the device proved that
+ * wrong. The activity is recreated, the composition's `remember` goes with it,
+ * and the ViewModel survives; the quiz came back without its picture and the
+ * frozen boxes were left sitting over a live camera. The picture and the
+ * questions are one piece of state and have to survive together.
+ *
+ * Nullable so the rules in this type -- ordering, advancing, finishing -- stay
+ * testable on the JVM, where constructing a real `ImageBitmap` reaches
+ * `android.graphics.Bitmap` and there is no Android. Null is also a real
+ * runtime case: the preview can fail to yield a frame. The screen draws the
+ * still only when there is one.
+ */
+data class LearnSnapshot(
+    val image: ImageBitmap?,
+    val frameWidth: Int,
+    val frameHeight: Int,
+    val targets: List<TrackedDetection>,
+    /** Which of [targets] is being asked about. */
+    val index: Int = 0,
+    /** Non-null for exactly as long as the reveal for the current target shows. */
+    val reveal: LearnGuessResult? = null,
+) {
+    val current: TrackedDetection? get() = targets.getOrNull(index)
+
+    /** True once every target has been answered and dismissed. */
+    val isFinished: Boolean get() = index >= targets.size
+
+    val questionNumber: Int get() = index + 1
+    val questionCount: Int get() = targets.size
 }
 
 /**
@@ -111,9 +158,21 @@ data class ScanUiState(
      * question doesn't change out from under the user mid-guess. Null means
      * there is nothing confident enough in frame to guess on yet.
      */
-    val learnTarget: Detection? = null,
-    /** Non-null for exactly as long as the reveal dialog for [learnTarget] is showing. */
-    val learnReveal: LearnGuessResult? = null,
+    /**
+     * The frozen scene and its questions, or null while the camera is live
+     * (SCRUM-102).
+     */
+    val learnSnapshot: LearnSnapshot? = null,
+    /**
+     * Whether the Freeze button has anything to freeze.
+     *
+     * Sticky per track: an object that has ever crossed [CONFIDENCE_THRESHOLD]
+     * keeps the button enabled for as long as it stays in view, even when the
+     * detector's confidence dips back under on a later frame. Recomputing this
+     * from the current frame alone made the button flicker between enabled and
+     * disabled as confidence wobbled around the threshold.
+     */
+    val canFreezeScene: Boolean = false,
 ) {
     /** Boxes currently on screen, which is what the badge reports. */
     val detectionCount: Int get() = detections.size
@@ -189,6 +248,17 @@ class ScanViewModel(
      * "scan it again", and it is why nothing here is time-based.
      */
     private val loggedTrackIds = mutableSetOf<Int>()
+
+    /**
+     * Objects that have been confident enough to be worth asking about, and
+     * are still in view (SCRUM-102).
+     *
+     * Same shape and same reason as [loggedTrackIds]: a decision about an
+     * object, keyed on the object rather than on the frame. Confidence
+     * wobbles frame to frame, and a Freeze button that appeared and vanished
+     * with it would be unusable.
+     */
+    private val learnEligibleTrackIds = mutableSetOf<Int>()
 
     /**
      * Row id -> the track that wrote it, for as long as that row can still be
@@ -292,9 +362,11 @@ class ScanViewModel(
         // An id the tracker has stopped reporting, or whose box has been carried
         // clean off the frame, is an object that has left. Forgetting it here is
         // the whole of "take it away and it can be scanned again".
-        loggedTrackIds.retainAll(
-            tracked.filterNot { it.hasLeftFrame }.mapTo(HashSet()) { it.trackId },
-        )
+        val stillHere = tracked.filterNot { it.hasLeftFrame }.mapTo(HashSet()) { it.trackId }
+        loggedTrackIds.retainAll(stillHere)
+        // Learn Mode's eligibility is released on exactly the same signal: an
+        // object that has left is no longer something to ask a question about.
+        learnEligibleTrackIds.retainAll(stillHere)
 
         // Routed before the state update, so the very frame that logs an object
         // also draws it as logged. The reverse order would show a bare box for
@@ -321,20 +393,22 @@ class ScanViewModel(
                     .forEach { persist(it) }
             },
             onLearn = { _, _, _ ->
-                // The target stays locked once picked (WBS 2.4.3): an active
-                // guess or reveal must not be silently swapped out from under
-                // the user by the next frame. Only when there's nothing to
-                // guess on yet does a confident detection become the question.
-                // This is a state read plus at most one update -- no
-                // suspending work -- so it never stalls camera analysis.
-                if (_uiState.value.learnTarget == null) {
-                    tracked
-                        .filterNot { it.isHeld }
-                        .filter { it.confidence >= CONFIDENCE_THRESHOLD }
-                        .maxByOrNull { it.confidence }
-                        ?.let { candidate ->
-                            _uiState.update { it.copy(learnTarget = candidate.asDetection()) }
-                        }
+                // Nothing is chosen here any more (SCRUM-102). Frames only
+                // decide what *could* be asked about; the user decides when,
+                // by tapping Freeze. All this does is keep the eligible set
+                // current -- a state read plus at most one update, no
+                // suspending work, so it never stalls camera analysis.
+                //
+                // A frozen scene is not disturbed: once a snapshot exists the
+                // live stream has no say over it until the quiz is done.
+                tracked
+                    .filterNot { it.isHeld }
+                    .filter { it.confidence >= CONFIDENCE_THRESHOLD }
+                    .forEach { learnEligibleTrackIds += it.trackId }
+
+                val canFreeze = tracked.any { it.trackId in learnEligibleTrackIds }
+                if (_uiState.value.canFreezeScene != canFreeze) {
+                    _uiState.update { it.copy(canFreezeScene = canFreeze) }
                 }
             },
         )
@@ -377,13 +451,50 @@ class ScanViewModel(
      * a correct guess is [com.ecosort.app.model.UserState.afterScan]'s
      * existing behavior, not anything special-cased here.
      */
+    /**
+     * Freezes the scene and turns everything confidently in it into a question
+     * (SCRUM-102).
+     *
+     * The boxes come from the tracker, so they are the settled positions
+     * rather than one frame's raw output. [image] is captured by the screen
+     * from its own preview and handed over -- the ViewModel has no view to
+     * read -- and is kept here so it survives a rotation alongside the
+     * questions it belongs to.
+     *
+     * A tap with nothing eligible does nothing; the button is disabled in that
+     * state, and this is the second line of defence rather than the first.
+     */
+    fun freezeScene(image: ImageBitmap?) {
+        if (_uiState.value.learnSnapshot != null) return
+
+        val state = _uiState.value
+        val targets = state.detections.filter { it.trackId in learnEligibleTrackIds }
+        if (targets.isEmpty() || state.frameWidth <= 0 || state.frameHeight <= 0) return
+
+        _uiState.update {
+            it.copy(
+                learnSnapshot = LearnSnapshot(
+                    image = image,
+                    frameWidth = it.frameWidth,
+                    frameHeight = it.frameHeight,
+                    targets = targets,
+                ),
+            )
+        }
+    }
+
+    /** Abandons the frozen scene and returns to the live camera. */
+    fun exitSnapshot() {
+        _uiState.update { it.copy(learnSnapshot = null) }
+    }
+
     fun submitLearnGuess(guess: WasteCategory) {
-        val current = _uiState.value
-        val target = current.learnTarget ?: return
-        if (current.learnReveal != null) return
+        val snapshot = _uiState.value.learnSnapshot ?: return
+        if (snapshot.reveal != null) return
+        val target = snapshot.current?.asDetection() ?: return
 
         val result = LearnGuessResult(target = target, guess = guess)
-        _uiState.update { it.copy(learnReveal = result) }
+        _uiState.update { it.copy(learnSnapshot = snapshot.copy(reveal = result)) }
 
         viewModelScope.launch(ioDispatcher) {
             repository.record(
@@ -406,8 +517,16 @@ class ScanViewModel(
      * Dismisses the reveal and unlocks the target, so the next confident
      * detection becomes the following question.
      */
+    /**
+     * Closes the guidance and moves to the next object in the frozen scene,
+     * or back to the live camera once they have all been answered.
+     */
     fun dismissLearnReveal() {
-        _uiState.update { it.copy(learnTarget = null, learnReveal = null) }
+        val snapshot = _uiState.value.learnSnapshot ?: return
+        val advanced = snapshot.copy(index = snapshot.index + 1, reveal = null)
+        _uiState.update {
+            it.copy(learnSnapshot = if (advanced.isFinished) null else advanced)
+        }
     }
 
     /**

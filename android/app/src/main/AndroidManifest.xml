@@ -20,10 +20,27 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.EcoSort">
+        <!--
+            Portrait only (SCRUM-102, SCRUM-104).
+
+            Every screen is built for one hand holding a phone upright: the
+            viewfinder takes the width and the results stack under it, the
+            bottom navigation assumes a tall window, and Learn Mode's frozen
+            snapshot is a picture taken through a portrait-shaped window.
+            Rotating mid-quiz showed the last of those plainly. The still was
+            captured in one shape and redrawn in another, so its boxes no
+            longer sat on their objects.
+
+            Locking the orientation is the honest version of what the layouts
+            already assume, and it is the usual choice for a camera app.
+            Landscape is not a small fix on top: it is a second set of layouts
+            for every screen, which is a piece of work nobody has scoped.
+        -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:screenOrientation="portrait"
             android:theme="@style/Theme.EcoSort">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

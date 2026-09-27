@@ -989,66 +989,176 @@ class ScanViewModelTest {
         advanceTimeBy(ScanViewModel.UNDO_WINDOW.inWholeMilliseconds / 2 + 1)
         assertEquals(emptyList<ScanRecord>(), viewModel.uiState.value.pendingUndos)
     }
-    // --- guess-before-reveal Learn Mode (WBS 2.4.3) -------------------------
+    // --- snapshot quiz Learn Mode (WBS 2.4.3, SCRUM-102) -------------------
+
+    private fun ScanViewModel.enterLearn() = setMode(ScanMode.LEARN)
 
     /**
-     * The first confident frame after entering Learn Mode becomes the
-     * question -- [ScanViewModel.onDetections]'s `onLearn` branch locks it
-     * onto [ScanUiState.learnTarget] rather than auto-saving it.
+     * Frames no longer pick the question. All a confident frame does is make
+     * the Freeze button available -- the user decides when to ask.
      */
     @Test
-    fun learnMode_confidentDetection_locksTarget() = runTest {
+    fun learnMode_confidentDetection_enablesFreezing() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
-        viewModel.setMode(ScanMode.LEARN)
+        viewModel.enterLearn()
 
-        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        assertFalse(viewModel.uiState.value.canFreezeScene)
 
-        assertEquals("plastic", viewModel.uiState.value.learnTarget?.label)
-        // Locking a question is not persisting one.
-        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+
+        assertTrue(viewModel.uiState.value.canFreezeScene)
+        assertNull(viewModel.uiState.value.learnSnapshot)
+    }
+
+    /** Below the threshold there is nothing worth asking about. */
+    @Test
+    fun learnMode_lowConfidenceDetection_doesNotEnableFreezing() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+
+        viewModel.onDetections(listOf(detection("plastic", 0.5f)), 640, 480)
+
+        assertFalse(viewModel.uiState.value.canFreezeScene)
     }
 
     /**
-     * A below-threshold frame must not become the question either -- same
-     * [ScanViewModel.CONFIDENCE_THRESHOLD] gate Quick Mode's auto-save uses.
+     * Eligibility is sticky per object, not per frame.
+     *
+     * The detector's confidence wobbles either side of the threshold on a
+     * steady object, and a Freeze button recomputed from the current frame
+     * alone would blink on and off under the user's thumb.
      */
     @Test
-    fun learnMode_lowConfidenceDetection_doesNotLockTarget() = runTest {
+    fun learnMode_freezingStaysAvailableWhenConfidenceDips() = runTest {
         val viewModel = viewModel()
-        viewModel.setMode(ScanMode.LEARN)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
 
-        viewModel.onDetections(listOf(detection("glass", confidence = 0.5f)))
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        assertTrue(viewModel.uiState.value.canFreezeScene)
 
-        assertNull(viewModel.uiState.value.learnTarget)
+        // Same object, same place, the detector merely less sure this frame.
+        viewModel.onDetections(listOf(detection("plastic", 0.4f)), 640, 480)
+
+        assertTrue(viewModel.uiState.value.canFreezeScene)
+    }
+
+    /** An object that leaves takes its eligibility with it. */
+    @Test
+    fun learnMode_freezingStopsBeingAvailableOnceTheObjectLeaves() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        viewModel.clearView()
+
+        assertFalse(viewModel.uiState.value.canFreezeScene)
     }
 
     /**
-     * Once a target is locked it must not be silently swapped out from under
-     * an in-flight guess or reveal by the next frame -- only
-     * [ScanViewModel.dismissLearnReveal] unlocks it.
+     * Everything confident in the scene becomes a question, in track order.
+     * Three objects are three questions over one image, not three images.
      */
     @Test
-    fun learnMode_targetStaysLockedWhileActive() = runTest {
+    fun freezeScene_turnsEveryConfidentObjectIntoAQuestion() = runTest {
         val viewModel = viewModel()
-        viewModel.setMode(ScanMode.LEARN)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
 
-        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
-        val firstTarget = viewModel.uiState.value.learnTarget
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", 0.9f),
+                detection("glass", 0.9f, box = elsewhere),
+                detection("metal", 0.9f, box = elsewhereAgain),
+            ),
+            640,
+            480,
+        )
+        viewModel.freezeScene(null)
 
-        // A different, equally confident detection arrives on the next frame.
-        viewModel.onDetections(listOf(detection("glass", confidence = 0.95f)))
+        val snapshot = viewModel.uiState.value.learnSnapshot!!
+        assertEquals(3, snapshot.questionCount)
+        assertEquals(1, snapshot.questionNumber)
+        assertEquals(listOf("plastic", "glass", "metal"), snapshot.targets.map { it.label })
+    }
 
-        assertEquals(firstTarget, viewModel.uiState.value.learnTarget)
+    /** Objects the detector was never sure about are not asked about. */
+    @Test
+    fun freezeScene_leavesOutTheObjectsItWasNeverSureOf() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+
+        viewModel.onDetections(
+            listOf(detection("plastic", 0.9f), detection("glass", 0.3f, box = elsewhere)),
+            640,
+            480,
+        )
+        viewModel.freezeScene(null)
+
+        assertEquals(
+            listOf("plastic"),
+            viewModel.uiState.value.learnSnapshot!!.targets.map { it.label },
+        )
+    }
+
+    /** Nothing eligible, nothing to freeze -- the button is disabled, this is the backstop. */
+    @Test
+    fun freezeScene_withNothingEligible_isNoOp() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+
+        viewModel.onDetections(listOf(detection("plastic", 0.4f)), 640, 480)
+        viewModel.freezeScene(null)
+
+        assertNull(viewModel.uiState.value.learnSnapshot)
     }
 
     /**
-     * A correct guess reveals as correct and persists a [ScanRecord] with
-     * `correctness = true`, which is what makes
-     * [com.ecosort.app.model.UserState.afterScan]'s existing correct-answer
-     * bonus apply -- no XP math is special-cased in the ViewModel itself.
+     * A frozen scene is not disturbed by the camera still running underneath.
+     * The whole point is that the questions are about one moment.
+     */
+    @Test
+    fun freezeScene_isNotDisturbedByLaterFrames() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        viewModel.freezeScene(null)
+        val frozen = viewModel.uiState.value.learnSnapshot!!
+
+        viewModel.onDetections(listOf(detection("metal", 0.9f, box = elsewhere)), 640, 480)
+
+        val still = viewModel.uiState.value.learnSnapshot!!
+        assertEquals(frozen.targets.map { it.trackId }, still.targets.map { it.trackId })
+        assertEquals(0, still.index)
+    }
+
+    /**
+     * A correct guess persists a ScanRecord with correctness = true, which is
+     * what makes UserState.afterScan's bonus apply -- no XP math is
+     * special-cased in the ViewModel.
      */
     @Test
     fun submitLearnGuess_correctGuess_revealsCorrectAndAwardsBonusXp() = runTest {
@@ -1056,61 +1166,59 @@ class ScanViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
-        viewModel.setMode(ScanMode.LEARN)
-        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        viewModel.enterLearn()
 
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        viewModel.freezeScene(null)
         viewModel.submitLearnGuess(WasteCategory.PLASTIC)
 
-        assertEquals(true, viewModel.uiState.value.learnReveal?.correct)
-        val saved = repository.records.first().single()
-        assertEquals("plastic", saved.label)
-        assertEquals(true, saved.correctness)
-        assertEquals(ScanMode.LEARN, saved.mode)
-
-        val profile = userRepository.observeUserState(userRepository.currentUserId).first()
-        assertEquals(UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER, profile.accumulatedXp)
+        val reveal = viewModel.uiState.value.learnSnapshot!!.reveal!!
+        assertTrue(reveal.correct)
+        val record = repository.records.first().single()
+        assertEquals(true, record.correctness)
+        assertEquals(ScanMode.LEARN, record.mode)
+        assertEquals(
+            UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER,
+            userRepository.currentUserState().accumulatedXp,
+        )
     }
 
-    /**
-     * A wrong guess still reveals (so the user sees the right answer) but
-     * persists `correctness = false`, earning only the base per-scan XP.
-     */
+    /** A wrong guess still reveals the answer, but earns only the base XP. */
     @Test
     fun submitLearnGuess_incorrectGuess_revealsIncorrectAndAwardsBaseXpOnly() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
-        viewModel.setMode(ScanMode.LEARN)
-        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        viewModel.enterLearn()
 
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        viewModel.freezeScene(null)
         viewModel.submitLearnGuess(WasteCategory.GLASS)
 
-        assertEquals(false, viewModel.uiState.value.learnReveal?.correct)
-        val saved = repository.records.first().single()
-        assertEquals(false, saved.correctness)
-        assertEquals(ScanMode.LEARN, saved.mode)
-
-        val profile = userRepository.observeUserState(userRepository.currentUserId).first()
-        assertEquals(UserState.XP_PER_SCAN, profile.accumulatedXp)
+        assertFalse(viewModel.uiState.value.learnSnapshot!!.reveal!!.correct)
+        assertEquals(false, repository.records.first().single().correctness)
+        assertEquals(UserState.XP_PER_SCAN, userRepository.currentUserState().accumulatedXp)
     }
 
-    /** No question locked yet -- the grid is disabled, and a stray tap must be a no-op. */
+    /** Nothing frozen, so a stray tap on the grid must do nothing. */
     @Test
-    fun submitLearnGuess_withNoTargetLocked_isNoOp() = runTest {
+    fun submitLearnGuess_withNothingFrozen_isNoOp() = runTest {
         val viewModel = viewModel()
-        viewModel.setMode(ScanMode.LEARN)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
 
         viewModel.submitLearnGuess(WasteCategory.PLASTIC)
 
-        assertNull(viewModel.uiState.value.learnReveal)
         assertEquals(emptyList<ScanRecord>(), repository.records.first())
     }
 
     /**
-     * The grid is disabled once a reveal is showing, but this guard is what
-     * actually stops a double-submit race from persisting a second record
-     * for the same question.
+     * The grid is disabled once a reveal shows, but this guard is what
+     * actually stops a double-submit persisting a second record for one
+     * question.
      */
     @Test
     fun submitLearnGuess_whileRevealAlreadyShowing_isNoOp() = runTest {
@@ -1118,53 +1226,109 @@ class ScanViewModelTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
-        viewModel.setMode(ScanMode.LEARN)
-        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
-        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
+        viewModel.enterLearn()
 
-        // A second tap while the reveal for the first guess is still showing.
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        viewModel.freezeScene(null)
+        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
         viewModel.submitLearnGuess(WasteCategory.GLASS)
 
-        assertEquals(WasteCategory.PLASTIC, viewModel.uiState.value.learnReveal?.guess)
         assertEquals(1, repository.records.first().size)
     }
 
-    /** Dismissing the reveal unlocks the target so the next confident frame becomes the next question. */
+    /** Dismissing moves to the next object in the same frozen scene. */
     @Test
-    fun dismissLearnReveal_clearsStateAndUnlocksNextTarget() = runTest {
+    fun dismissLearnReveal_advancesToTheNextObject() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
-        viewModel.setMode(ScanMode.LEARN)
-        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
-        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
+        viewModel.enterLearn()
 
+        viewModel.onDetections(
+            listOf(detection("plastic", 0.9f), detection("glass", 0.9f, box = elsewhere)),
+            640,
+            480,
+        )
+        viewModel.freezeScene(null)
+        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
         viewModel.dismissLearnReveal()
 
-        assertNull(viewModel.uiState.value.learnTarget)
-        assertNull(viewModel.uiState.value.learnReveal)
-
-        viewModel.onDetections(listOf(detection("glass", confidence = 0.9f)))
-        assertEquals("glass", viewModel.uiState.value.learnTarget?.label)
+        val snapshot = viewModel.uiState.value.learnSnapshot!!
+        assertEquals(2, snapshot.questionNumber)
+        assertEquals("glass", snapshot.current!!.label)
+        assertNull(snapshot.reveal)
     }
 
-    /**
-     * Mode isolation the other way round from
-     * [learnMode_suppressesAutoSaveButQuickModeStillWorksAfterSwitchingBack]:
-     * Quick Mode must never populate Learn Mode's question state, confident
-     * detection or not.
-     */
+    /** Answering the last object returns to the live camera. */
     @Test
-    fun quickMode_neverPopulatesLearnState() = runTest {
+    fun dismissLearnReveal_afterTheLastObject_returnsToLive() = runTest {
         val viewModel = viewModel()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.uiState.collect()
         }
+        viewModel.enterLearn()
 
-        viewModel.onDetections(listOf(detection("plastic", confidence = 0.95f)))
+        viewModel.onDetections(listOf(detection("plastic", 0.9f)), 640, 480)
+        viewModel.freezeScene(null)
+        viewModel.submitLearnGuess(WasteCategory.PLASTIC)
+        viewModel.dismissLearnReveal()
 
-        assertNull(viewModel.uiState.value.learnTarget)
-        assertNull(viewModel.uiState.value.learnReveal)
+        assertNull(viewModel.uiState.value.learnSnapshot)
     }
+
+    /** Three objects pay the bonus three times -- one question, one record, each. */
+    @Test
+    fun answeringEveryObject_recordsAndPaysForEachOne() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+
+        viewModel.onDetections(
+            listOf(
+                detection("plastic", 0.9f),
+                detection("glass", 0.9f, box = elsewhere),
+                detection("metal", 0.9f, box = elsewhereAgain),
+            ),
+            640,
+            480,
+        )
+        viewModel.freezeScene(null)
+
+        for (answer in listOf(WasteCategory.PLASTIC, WasteCategory.GLASS, WasteCategory.METAL)) {
+            viewModel.submitLearnGuess(answer)
+            viewModel.dismissLearnReveal()
+        }
+
+        assertNull(viewModel.uiState.value.learnSnapshot)
+        assertEquals(3, repository.records.first().size)
+        assertEquals(
+            3 * (UserState.XP_PER_SCAN + UserState.XP_PER_CORRECT_ANSWER),
+            userRepository.currentUserState().accumulatedXp,
+        )
+    }
+
+    /** Backing out abandons the scene without answering the rest. */
+    @Test
+    fun exitSnapshot_returnsToLiveWithoutAnsweringTheRest() = runTest {
+        val viewModel = viewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.enterLearn()
+
+        viewModel.onDetections(
+            listOf(detection("plastic", 0.9f), detection("glass", 0.9f, box = elsewhere)),
+            640,
+            480,
+        )
+        viewModel.freezeScene(null)
+        viewModel.exitSnapshot()
+
+        assertNull(viewModel.uiState.value.learnSnapshot)
+        assertEquals(emptyList<ScanRecord>(), repository.records.first())
+    }
+
 }
