@@ -1,11 +1,10 @@
 plastic_bottle
 plastic_bag
+plastic_food_container
+snack_bag
 aluminum_can
 food_can
 glass_bottle
 cardboard_box
 paper_sheet
-fruit
-food_waste
-plastic_food_container
-snack_bag
+battery

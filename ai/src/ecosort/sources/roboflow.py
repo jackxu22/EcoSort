@@ -10,6 +10,7 @@ image instead of by name. Add a project there, not in a new module.
 
     roboflow          ai-smart-recycling-assitant, below
     roboflow_plastic  plastic-jsgxs-b58ov, added 2026-09-22 -- see its Export
+    roboflow_battery  battery-kxr6t-fbbnr, added 2026-09-26 -- see its Export
 
 The account below is the first one's, and is why the machinery exists.
 
@@ -114,6 +115,12 @@ PLASTIC_CLASSES = (
     "plastic cup", "plastic straw", "plastic utensil",
 )
 
+# battery-kxr6t-fbbnr's data.yaml, in its order. Guarded exactly as above.
+BATTERY_CLASSES = (
+    "Pouch battery", "battery", "cylindrical battery", "drycell",
+    "prismatic battery",
+)
+
 
 @dataclass(frozen=True)
 class Export:
@@ -158,6 +165,17 @@ EXPORTS = {
         workspace="goeys-workspace/plastic-jsgxs-b58ov",
         expected_classes=PLASTIC_CLASSES,
         novelty_path=DATA_DIR / "roboflow_plastic_novelty.txt",
+    ),
+    # 999 files, 588 originals. The README says no augmentation again, and
+    # again that is true of the export only: 394 files are copies of another
+    # original, caught on embedding distance and filename stem. The source's
+    # five classes are kinds of battery and all map to one EcoSort class --
+    # see label_map.yaml. No per-image classes.
+    "roboflow_battery": Export(
+        source="roboflow_battery",
+        workspace="goeys-workspace/battery-kxr6t-fbbnr",
+        expected_classes=BATTERY_CLASSES,
+        novelty_path=DATA_DIR / "roboflow_battery_novelty.txt",
     ),
 }
 

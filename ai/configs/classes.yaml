@@ -6,11 +6,36 @@
 #
 # Editing this file is a breaking change: bump the version, retrain the model,
 # and regenerate models/<ver>/labels.txt in the same change.
-version: "0.7.0"
+version: "0.9.0"
 classes:
+  # Grouped by material family since 0.8.0 -- plastic, metal, glass, paper --
+  # the families Android's WasteCategory sorts them into, then battery. The
+  # app maps by NAME, so the order is for people reading label files; it is
+  # not a contract anything depends on.
+  #
   # --- Plastic ---
   - plastic_bottle      # 0
   - plastic_bag         # 1
+  #
+  # plastic_food_container: PP and PET takeaway boxes. It was deliberately NOT
+  # merged with foam_food_container -- the shape-based reading, and the wrong
+  # one -- back when that class existed; 0.6.0 deleted it unfed. The reasoning
+  # still decides what belongs here: they are different materials with
+  # different destinations, and polystyrene is not this class. Zero Waste
+  # Malaysia's Trashpedia lists PET, HDPE and PP as the plastics local
+  # recyclers actually take, and polystyrene is absent from that list. So the
+  # honest advice differs -- rinse and recycle one, bin the other -- and one
+  # class could only give both the same. (Trashpedia's coverage is Klang Valley
+  # practice, not a national standard; check locally before treating the
+  # recycle half as settled.)
+  - plastic_food_container  # 2
+  #
+  # snack_bag: crisp and confectionery packaging. Kept out of plastic_bag on
+  # how it looks and what it is made of -- printed, often metallised, stiffer,
+  # multi-layer rather than the single-layer film of a carrier bag. Whether
+  # local recyclers treat the two differently has NOT been verified, so do not
+  # write a disposal difference into the app on the strength of this comment.
+  - snack_bag           # 3
   # --- Metal ---
   #
   # The line between these two is the DRINK, not the metal: aluminum_can is a
@@ -19,15 +44,15 @@ classes:
   # soft-drink and beer cans mapped to food_can. Steel drink cans still go in
   # aluminum_can and aluminium food tins still go in food_can; nobody sorting
   # rubbish reads the alloy, and both halves of that pair are rare.
-  - aluminum_can        # 2
-  - food_can            # 3
+  - aluminum_can        # 4
+  - food_can            # 5
   # --- Glass ---
   # Bottles, jars and glass cups together. They were split until 0.3.0, but
   # `glass_jar` only ever had 12 source annotations (9 training boxes) and
   # scored 0.000, and the split bought nothing: glass goes in the same bin
   # whatever shape it is. Keeping it cost a class slot and taught the model to
   # hesitate between two labels for one object.
-  - glass_bottle        # 4
+  - glass_bottle        # 6
   # --- Paper ---
   #
   # cardboard_box is a MATERIAL, not a shape, decided by the user on
@@ -41,32 +66,69 @@ classes:
   # 85% of the class: wooden crates, a plywood film-promo box and a Japanese
   # marquetry puzzle box have all come back labelled cardboard_box in review.
   # Those are the ones to reject; see 0002 on narrowing `Box`.
-  - cardboard_box       # 5
-  - paper_sheet         # 6
-  # --- Organic ---
-  - fruit               # 7
-  - food_waste          # 8
-  # --- Containers and packaging ---
+  - cardboard_box       # 7
+  - paper_sheet         # 8
+  # --- Battery ---
   #
-  # plastic_food_container: PP and PET takeaway boxes. It was deliberately NOT
-  # merged with foam_food_container -- the shape-based reading, and the wrong
-  # one -- back when that class existed; 0.6.0 deleted it unfed. The reasoning
-  # still decides what belongs here: they are different materials with
-  # different destinations, and polystyrene is not this class. Zero Waste
-  # Malaysia's Trashpedia lists PET, HDPE and PP as the plastics local
-  # recyclers actually take, and polystyrene is absent from that list. So the
-  # honest advice differs -- rinse and recycle one, bin the other -- and one
-  # class could only give both the same. (Trashpedia's coverage is Klang Valley
-  # practice, not a national standard; check locally before treating the
-  # recycle half as settled.)
-  - plastic_food_container  # 9
+  # battery is any battery or battery pack: AA/AAA dry cells, button cells,
+  # 18650-style cylindrical cells, the prismatic and pouch packs in phones and
+  # laptops. Added in 0.9.0 on 2026-09-26, by the user, as the app's
+  # non-recyclable example once organic was set aside. One class whatever the
+  # chemistry or shape, because the disposal answer does not change with it:
+  # none of it belongs in household recycling or in general waste. (Separate
+  # e-waste or hazardous collection is the general practice; check the local
+  # rule before any of this becomes disposal copy in the app.)
   #
-  # snack_bag: crisp and confectionery packaging. Kept out of plastic_bag on
-  # how it looks and what it is made of -- printed, often metallised, stiffer,
-  # multi-layer rather than the single-layer film of a carrier bag. Whether
-  # local recyclers treat the two differently has NOT been verified, so do not
-  # write a disposal difference into the app on the strength of this comment.
-  - snack_bag               # 10
+  # Appended, so ids 0-8 did not move and no label file was rewritten. Its one
+  # source is roboflow_battery -- see label_map.yaml, which also says why the
+  # original Roboflow export's `battery` boxes are not used yet.
+  - battery             # 9
+
+  # --- Removed in 0.8.0, 11 -> 9, and the ids regrouped ------------------
+  # fruit and food_waste -- all of organic -- are set aside, by the user's
+  # decision on 2026-09-26. The app's comparison is recyclable against not,
+  # and the organic data could not carry its half of it: 100% Open Images
+  # `Apple`, `Banana`, `Orange`, `Tomato`, `Bread`, `Broccoli` and `Carrot`,
+  # plus four TACO images -- whole fresh produce on plates, shelves and market
+  # stalls, almost none of it scraps, never reviewed, and the two worst-scored
+  # classes on every ruler that measured them. A battery class is to take the
+  # non-recyclable side instead.
+  #
+  # "Set aside", not settled. Food is as non-recyclable as anything, so the
+  # class belongs in the comparison; what it lacked was data that looks like
+  # what a user throws away. If it comes back, bring it back as ONE class --
+  # the same day's reasoning, before it was set aside, was that the app only
+  # has to say "this is food, keep it out of the recycling", so which food is
+  # a question nobody downstream asks, and fruit and food_waste are one class.
+  # That reasoning is why fruit was first deleted, then folded into
+  # food_waste, before the whole group went: both steps were reverted from the
+  # backup below and never committed.
+  #
+  # Every image holding an organic box went to excluded_manual.txt -- all
+  # 5,574, live or not, so a later near-duplicate pass cannot bring one back
+  # with unlabelled food in it. 16,296 boxes left raw/ (fruit 11,303,
+  # food_waste 4,993). Only 8 of the images held a kept class, costing it 9
+  # boxes: aluminum_can 3, food_can 3, cardboard_box 2, plastic_bag 1. The
+  # held-out set held no organic box and none of its images moved.
+  #
+  # Undoing it: the label files as they were are in
+  # ~/ecosort-data/labels.backup-before-0.8.0.tar.gz, and the exclusions are
+  # one commented block at the end of excluded_manual.txt.
+  #
+  # The ids were regrouped by material family in the same migration, because
+  # a removal renumbers everything after it anyway and a second renumbering
+  # later would cost a second migration and a second retrain:
+  #
+  #   plastic_bottle 0->0  plastic_bag 1->1  plastic_food_container 9->2
+  #   snack_bag 10->3      aluminum_can 2->4  food_can 3->5  glass_bottle 4->6
+  #   cardboard_box 5->7   paper_sheet 6->8   fruit 7->gone  food_waste 8->gone
+  #
+  # Checked the way 0.7.0 was, against the backup: every kept class holds
+  # exactly its old box count, in raw/ and in the held-out tree. (The 9 boxes
+  # above are still in their label files; the exclusion list is what keeps
+  # them out of training, along with the rest of their images.)
+  #
+  # Ids quoted in the sections below are the ids of their own version.
 
   # --- Removed in 0.7.0, 15 -> 11 -------------------------------------------
   # plastic_cup, plastic_bottle_cap, plastic_cutlery and straw are gone, from

@@ -825,28 +825,30 @@ def test_a_rule_naming_an_unknown_class_raises(tmp_path):
 # label_map.yaml's class_caps drops whole images until a capped class is under
 # its ceiling. The property that matters is stability: which capped images
 # survive must depend only on the capped images themselves, or every
-# experiment that adds or removes anything else quietly changes the fruit and
-# food_waste the model trains on.
+# experiment that adds or removes anything else quietly changes what the
+# capped class trains on. fruit and food_waste were the ones capped until
+# classes.yaml 0.8.0 set them aside; cardboard_box stands in here because it
+# is the class label_map.yaml names as the likely next one.
 
 
-def _fruit_library(tmp_path, n=40):
+def _capped_library(tmp_path, n=40):
     ids = class_to_id()
-    pairs = [_pair(tmp_path, f"f{i}", [ids["fruit"]] * (1 + i % 3)) for i in range(n)]
+    pairs = [_pair(tmp_path, f"f{i}", [ids["cardboard_box"]] * (1 + i % 3)) for i in range(n)]
     return [(f"{i:064x}", p) for i, p in enumerate(pairs)]
 
 
 def test_adding_an_uncapped_image_does_not_redraw_the_cap(tmp_path):
     """The bug this guards: the cap shuffled range(len(unique)), so one extra
-    image of an uncapped class -- a new source with no fruit in it -- produced
-    a different permutation and re-drew which fruit images trained."""
+    image of an uncapped class -- a new source with none of the capped class in it --
+    produced a different permutation and re-drew which capped images trained."""
     from ecosort.merge import apply_class_caps
 
-    unique = _fruit_library(tmp_path)
-    kept_before, _ = apply_class_caps(unique, {"fruit": 30})
+    unique = _capped_library(tmp_path)
+    kept_before, _ = apply_class_caps(unique, {"cardboard_box": 30})
 
     bottle = _pair(tmp_path, "bottle", [class_to_id()["plastic_bottle"]])
     grown = [("f" * 64, bottle)] + unique
-    kept_after, _ = apply_class_caps(grown, {"fruit": 30})
+    kept_after, _ = apply_class_caps(grown, {"cardboard_box": 30})
 
     assert {h for h, p in kept_after if p is not bottle} == {h for h, _ in kept_before}
     assert any(p is bottle for _, p in kept_after)
@@ -855,9 +857,9 @@ def test_adding_an_uncapped_image_does_not_redraw_the_cap(tmp_path):
 def test_the_cap_does_not_depend_on_input_order(tmp_path):
     from ecosort.merge import apply_class_caps
 
-    unique = _fruit_library(tmp_path)
-    forward, _ = apply_class_caps(unique, {"fruit": 30})
-    backward, _ = apply_class_caps(list(reversed(unique)), {"fruit": 30})
+    unique = _capped_library(tmp_path)
+    forward, _ = apply_class_caps(unique, {"cardboard_box": 30})
+    backward, _ = apply_class_caps(list(reversed(unique)), {"cardboard_box": 30})
 
     assert {h for h, _ in forward} == {h for h, _ in backward}
 
@@ -868,9 +870,9 @@ def test_the_cap_reduces_but_never_goes_below_its_ceiling(tmp_path):
     overshot downwards."""
     from ecosort.merge import apply_class_caps
 
-    _, report = apply_class_caps(_fruit_library(tmp_path), {"fruit": 30})
+    _, report = apply_class_caps(_capped_library(tmp_path), {"cardboard_box": 30})
 
-    before, after = report["fruit"]
+    before, after = report["cardboard_box"]
     assert before > 30
     assert 30 <= after < before
 

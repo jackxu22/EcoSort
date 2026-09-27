@@ -6,7 +6,7 @@
 #
 # Editing this file means you changed the dataset. Bump the version and say
 # why in the commit message.
-version: "0.12.0"
+version: "0.14.0"
 
 # Global ceilings on training boxes per class, applied at merge time rather
 # than at fetch time -- the fetchers run independently and none of them knows
@@ -36,9 +36,12 @@ version: "0.12.0"
 # kept image teaches the detector that the object is background, which is worse
 # than the imbalance. An image is only dropped when every class in it is still
 # over its own cap, so anything holding a scarce class survives.
-class_caps:
-  fruit: 1500
-  food_waste: 1500
+#
+# EMPTY since classes.yaml 0.8.0 set organic aside: fruit and food_waste
+# were the only two classes ever capped, and the paragraphs above are their
+# history. The machinery and its tests stay, for the next source generous
+# enough to swamp the rest.
+class_caps: {}
 
 # Drop whole images crowded with one class: an image holding at least this
 # many boxes of the class is left out of training AND of the held-out set.
@@ -151,13 +154,11 @@ sources:
       # word for it, not a measurement.
       Tin can: food_can
       Plastic bag: plastic_bag
-      Apple: fruit
-      Banana: fruit
-      Orange: fruit
-      Tomato: fruit
-      Bread: food_waste
-      Broccoli: food_waste
-      Carrot: food_waste
+      # Unmapped since classes.yaml 0.8.0 set organic aside: `Apple`,
+      # `Banana`, `Orange` and `Tomato` (fruit) and `Bread`, `Broccoli` and
+      # `Carrot` (food_waste). A re-fetch no longer asks for them, and every
+      # image already imported under them is in excluded_manual.txt. If
+      # organic returns, all seven map to ONE class -- see classes.yaml.
 
   coco:
     enabled: false
@@ -166,11 +167,8 @@ sources:
       # `cup` used to map to paper_cup, a class 0.6.0 deleted. COCO is
       # disabled anyway, and its `cup` is shape-labelled -- see 0002.
       wine glass: glass_bottle
-      banana: fruit
-      apple: fruit
-      orange: fruit
-      broccoli: food_waste
-      carrot: food_waste
+      # banana, apple, orange, broccoli and carrot mapped to the organic
+      # classes classes.yaml 0.8.0 set aside.
 
   taco:
     enabled: true
@@ -210,7 +208,8 @@ sources:
       Magazine paper: paper_sheet
       Paper bag: paper_sheet
       # --- Organic ---
-      Food waste: food_waste
+      # `Food waste` mapped to food_waste until classes.yaml 0.8.0 set organic
+      # aside. Four images ever reached raw/.
       # --- Removed in classes.yaml 0.6.0 -------------------------------
       # `Paper cup`, `Drink carton` and `Foam food container` used to map to
       # paper_cup, beverage_carton and foam_food_container. Those classes were
@@ -387,7 +386,10 @@ sources:
     #   chemical_spray_can       aerosols; pressurised, not a kerbside item
     #   chemical_plastic_gallon  jerricans; nothing like a drink bottle
     #   paint_bucket             hazardous residue
-    #   battery                  hazardous, separate take-back stream
+    #   battery                  a class since classes.yaml 0.9.0, still unmapped
+    #                            here: 31 originals, not worth re-fetching this
+    #                            source for; roboflow_battery has 588. User's
+    #                            call, 2026-09-26.
     #   light_bulb               hazardous, separate take-back stream
     #   stick                    not packaging at all
     #   cardboard_bowl           moulded pulp; neither box nor cup
@@ -463,6 +465,44 @@ sources:
     # Imported: 1,233 images, 1,468 boxes -- plastic_bottle 821, plastic_bag
     # 470, plastic_food_container 177. 1,480 of the 2,056 boxes the import saw
     # were segmentation polygons, reduced to their bounding boxes.
+
+  roboflow_battery:
+    enabled: true
+    # goeys-workspace/battery-kxr6t-fbbnr, CC BY 4.0, added 2026-09-26 for
+    # classes.yaml 0.9.0's battery class. Fetched by 05_fetch_roboflow.py
+    # --source roboflow_battery; what is specific to it is on its Export in
+    # ecosort/sources/roboflow.py.
+    #
+    # 999 files, 588 originals: 394 are copies of another original, 17 share a
+    # near-duplicate cluster with the library, none is byte-identical to it.
+    # Probed before the mapping was decided; roboflow_battery_novelty.txt holds
+    # the result and the fetcher imports only what it calls new.
+    #
+    # All five source classes are kinds of battery, and the user mapped all
+    # five to one class on 2026-09-26: the disposal answer does not depend on
+    # the kind. Originals by source class (an image can count under two):
+    # battery 457, prismatic 70, cylindrical 39, pouch 22, drycell 11.
+    #
+    # The roboflow block's area bounds, not the global ones, and measured
+    # rather than assumed. Batteries come small (button cells, AA in a wide
+    # shot) and in close-up, and the dry runs on 2026-09-26 read:
+    #
+    #   bounds                  images  boxes  kept images left holding an
+    #                                          unlabelled battery
+    #   global 0.005 / 0.9        566   2,138    13
+    #   max 0.98 only             569   2,142    12
+    #   0.000625 / 0.98           579   2,201     2
+    #
+    # The two that remain are for the hand review to reject.
+    filters:
+      min_box_area: 0.000625
+      max_box_area: 0.98
+    map:
+      Pouch battery: battery
+      battery: battery
+      cylindrical battery: battery
+      drycell: battery
+      prismatic battery: battery
 
 # --------------------------------------------------------------------------
 # Deliberately NOT mapped, with reasons. Uncomment only after deciding.
