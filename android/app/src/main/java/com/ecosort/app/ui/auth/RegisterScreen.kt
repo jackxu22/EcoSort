@@ -79,14 +79,22 @@ fun RegisterScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = stringResource(R.string.auth_register_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.Center,
+        AuthBrandHeader(
+            title = stringResource(R.string.auth_register_title),
+            subtitle = stringResource(R.string.auth_register_subtitle),
         )
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(Spacing.xl))
+
+        // Google first: one tap, no password to invent -- the quickest way to
+        // a backed-up account, so it leads.
+        GoogleSignInButton(
+            onClick = { viewModel.signInWithGoogle(context) },
+            enabled = !uiState.isLoading,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OrDivider(modifier = Modifier.padding(vertical = Spacing.lg))
 
         OutlinedTextField(
             value = email,
@@ -150,30 +158,20 @@ fun RegisterScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        GoogleSignInButton(
-            onClick = { viewModel.signInWithGoogle(context) },
-            enabled = !uiState.isLoading,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        OutlinedButton(
-            onClick = { viewModel.signInAnonymously() },
-            enabled = !uiState.isLoading,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-        ) {
-            Text(stringResource(R.string.auth_guest_button))
-        }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Spacing.md))
 
         TextButton(onClick = onNavigateToLogin, enabled = !uiState.isLoading) {
             Text(stringResource(R.string.auth_switch_to_login))
         }
+
+        // Last and quietest: the user came here from a guest profile, and
+        // staying a guest is the choice they already have.
+        TextButton(onClick = { viewModel.signInAnonymously() }, enabled = !uiState.isLoading) {
+            Text(
+                text = stringResource(R.string.auth_guest_button),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
     }
 }

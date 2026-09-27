@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.data.AuthRepository
+import com.ecosort.app.data.StatsRepository
 import com.ecosort.app.data.UserRepository
 import com.ecosort.app.model.AuthState
 import com.ecosort.app.model.EcoSortUser
@@ -16,6 +17,7 @@ import java.time.Clock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -43,6 +45,7 @@ import kotlinx.coroutines.launch
  */
 class ImpactViewModel(
     userRepository: UserRepository,
+    statsRepository: StatsRepository,
     private val authRepository: AuthRepository,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : ViewModel() {
@@ -63,10 +66,20 @@ class ImpactViewModel(
         viewModelScope.launch { authRepository.signOut() }
     }
 
+    /**
+     * Lifetime totals for the achievements, from the per-day aggregate -- one
+     * indexed range read, never a scan of `scan_records`. The upper bound is
+     * open-ended rather than today, so a screen left open past midnight still
+     * counts the new day's scans.
+     */
+    private val lifetime = statsRepository.observeRange(FIRST_DAY_KEY, LAST_DAY_KEY)
+        .map { days -> Lifetime(total = days.sumOf { it.totalScans }, glass = days.sumOf { it.glassCount }) }
+
     val uiState: StateFlow<ImpactUiState> = combine(
         userRepository.observeCurrentUserState(),
         authRepository.authState,
-    ) { userState, authState ->
+        lifetime,
+    ) { userState, authState, totals ->
         ImpactUiState(
             userState = userState,
             authState = authState,
@@ -75,6 +88,12 @@ class ImpactViewModel(
             // The zone the ledger wrote the streak under is the device zone, so
             // the badge's "today" is the same midnight the scan was counted in.
             streakDays = userState.effectiveStreak(clock.millis(), clock.zone),
+            totalScans = totals.total,
+            badges = achievementsFor(
+                totalScans = totals.total,
+                glassScans = totals.glass,
+                longestStreak = userState.longestStreak,
+            ),
         )
     }.stateIn(
         scope = viewModelScope,
@@ -82,12 +101,19 @@ class ImpactViewModel(
         initialValue = ImpactUiState(),
     )
 
+    private data class Lifetime(val total: Int, val glass: Int)
+
     companion object {
+        /** `daily_stats` keys are ISO dates; these bracket every one there can be. */
+        private const val FIRST_DAY_KEY = "1970-01-01"
+        private const val LAST_DAY_KEY = "9999-12-31"
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as EcoSortApplication
                 ImpactViewModel(
                     userRepository = app.container.userRepository,
+                    statsRepository = app.container.statsRepository,
                     authRepository = app.container.authRepository,
                 )
             }
@@ -113,6 +139,8 @@ data class ImpactUiState(
     val user: EcoSortUser? = null,
     val metrics: ImpactMetrics = ImpactMetrics.EMPTY,
     val streakDays: Int = 0,
+    val totalScans: Int = 0,
+    val badges: List<AchievementBadge> = achievementsFor(0, 0, 0),
 )
 
 /**

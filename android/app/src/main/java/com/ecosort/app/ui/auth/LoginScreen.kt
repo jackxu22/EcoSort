@@ -1,5 +1,11 @@
 package com.ecosort.app.ui.auth
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import com.ecosort.app.ui.common.SproutMark
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,14 +89,22 @@ fun LoginScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            text = stringResource(R.string.auth_login_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.Center,
+        AuthBrandHeader(
+            title = stringResource(R.string.auth_login_title),
+            subtitle = stringResource(R.string.auth_login_subtitle),
         )
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(Spacing.xl))
+
+        // Google first: one tap, no password to invent -- the quickest way to
+        // a backed-up account, so it leads.
+        GoogleSignInButton(
+            onClick = { viewModel.signInWithGoogle(context) },
+            enabled = !uiState.isLoading,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OrDivider(modifier = Modifier.padding(vertical = Spacing.lg))
 
         OutlinedTextField(
             value = email,
@@ -154,31 +168,21 @@ fun LoginScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
-        GoogleSignInButton(
-            onClick = { viewModel.signInWithGoogle(context) },
-            enabled = !uiState.isLoading,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        OutlinedButton(
-            onClick = { viewModel.signInAnonymously() },
-            enabled = !uiState.isLoading,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp),
-        ) {
-            Text(stringResource(R.string.auth_guest_button))
-        }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Spacing.md))
 
         TextButton(onClick = onNavigateToRegister, enabled = !uiState.isLoading) {
             Text(stringResource(R.string.auth_switch_to_register))
         }
+
+        // Last and quietest: the user came here from a guest profile, and
+        // staying a guest is the choice they already have.
+        TextButton(onClick = { viewModel.signInAnonymously() }, enabled = !uiState.isLoading) {
+            Text(
+                text = stringResource(R.string.auth_guest_button),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
     }
 }
 
@@ -242,3 +246,60 @@ internal fun GoogleSignInButton(
 
 /** Google brand blue (#4285F4), used for the "G" mark on the sign-in button. */
 private val GoogleBlue = androidx.compose.ui.graphics.Color(0xFF4285F4)
+
+/**
+ * The brand at the top of both auth screens: the sprout mark, the name, and
+ * what signing in is for. The screens used to open on a bare green title.
+ */
+@Composable
+internal fun AuthBrandHeader(title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(80.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            SproutMark(size = 48.dp, color = MaterialTheme.colorScheme.primary)
+        }
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** A rule with "or" in it, between the one-tap option and the form. */
+@Composable
+internal fun OrDivider(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+        Text(
+            text = stringResource(R.string.auth_or),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}

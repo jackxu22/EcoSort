@@ -55,56 +55,57 @@
     <string name="scan_total_logged">%1$d logged</string>
     <!-- Points floated off a logged object at the moment it scores (WBS 2.5.4). -->
     <string name="scan_award_points">+%1$d XP</string>
-    <string name="confidence_percent_short">%1$d%%</string>
 
-    <string name="history_empty_title">Nothing scanned yet</string>
-    <string name="history_empty">Save a detection from the Scan tab and it will show up here.</string>
+    <string name="history_empty_title">Nothing sorted yet</string>
+    <string name="history_empty">Point the camera at an item on the Scan tab. Everything you sort shows up here.</string>
     <!-- Shown in-window when the user has scans but none match the selected filter (WBS 2.6.2 / FR9). -->
-    <string name="history_filtered_empty">No scans in this time period. Try a different filter.</string>
+    <string name="history_filtered_empty_title">Nothing in this period</string>
+    <string name="history_filtered_empty">Try a longer window above.</string>
     <string name="history_delete">Delete</string>
 
-    <!-- History & Stats tab (M1 mock skeleton, ui/history/) -->
+    <!-- History & Stats tab (ui/history/) -->
     <string name="history_filter_today">Today</string>
-    <string name="history_filter_this_week">This Week</string>
-    <string name="history_filter_all_time">All-time</string>
-    <string name="history_stat_total_label">Total Scanned</string>
-    <string name="history_stat_total_value">%1$d items</string>
-    <string name="history_stat_accuracy_label">Accuracy</string>
+    <string name="history_filter_this_week">This week</string>
+    <string name="history_filter_all_time">All time</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_stat_total_label">items sorted</string>
+    <!-- Shown only once at least one Quiz answer has been judged. -->
+    <string name="history_stat_accuracy_label">quiz accuracy</string>
     <string name="history_stat_accuracy_value">%1$s%%</string>
-    <!-- Shown when no Learn Mode guess has been judged yet. -->
-    <string name="history_stat_accuracy_unknown">\u2014</string>
-    <string name="history_breakdown_title">Category breakdown</string>
-    <string name="history_breakdown_row">%1$d \u00b7 %2$d%%</string>
-    <string name="history_list_title">Recent scans</string>
+    <string name="history_quiz_right">Guessed right</string>
+    <string name="history_quiz_wrong">Guessed wrong</string>
     <string name="history_bin_blue_paper">Blue Bin (Paper)</string>
     <string name="history_bin_yellow_plastic">Yellow Bin (Plastic)</string>
     <string name="history_bin_grey_metal">Grey Bin (Metal)</string>
     <string name="history_bin_green_glass">Green Bin (Glass)</string>
     <string name="history_bin_e_waste">E-waste Drop-off</string>
     <string name="history_bin_general">General Waste</string>
-    <string name="history_time_today">Today, %1$s</string>
-    <string name="history_time_yesterday">Yesterday, %1$s</string>
 
     <!-- Gamification & Environmental Impact dashboard (ui/impact/, SCRUM-53/62/63) -->
-    <string name="impact_metrics_title">Your environmental impact</string>
+    <string name="impact_metrics_title">Your impact</string>
     <string name="impact_badges_title">Achievements</string>
-    <string name="impact_avatar_desc">User avatar</string>
-    <string name="impact_level_format">Level %1$d: %2$s</string>
+    <!-- Unlocked count over the total, beside the Achievements header. -->
+    <string name="impact_badges_count">%1$d of %2$d</string>
+    <string name="impact_level_format">Level %1$d · %2$s</string>
     <string name="impact_xp_progress">%1$d / %2$d XP</string>
     <!-- Top tier has no next rung, so the countdown is replaced rather than printed as 0. -->
     <string name="impact_xp_maxed">Max level reached</string>
-    <string name="impact_streak">%1$d Days Streak</string>
+    <string name="impact_items_sorted">%1$d sorted</string>
+    <string name="impact_streak">%1$d-day streak</string>
     <!-- Read-time streak check expired (UserState.effectiveStreak); the run is gone until the next scan. -->
-    <string name="impact_streak_none">No Streak</string>
-    <string name="impact_metric_co2_title">CO₂ Avoided</string>
-    <string name="impact_metric_co2_value">%1$s kg CO₂e</string>
-    <string name="impact_metric_water_title">Water Preserved</string>
-    <string name="impact_metric_water_value">%1$s L</string>
-    <string name="impact_metric_trees_title">Trees Saved</string>
-    <string name="impact_metric_trees_value">%1$s Trees</string>
+    <string name="impact_streak_none">No streak yet</string>
+    <string name="impact_guest_prompt">Sign in to back up your progress and join the leaderboard.</string>
+    <string name="impact_signed_in_as">Signed in as %1$s</string>
+    <string name="impact_metric_co2_title">CO₂ avoided</string>
+    <string name="impact_unit_co2">kg CO₂e</string>
+    <string name="impact_metric_water_title">Water saved</string>
+    <string name="impact_unit_water">litres</string>
+    <string name="impact_metric_trees_title">Tree equivalent</string>
+    <string name="impact_unit_trees">trees</string>
+    <!-- ImpactFactors gives E_WASTE no CO2 or water figure: WARM has no battery material. -->
+    <string name="impact_ewaste_caption">Batteries earn XP and keep your streak, but add nothing to these figures: there is no sourced per-item number for them.</string>
     <string name="impact_badge_state_unlocked">Unlocked</string>
-    <string name="impact_badge_state_in_progress">In progress</string>
-    <string name="impact_badge_state_locked">Locked</string>
+    <string name="impact_badge_progress">%1$d / %2$d</string>
     <string name="impact_badge_first_scan_title">First Scan</string>
     <string name="impact_badge_first_scan_desc">Complete your first scan</string>
     <string name="impact_badge_recycle_streak_title">Recycle Streak 3</string>
@@ -186,6 +187,9 @@
     <!-- Authentication (ui/auth/) -->
     <string name="auth_login_title">Welcome back</string>
     <string name="auth_register_title">Create your account</string>
+    <string name="auth_login_subtitle">Sign in to back up your scans and join the leaderboard.</string>
+    <string name="auth_register_subtitle">Keep your progress safe across phones, and put your score on the board.</string>
+    <string name="auth_or">or</string>
     <string name="auth_email_label">Email</string>
     <string name="auth_password_label">Password</string>
     <string name="auth_login_button">Sign In</string>

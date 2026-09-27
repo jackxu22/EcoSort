@@ -1,60 +1,68 @@
 package com.ecosort.app.ui.history
 
-import com.ecosort.app.ui.common.ScreenHeader
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.ui.common.CategoryDisc
-import com.ecosort.app.ui.common.DisposalBin
-import com.ecosort.app.ui.common.tagColor
+import com.ecosort.app.ui.common.EmptyBinIllustration
+import com.ecosort.app.ui.common.EmptyState
+import com.ecosort.app.ui.common.Pill
+import com.ecosort.app.ui.common.ScreenHeader
+import com.ecosort.app.ui.common.SectionHeader
+import com.ecosort.app.ui.common.StatNumber
 import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.markerColor
-import java.time.Instant
+import com.ecosort.app.ui.common.streamColors
+import com.ecosort.app.ui.theme.Spacing
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
-import com.ecosort.app.ui.theme.Spacing
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.OutlinedCard
-import com.ecosort.app.ui.theme.Elevation
-import androidx.compose.material3.CardDefaults
 
 /**
  * The combined History & Stats tab (WBS 2.6 / 2.7).
  *
- * Reads real, persisted scans through [HistoryViewModel] -- this screen
- * started as an M1 demo skeleton over hard-coded data, and [MockScanItem] is
- * still the type it renders, but [ScanRecord.toMockItem] is what populates it
- * now. Everything lives in a single [LazyColumn] so the chips, banner,
- * breakdown and list never fight over nested scrolling.
+ * Reads real, persisted scans through [HistoryViewModel] ([MockScanItem] is a
+ * name left over from the M1 skeleton; [ScanRecord.toMockItem] fills it from
+ * Room). Everything lives in one [LazyColumn] so the window control, the
+ * numbers, the breakdown and the list never fight over nested scrolling.
+ *
+ * Numbers, not boxes: the totals are large type on the background, the
+ * breakdown is one stacked bar, and the list is flat rows grouped by day. The
+ * screen used to be a stack of cards inside cards.
  */
 @Composable
 fun HistoryScreen(
@@ -69,356 +77,235 @@ fun HistoryScreen(
     // Three states per read, not two. Null is a first read still in flight; an
     // empty list / all-zero aggregate is the answer "nothing in this window".
     // Collapsing them showed a confident, wrong empty state for the fraction of
-    // a second before Room replied -- see HistoryViewModel.records. The screen
-    // waits for the list, the count and the aggregate alike, so no section ever
-    // states a wrong "empty" before its own read has landed.
+    // a second before Room replied -- see HistoryViewModel.records.
     val loaded = records
     val anyHistory = hasAnyHistory
     val stats = statsState
     if (loaded == null || anyHistory == null || stats == null) {
-        HistoryLoading(modifier = modifier.fillMaxSize())
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
         return
     }
 
     // Only when the user genuinely has no scans at all, in any window. A filter
-    // that matches nothing keeps the chips and the summary on screen, because
-    // there the answer is "not in this window", and hiding the window control
-    // would leave no way back.
+    // that matches nothing keeps the window control on screen, because there
+    // the answer is "not in this window" and hiding the control would leave no
+    // way back.
     if (!anyHistory) {
-        HistoryEmpty(modifier = modifier.fillMaxSize())
+        Column(modifier = modifier.fillMaxSize().padding(horizontal = Spacing.lg)) {
+            ScreenHeader(title = stringResource(R.string.destination_history))
+            EmptyState(
+                title = stringResource(R.string.history_empty_title),
+                body = stringResource(R.string.history_empty),
+                illustration = { EmptyBinIllustration() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         return
     }
 
-    // The window was already applied in SQL (HistoryViewModel.fromEpochMsFor ->
-    // ScanRecordDao.observeScansAfter), so this is a straight map to the
-    // read-model -- no in-memory filtering, and the rows arrive newest first.
-    val items = remember(loaded) { loaded.map { it.toMockItem() } }
+    // The window was already applied in SQL, so this is a straight map, newest
+    // first; grouping by day only inserts headers between rows.
+    val zone = remember { ZoneId.systemDefault() }
+    val days = remember(loaded) {
+        loaded.map { it.toMockItem() }.groupBy { it.capturedAt.atZone(zone).toLocalDate() }.toList()
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(Spacing.lg),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.xl),
     ) {
-        item(key = "header") {
-            ScreenHeader(title = stringResource(R.string.destination_history))
-        }
+        item(key = "header") { ScreenHeader(title = stringResource(R.string.destination_history)) }
         item(key = "filters") {
-            TimeWindowChips(
-                selected = selectedFilter,
-                onSelect = viewModel::setFilter,
-            )
+            TimeWindowSwitch(selected = selectedFilter, onSelect = viewModel::setFilter)
         }
-        item(key = "summary") { SummaryBanner(stats = stats) }
-        // Aggregate-driven (daily_stats), so it renders independently of the
-        // scan list below and carries its own empty state.
-        item(key = "breakdown") { CategoryBreakdownCard(state = stats) }
-        item(key = "list_header") { SectionTitle(textRes = R.string.history_list_title) }
-        if (items.isEmpty()) {
-            // Has history, just none in this window. An inline card rather than
-            // the full-screen empty layout, so the chips stay reachable and the
-            // user can switch back to All-time.
-            item(key = "filtered_empty") { FilteredEmptyCard() }
+        item(key = "summary") { Summary(stats = stats) }
+        item(key = "breakdown") { Breakdown(state = stats) }
+
+        if (days.isEmpty()) {
+            item(key = "filtered_empty") {
+                EmptyState(
+                    title = stringResource(R.string.history_filtered_empty_title),
+                    body = stringResource(R.string.history_filtered_empty),
+                )
+            }
         } else {
-            items(items, key = { it.id }) { entry ->
-                MockScanCard(item = entry)
+            days.forEach { (day, entries) ->
+                item(key = "day_$day") {
+                    SectionHeader(
+                        text = dayLabel(day, zone),
+                        modifier = Modifier.padding(top = Spacing.md),
+                    ) {
+                        Text(
+                            text = entries.size.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(entries, key = { it.id }) { entry -> ScanRow(item = entry, zone = zone) }
             }
         }
     }
 }
 
-/**
- * Shown while the first read is in flight.
- *
- * A spinner rather than a skeleton of the real layout: the read is a local
- * Room query and normally resolves in well under a second, and a skeleton that
- * flashes for 200ms is more distracting than a spinner that does the same.
- */
+/** Today / This week / All-time, as one segmented control. */
 @Composable
-private fun HistoryLoading(modifier: Modifier = Modifier) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
-    }
-}
-
-/** Shown when the user genuinely has no scans yet -- not while loading. */
-@Composable
-private fun HistoryEmpty(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.padding(Spacing.xxl),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterVertically),
-    ) {
-        Text(
-            text = stringResource(R.string.history_empty_title),
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = stringResource(R.string.history_empty),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/**
- * Inline "nothing in this window" card, shown when the user has scans but none
- * match the selected filter.
- *
- * A card inside the list rather than the full-screen [HistoryEmpty] layout: the
- * chips and the summary stay on screen above it, so the answer reads as "not in
- * this period" and the control to switch back to All-time is still there. The
- * full-screen layout would replace the whole tab and strand the user on a
- * window they cannot leave.
- */
-@Composable
-private fun FilteredEmptyCard(modifier: Modifier = Modifier) {
-    OutlinedCard(
-        modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(Elevation.level1),
-    ) {
-        Text(
-            text = stringResource(R.string.history_filtered_empty),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Spacing.xl),
-        )
-    }
-}
-
-/** Single-select row of time-window filter chips. */
-@Composable
-private fun TimeWindowChips(
+private fun TimeWindowSwitch(
     selected: TimeWindowFilter,
     onSelect: (TimeWindowFilter) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        TimeWindowFilter.entries.forEach { window ->
-            FilterChip(
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        TimeWindowFilter.entries.forEachIndexed { index, window ->
+            SegmentedButton(
                 selected = window == selected,
                 onClick = { onSelect(window) },
+                shape = SegmentedButtonDefaults.itemShape(index, TimeWindowFilter.entries.size),
+                icon = {},
                 label = { Text(stringResource(window.labelRes)) },
             )
         }
     }
 }
 
-/** Two side-by-side summary cards: total scanned count and accuracy rate. */
+/**
+ * The window's totals as big numbers. Quiz accuracy only appears once there
+ * are Quiz answers to be accurate about -- before, it sat there as a dash.
+ */
 @Composable
-private fun SummaryBanner(stats: CategoryBreakdownUiState, modifier: Modifier = Modifier) {
+private fun Summary(stats: CategoryBreakdownUiState) {
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.xl, bottom = Spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
     ) {
-        StatCard(
-            value = stringResource(R.string.history_stat_total_value, stats.totalScanned),
+        StatNumber(
+            value = stats.totalScanned.toString(),
             label = stringResource(R.string.history_stat_total_label),
-            modifier = Modifier.weight(1f),
         )
-        val accuracyValue = stats.accuracy?.let {
-            stringResource(R.string.history_stat_accuracy_value, formatPercent(it))
-        } ?: stringResource(R.string.history_stat_accuracy_unknown)
-        StatCard(
-            value = accuracyValue,
-            label = stringResource(R.string.history_stat_accuracy_label),
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun StatCard(value: String, label: String, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        elevation = CardDefaults.cardElevation(Elevation.level1),
-    ) {
-        Column(modifier = Modifier.padding(Spacing.lg)) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        stats.accuracy?.let { accuracy ->
+            StatNumber(
+                value = stringResource(R.string.history_stat_accuracy_value, formatPercent(accuracy)),
+                label = stringResource(R.string.history_stat_accuracy_label),
+                valueColor = MaterialTheme.colorScheme.primary,
             )
         }
     }
 }
 
 /**
- * Per-category distribution card with marker-coloured progress bars, fed by the
- * `daily_stats` aggregate (WBS 2.6.3 / FR9).
- *
- * When the window holds no scans the card shows a placeholder rather than five
- * zeroed bars: a breakdown of all-zero shares reads as broken data, while the
- * message says plainly that nothing has been sorted in this period yet.
+ * The per-bin split of the window (WBS 2.6.3 / FR9) as a single stacked bar
+ * with a legend, fed by the `daily_stats` aggregate. One bar reads as "the
+ * whole, divided"; five separate bars read as five unrelated scores.
  */
 @Composable
-private fun CategoryBreakdownCard(state: CategoryBreakdownUiState, modifier: Modifier = Modifier) {
-    OutlinedCard(
-        modifier = modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(Elevation.level1),
-    ) {
-        Column(
-            modifier = Modifier.padding(Spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+private fun Breakdown(state: CategoryBreakdownUiState) {
+    if (state.isEmpty) return
+    val visible = state.slices.filter { it.count > 0 }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(14.dp)
+                .clip(CircleShape),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                text = stringResource(R.string.history_breakdown_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-            if (state.isEmpty) {
-                Text(
-                    text = stringResource(R.string.stats_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            visible.forEach { slice ->
+                Box(
+                    modifier = Modifier
+                        .weight(slice.share)
+                        .height(14.dp)
+                        .background(slice.category.markerColor()),
                 )
-            } else {
-                state.slices.forEach { slice -> BreakdownRow(slice = slice) }
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            visible.forEach { slice ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(slice.category.markerColor()),
+                    )
+                    Text(
+                        text = stringResource(slice.category.displayNameRes()),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        text = slice.count.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * One scan: what it was, when, and where it went. A Quiz answer carries its
+ * outcome. No confidence figure -- it was the model's business, not the
+ * user's, and the row is about what they did.
+ */
 @Composable
-private fun BreakdownRow(slice: CategorySlice, modifier: Modifier = Modifier) {
+private fun ScanRow(item: MockScanItem, zone: ZoneId) {
+    val colors = item.category.streamColors()
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        Text(
-            text = stringResource(slice.category.displayNameRes()),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        LinearProgressIndicator(
-            progress = { slice.share },
-            color = slice.category.markerColor(),
-            trackColor = slice.category.markerColor().copy(alpha = 0.15f),
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = stringResource(
-                R.string.history_breakdown_row,
-                slice.count,
-                (slice.share * 100).roundToInt(),
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** One mock detection card: disc, label, timestamp, bin tag, confidence. */
-@Composable
-private fun MockScanCard(item: MockScanItem, modifier: Modifier = Modifier) {
-    Card(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.padding(horizontal = Spacing.md, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        ) {
-            CategoryDisc(category = item.category)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
+        CategoryDisc(category = item.category, size = 44.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.rawLabel,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(
-                    text = item.rawLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = formatTimestamp(item.capturedAt),
+                    text = timeFormatter.format(item.capturedAt.atZone(zone)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                BinTag(bin = item.bin)
+                item.wasCorrect?.let { correct ->
+                    Pill(
+                        text = stringResource(if (correct) R.string.history_quiz_right else R.string.history_quiz_wrong),
+                        icon = if (correct) Icons.Filled.Check else Icons.Filled.Close,
+                    )
+                }
             }
-            ConfidenceBadge(confidence = item.confidence)
         }
-    }
-}
-
-/** Coloured tag pointing at the target disposal stream. */
-@Composable
-private fun BinTag(bin: DisposalBin, modifier: Modifier = Modifier) {
-    val color = bin.tagColor()
-    AssistChip(
-        onClick = {},
-        label = {
-            Text(
-                text = stringResource(bin.labelRes),
-                style = MaterialTheme.typography.labelSmall,
-            )
-        },
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = color.copy(alpha = 0.12f),
-            labelColor = color,
-        ),
-        border = AssistChipDefaults.assistChipBorder(
-            enabled = true,
-            borderColor = color.copy(alpha = 0.5f),
-        ),
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun ConfidenceBadge(confidence: Float, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-    ) {
-        Text(
-            text = stringResource(
-                R.string.confidence_percent_short,
-                (confidence * 100).roundToInt(),
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs),
+        Pill(
+            text = stringResource(item.bin.labelRes),
+            containerColor = colors.container,
+            contentColor = colors.onContainer,
         )
     }
 }
 
 @Composable
-private fun SectionTitle(textRes: Int, modifier: Modifier = Modifier) {
-    Text(
-        text = stringResource(textRes),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(top = Spacing.xs),
-    )
-}
-
-private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-private val dateFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm")
-
-/** Renders "Today, 14:20" / "Yesterday, 09:15", falling back to "MMM d, HH:mm". */
-@Composable
-private fun formatTimestamp(instant: Instant): String {
-    val zone = ZoneId.systemDefault()
-    val zoned = instant.atZone(zone)
-    val time = timeFormatter.format(zoned)
+private fun dayLabel(day: LocalDate, zone: ZoneId): String {
     val today = LocalDate.now(zone)
-    return when (zoned.toLocalDate()) {
-        today -> stringResource(R.string.history_time_today, time)
-        today.minusDays(1) -> stringResource(R.string.history_time_yesterday, time)
-        else -> dateFormatter.format(zoned)
+    return when (day) {
+        today -> stringResource(R.string.history_filter_today)
+        today.minusDays(1) -> stringResource(R.string.history_yesterday)
+        else -> dayFormatter.format(day)
     }
 }
 
-/** Formats a 0f..1f fraction as a one-decimal percent string, e.g. "91.7". */
+private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val dayFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM")
+
+/** Formats a 0f..1f fraction as a whole percent string, e.g. "92". */
 private fun formatPercent(fraction: Float): String =
-    String.format(Locale.US, "%.1f", fraction * 100)
+    String.format(Locale.US, "%.0f", fraction * 100)
