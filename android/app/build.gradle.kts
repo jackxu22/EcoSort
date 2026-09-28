@@ -207,6 +207,11 @@ dependencies {
     // (SCRUM-61) across app restarts.
     implementation(libs.androidx.datastore.preferences)
 
+    // Coil: loads the Daily Quiz's remote question images from cloud storage
+    // (WBS 2.4.4, SCRUM-60).
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     testImplementation(libs.kotlinx.coroutines.test)
