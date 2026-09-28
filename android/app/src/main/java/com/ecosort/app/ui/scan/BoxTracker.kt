@@ -5,6 +5,7 @@ import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.TrackedDetection
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Follows detections across frames, so the same object keeps the same id.
@@ -39,11 +40,34 @@ import kotlin.math.min
  * exactly the signal SCRUM-100 needs to release its id and allow a re-scan;
  * clamping would pin it to the border forever.
  *
+ * **Centroid dedup.** IoU alone under-catches one shape of duplicate: a large,
+ * flat, irregular object -- a sheet of paper, a book, loose stationery -- where
+ * the detector's two candidate boxes disagree on *extent* (one tight, one
+ * loose, or a stray corner clipped) far more than they disagree on *position*.
+ * Two boxes like that can sit well under the IoU threshold while their centres
+ * are almost exactly on top of each other. [centroidDistance] measures that
+ * directly, scale-free the same way [iou] is, and a close-centred pair of the
+ * *same label* is folded in as an extra "this is a duplicate" signal alongside
+ * IoU -- restricted to a label match specifically because position alone, with
+ * no shape agreement at all, is too weak a signal to merge two objects that
+ * simply happen to be labelled differently. This is deliberately additive to
+ * the IoU check rather than a replacement: the frame-to-frame matching
+ * threshold ([DEFAULT_IOU_THRESHOLD]) stays exactly as low as SCRUM-49 tuned
+ * it for fast-moving compact objects, and the centroid check only ever makes
+ * duplicate detection *more* sensitive, never less.
+ *
  * Not thread-safe, and does not need to be: detections arrive on one analyzer
  * thread and are handed to [ScanViewModel] in order.
  */
 class BoxTracker(
     private val iouThreshold: Float = DEFAULT_IOU_THRESHOLD,
+    /**
+     * Same-label pairs whose centres sit within this fraction of their average
+     * diagonal are treated as a duplicate even when [iou] falls short -- see
+     * the class doc's "Centroid dedup" section. `null` disables the check
+     * entirely, matching the tracker's pre-SCRUM-104 behaviour.
+     */
+    private val centroidDistanceThreshold: Float? = DEFAULT_CENTROID_DISTANCE_THRESHOLD,
     private val maxMissedFrames: Int = DEFAULT_MAX_MISSED_FRAMES,
     private val smoothing: Float = DEFAULT_SMOOTHING,
 ) {
@@ -52,6 +76,11 @@ class BoxTracker(
         require(iouThreshold > 0f && iouThreshold <= 1f) {
             "iouThreshold is $iouThreshold; 0 would match every box against " +
                 "every other one, and above 1 nothing can ever match"
+        }
+        require(centroidDistanceThreshold == null || centroidDistanceThreshold > 0f) {
+            "centroidDistanceThreshold is $centroidDistanceThreshold; 0 or below " +
+                "would never match anything, which is what null already means " +
+                "and says so more clearly"
         }
         require(maxMissedFrames >= 0) {
             "maxMissedFrames is $maxMissedFrames; 0 means drop a track the " +
@@ -86,9 +115,14 @@ class BoxTracker(
         val candidates = mutableListOf<Match>()
         tracks.forEachIndexed { trackIndex, track ->
             detections.forEachIndexed { detectionIndex, detection ->
-                val score = iou(track.box, detection.boundingBox)
-                if (score >= iouThreshold) {
-                    candidates += Match(score, trackIndex, detectionIndex)
+                val overlap = iou(track.box, detection.boundingBox)
+                if (overlap >= iouThreshold) {
+                    candidates += Match(overlap, trackIndex, detectionIndex)
+                } else if (isCentroidDuplicate(track.label, track.box, detection)) {
+                    // Qualifies only on centroid closeness, not overlap -- ranked
+                    // below every real IoU match so a genuine overlap is always
+                    // preferred when both are on offer for the same detection.
+                    candidates += Match(CENTROID_ONLY_SCORE, trackIndex, detectionIndex)
                 }
             }
         }
@@ -127,7 +161,8 @@ class BoxTracker(
         detections.forEachIndexed { index, detection ->
             if (index in matchedDetections) return@forEachIndexed
             val overlapsSomethingTracked = tracks.any {
-                iou(it.box, detection.boundingBox) >= iouThreshold
+                iou(it.box, detection.boundingBox) >= iouThreshold ||
+                    isCentroidDuplicate(it.label, it.box, detection)
             }
             if (!overlapsSomethingTracked) tracks += Track(nextId++, detection)
         }
@@ -140,11 +175,28 @@ class BoxTracker(
         tracks.clear()
     }
 
+    /**
+     * The centroid half of duplicate detection -- see the class doc. Requires a
+     * label match because position alone is weak evidence, and is skipped
+     * entirely when [centroidDistanceThreshold] is `null`.
+     */
+    private fun isCentroidDuplicate(
+        existingLabel: String,
+        existingBox: NormalizedBox,
+        candidate: Detection,
+    ): Boolean {
+        val threshold = centroidDistanceThreshold ?: return false
+        if (existingLabel != candidate.label) return false
+        return centroidDistance(existingBox, candidate.boundingBox) <= threshold
+    }
+
     private class Match(val score: Float, val trackIndex: Int, val detectionIndex: Int)
 
     private class Track(private val id: Int, detection: Detection) {
 
-        private var label = detection.label
+        /** Public for [isCentroidDuplicate]'s same-label check; only [observe] moves it. */
+        var label: String = detection.label
+            private set
         private var confidence = detection.confidence
         private var velocity = EdgeDelta.NONE
 
@@ -193,6 +245,27 @@ class BoxTracker(
          */
         const val DEFAULT_IOU_THRESHOLD = 0.3f
 
+        /**
+         * Same-label centres within this fraction of their average diagonal are
+         * a duplicate even at zero IoU. Per SCRUM-104: a book or sheet of paper
+         * can present two candidate boxes that disagree far more on extent than
+         * on position, which plain IoU -- scored on overlap area -- under-counts
+         * for exactly that shape of disagreement. 0.3 is generous enough to
+         * catch a loose/tight pair on one object (their centres are typically
+         * within a few percent of each other) while two same-label objects
+         * placed side by side, each roughly its own width apart from the other,
+         * stay well outside it.
+         */
+        const val DEFAULT_CENTROID_DISTANCE_THRESHOLD = 0.3f
+
+        /**
+         * Placeholder rank for a match found only via centroid closeness, kept
+         * below [DEFAULT_IOU_THRESHOLD] so a candidate with genuine overlap
+         * evidence always wins the greedy assignment over a centroid-only one
+         * when both are on offer for the same detection.
+         */
+        private const val CENTROID_ONLY_SCORE = 0.01f
+
         /** Frames a track survives unmatched before it is dropped. Per SCRUM-49. */
         const val DEFAULT_MAX_MISSED_FRAMES = 5
 
@@ -218,6 +291,35 @@ internal fun iou(a: NormalizedBox, b: NormalizedBox): Float {
     val union = a.area() + b.area() - intersection
     // A degenerate box has no area to share, so nothing can overlap it.
     return if (union <= 0f) 0f else intersection / union
+}
+
+/**
+ * Distance between [a] and [b]'s centres, normalized by their average
+ * diagonal -- scale-free the same way [iou] is, so the same threshold reads
+ * the same whether the object fills the frame or sits in a corner of it.
+ *
+ * This is IoU's complement rather than a substitute for it: IoU answers "how
+ * much area do these share", which two very differently-sized boxes over the
+ * same flat object can answer "barely any" even when they are obviously the
+ * same thing; centroid distance answers "how far apart are these, relative to
+ * their own size", which is the question that actually distinguishes a loose
+ * and a tight box on one object (both answers close to 0) from two separate
+ * objects (an answer close to 1 or more).
+ */
+internal fun centroidDistance(a: NormalizedBox, b: NormalizedBox): Float {
+    val centreAX = (a.left + a.right) / 2f
+    val centreAY = (a.top + a.bottom) / 2f
+    val centreBX = (b.left + b.right) / 2f
+    val centreBY = (b.top + b.bottom) / 2f
+    val dx = centreAX - centreBX
+    val dy = centreAY - centreBY
+    val distance = sqrt(dx * dx + dy * dy)
+
+    val diagonalA = sqrt((a.right - a.left) * (a.right - a.left) + (a.bottom - a.top) * (a.bottom - a.top))
+    val diagonalB = sqrt((b.right - b.left) * (b.right - b.left) + (b.bottom - b.top) * (b.bottom - b.top))
+    val scale = (diagonalA + diagonalB) / 2f
+    // Two degenerate boxes have no size to measure the distance against.
+    return if (scale <= 0f) Float.MAX_VALUE else distance / scale
 }
 
 /** Per-edge movement between two frames; the velocity a lost track coasts along. */
