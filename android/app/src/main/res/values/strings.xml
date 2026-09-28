@@ -245,6 +245,8 @@
     <string name="leaderboard_period_daily">Daily</string>
     <string name="leaderboard_period_weekly">Weekly</string>
     <string name="leaderboard_period_all_time">All-time</string>
+    <string name="leaderboard_list_title">Top players</string>
+    <string name="leaderboard_list_subtitle">Ranked by best score</string>
     <string name="leaderboard_empty_title">No scores yet</string>
     <string name="leaderboard_empty">Play a challenge to be the first on the board for this period.</string>
     <string name="leaderboard_error_title">Couldn\'t load the leaderboard</string>

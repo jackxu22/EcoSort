@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ecosort.app.R
 import com.ecosort.app.model.WasteCategory
@@ -119,24 +121,37 @@ private fun ChallengeHero(
                 }
                 TrophyIllustration(size = 88.dp, modifier = Modifier.padding(start = Spacing.md))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 Button(
                     onClick = onStartChallenge,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
                         contentColor = colors.rewardHeroStart,
                     ),
-                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = Spacing.sm),
+                    modifier = Modifier.weight(1f).height(56.dp),
                 ) {
-                    Text(stringResource(R.string.challenge_entry_cta))
+                    Text(
+                        text = stringResource(R.string.challenge_entry_cta),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 OutlinedButton(
                     onClick = onViewLeaderboard,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = Spacing.sm),
+                    modifier = Modifier.weight(1f).height(56.dp),
                 ) {
-                    Text(stringResource(R.string.leaderboard_entry_cta))
+                    Text(
+                        text = stringResource(R.string.leaderboard_entry_cta),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
