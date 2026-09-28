@@ -229,11 +229,14 @@ class DailyQuizViewModelTest {
             EcoSortUser(uid = "uid-1", email = "a@b.com", displayName = "Ada", isAnonymous = false),
         )
         userRepository.signIn("uid-1")
-        dailyQuizRepository.nextError = IllegalStateException("PERMISSION_DENIED")
         seedTodaysQuiz(WasteCategory.PLASTIC)
         val viewModel = viewModel()
         viewModel.startQuiz()
         viewModel.submitGuess(WasteCategory.PLASTIC)
+        // Set only now, not before construction: nextError is one-shot, and
+        // the constructor's own loadTodayQuiz() call would otherwise consume
+        // it first, leaving nothing to fail the submitScore call below.
+        dailyQuizRepository.nextError = IllegalStateException("PERMISSION_DENIED")
 
         viewModel.advance()
 
