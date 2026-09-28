@@ -284,6 +284,106 @@ class BoxTrackerTest {
         assertEquals(stayingId, latest.single().trackId)
     }
 
+    // --- centroid dedup (SCRUM-104: paper/book/stationery duplicates) ----
+
+    /**
+     * A tight box and a loose box on one flat object -- a sheet of paper, a
+     * book -- can share a centre almost exactly while disagreeing enough on
+     * extent that their IoU (0.25 here) falls under the matching threshold
+     * (0.3). Before centroid dedup this was reported as two objects; it is
+     * one.
+     */
+    @Test
+    fun twoDifferentlySizedBoxesOnOneFlatObjectMakeOneTrack() {
+        val tracker = BoxTracker()
+
+        val tracked = tracker.track(
+            listOf(
+                detection(label = "paper_sheet", box = box(0.4f, 0.4f, 0.6f, 0.6f)),
+                detection(label = "paper_sheet", confidence = 0.4f, box = box(0.3f, 0.3f, 0.7f, 0.7f)),
+            ),
+        )
+
+        assertEquals(1, tracked.size)
+    }
+
+    /**
+     * Position alone is weak evidence -- two unrelated objects can happen to
+     * be centred on the same spot (one behind the other, say). Centroid dedup
+     * only ever fires alongside a label match, so a mismatched pair with the
+     * same low-IoU geometry as the test above stays two tracks.
+     */
+    @Test
+    fun centroidDedupNeverMergesDifferentLabels() {
+        val tracker = BoxTracker()
+
+        val tracked = tracker.track(
+            listOf(
+                detection(label = "paper_sheet", box = box(0.4f, 0.4f, 0.6f, 0.6f)),
+                detection(label = "cardboard_box", box = box(0.3f, 0.3f, 0.7f, 0.7f)),
+            ),
+        )
+
+        assertEquals(2, tracked.size)
+    }
+
+    /**
+     * Same label, same rough size, but nowhere near each other: two genuinely
+     * separate objects must not be folded into one just because they share a
+     * label. This is the failure mode the label restriction alone does not
+     * prevent -- distance is what does.
+     */
+    @Test
+    fun centroidDedupDoesNotMergeSeparateObjectsOfTheSameLabel() {
+        val tracker = BoxTracker()
+
+        val tracked = tracker.track(
+            listOf(
+                detection(label = "paper_sheet", box = box(0.05f, 0.05f, 0.35f, 0.35f)),
+                detection(label = "paper_sheet", box = box(0.60f, 0.60f, 0.90f, 0.90f)),
+            ),
+        )
+
+        assertEquals(2, tracked.size)
+    }
+
+    /**
+     * The frame-to-frame version of the same problem: a book's candidate box
+     * changes extent between two analysed frames (tight, then loose) without
+     * moving. The IoU against the track's stored box drops below threshold, so
+     * without centroid dedup this reads as "lost the old track, found a new
+     * object" instead of one book that changed apparent shape.
+     */
+    @Test
+    fun aFlatObjectChangingShapeAcrossFramesKeepsItsId() {
+        val tracker = BoxTracker()
+
+        val first = tracker.track(
+            listOf(detection(label = "paper_sheet", box = box(0.4f, 0.4f, 0.6f, 0.6f))),
+        )
+        val second = tracker.track(
+            listOf(detection(label = "paper_sheet", box = box(0.3f, 0.3f, 0.7f, 0.7f))),
+        )
+
+        assertEquals(1, second.size)
+        assertEquals(first.single().trackId, second.single().trackId)
+    }
+
+    /** The parameter actually gates the behaviour -- `null` restores the pre-SCRUM-104 reading. */
+    @Test
+    fun centroidDedupCanBeDisabled() {
+        val tracker = BoxTracker(centroidDistanceThreshold = null)
+
+        val tracked = tracker.track(
+            listOf(
+                detection(label = "paper_sheet", box = box(0.4f, 0.4f, 0.6f, 0.6f)),
+                detection(label = "paper_sheet", confidence = 0.4f, box = box(0.3f, 0.3f, 0.7f, 0.7f)),
+            ),
+        )
+
+        assertEquals(2, tracked.size)
+    }
+
     // --- smoothing and coasting -----------------------------------------
 
     /**
@@ -439,6 +539,11 @@ class BoxTrackerTest {
     @Test(expected = IllegalArgumentException::class)
     fun aNegativeMissedFrameBudgetIsRejected() {
         BoxTracker(maxMissedFrames = -1)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun aZeroCentroidDistanceThresholdIsRejected() {
+        BoxTracker(centroidDistanceThreshold = 0f)
     }
 
     @Test(expected = IllegalArgumentException::class)
