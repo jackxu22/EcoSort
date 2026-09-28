@@ -16,11 +16,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -28,7 +34,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ecosort.app.model.TrackedDetection
+import com.ecosort.app.model.WasteCategory
+import com.ecosort.app.ui.common.LabelIconRes
+import com.ecosort.app.ui.common.icon
 import com.ecosort.app.ui.common.markerColor
+import com.ecosort.app.ui.common.markerOnColor
+import com.ecosort.app.ui.common.normalisedLabel
 import com.ecosort.app.ui.common.toDisplayLabel
 import com.ecosort.app.ui.theme.BrandFontFamily
 
@@ -52,6 +63,10 @@ import com.ecosort.app.ui.theme.BrandFontFamily
  * - **The chip names the item** ("Plastic Bottle") and ticks it once logged.
  *   No confidence percentage: the outline already says sure or not, and a
  *   number on the camera invited people to read 71% as a grade.
+ * - **The disc in the bottom-left corner shows the item** (SCRUM-68): its own
+ *   glyph on its bin's colour, so the answer survives on a box too small or
+ *   too crowded for the chip to be read, and for anyone who cannot tell the
+ *   stream colours apart.
  *
  * Brackets "lock on" -- they close in from slightly outside the box over the
  * first quarter-second of a track -- so a new object visibly registers.
@@ -89,6 +104,11 @@ fun DetectionOverlay(
     onTapTrack: ((Int) -> Unit)? = null,
 ) {
     val textMeasurer = rememberTextMeasurer()
+    // Every glyph a box may carry, as painters: the Canvas below has no
+    // composition to resolve a drawable in. Both loops run over fixed lists in
+    // a fixed order, so the remembered slots never shift.
+    val labelPainters = LabelIconRes.mapValues { (_, res) -> rememberVectorPainter(ImageVector.vectorResource(res)) }
+    val categoryPainters = WasteCategory.entries.associateWith { rememberVectorPainter(it.icon()) }
     // When each track was first drawn, for the lock-on. A plain map touched only
     // from the draw phase: it is bookkeeping for an animation, not state
     // anything should recompose on.
@@ -169,6 +189,15 @@ fun DetectionOverlay(
                 dot = colour,
                 logged = detection.isLogged,
                 measure = { text, style -> textMeasurer.measure(text, style) },
+                alpha = alpha,
+            )
+
+            drawItemBadge(
+                box = drawn,
+                glyph = labelPainters[detection.label.normalisedLabel()]
+                    ?: categoryPainters.getValue(detection.category),
+                disc = detection.category.markerColor(),
+                glyphColour = detection.category.markerOnColor(),
                 alpha = alpha,
             )
         }
@@ -266,6 +295,45 @@ private fun DrawScope.drawChip(
         topLeft = Offset(left + padH + dotSize + gap, top + padV),
     )
 }
+
+/**
+ * The item's glyph in a small disc of its bin colour, just inside the box's
+ * bottom-left corner -- clear of the bracket, and kept on screen when the box
+ * runs off the edge.
+ *
+ * Ringed in white for the same reason the chip is white: it sits on live camera
+ * output of any brightness, and a grey disc on a grey tin has no edge otherwise.
+ */
+private fun DrawScope.drawItemBadge(
+    box: Rect,
+    glyph: Painter,
+    disc: Color,
+    glyphColour: Color,
+    alpha: Float,
+) {
+    val radius = BadgeDiameter.toPx() / 2f
+    val inset = BadgeInset.toPx()
+    val centre = Offset(
+        x = (box.left + inset + radius).coerceIn(radius, (size.width - radius).coerceAtLeast(radius)),
+        y = (box.bottom - inset - radius).coerceIn(radius, (size.height - radius).coerceAtLeast(radius)),
+    )
+    drawCircle(Color.White.copy(alpha = 0.94f * alpha), radius + BadgeRim.toPx(), centre)
+    drawCircle(disc.copy(alpha = alpha), radius, centre)
+
+    val side = BadgeGlyph.toPx()
+    translate(centre.x - side / 2f, centre.y - side / 2f) {
+        with(glyph) {
+            draw(Size(side, side), alpha = alpha, colorFilter = ColorFilter.tint(glyphColour))
+        }
+    }
+}
+
+private val BadgeDiameter = 26.dp
+private val BadgeGlyph = 16.dp
+private val BadgeRim = 1.5.dp
+
+/** From the box's corner to the disc's edge: clear of the widest bracket stroke. */
+private val BadgeInset = 8.dp
 
 private val ChipStyle = TextStyle(
     fontFamily = BrandFontFamily,

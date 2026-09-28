@@ -8,7 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
@@ -35,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +48,7 @@ import com.ecosort.app.ui.common.Pill
 import com.ecosort.app.ui.common.ScanTargetIllustration
 import com.ecosort.app.ui.common.StreamGuessRow
 import com.ecosort.app.ui.common.disposalBin
+import com.ecosort.app.ui.common.labelIcon
 import com.ecosort.app.ui.common.streamColors
 import com.ecosort.app.ui.common.toDisplayLabel
 import com.ecosort.app.ui.theme.Spacing
@@ -221,16 +226,42 @@ private fun Reveal(reveal: LearnGuessResult, isLast: Boolean, onNext: () -> Unit
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                Icon(
-                    imageVector = if (correct) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
-                    contentDescription = null,
+                // The item itself (SCRUM-68), with the verdict as a badge on it:
+                // the answer is "a Food Can goes in Grey", not just "wrong".
+                Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(52.dp)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
                         },
-                )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = labelIcon(reveal.target.label, answer),
+                            contentDescription = null,
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    // On a disc of the panel colour, which shows through the
+                    // glyph's cut-out and rings it off from the item disc.
+                    Icon(
+                        imageVector = if (correct) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .align(Alignment.BottomEnd)
+                            .clip(CircleShape)
+                            .background(colors.container),
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(if (correct) R.string.learn_reveal_correct else R.string.learn_reveal_incorrect),

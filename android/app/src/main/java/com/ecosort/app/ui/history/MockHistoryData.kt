@@ -29,6 +29,8 @@ enum class TimeWindowFilter(@param:StringRes val labelRes: Int) {
 /** One mock scan entry rendered in the history list. */
 data class MockScanItem(
     val id: Long,
+    /** The label as stored, e.g. `plastic_bottle` -- what picks the row's glyph. */
+    val label: String,
     /** Human-readable raw model label, e.g. "Plastic Bottle". */
     val rawLabel: String,
     val category: WasteCategory,
@@ -114,6 +116,7 @@ private fun DailyStats.countFor(category: WasteCategory): Int = when (category) 
 /** Adapts a persisted [ScanRecord] to what this screen renders. */
 fun ScanRecord.toMockItem(): MockScanItem = MockScanItem(
     id = id,
+    label = label,
     rawLabel = label.toDisplayLabel(),
     category = category,
     capturedAt = capturedAt,

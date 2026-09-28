@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EcoSort label icon: plastic_bag. Original work (SCRUM-68); master in docs/icons/labels/plastic_bag.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M4.5,3C4.5,2.4 5,2 5.5,2H8C8.6,2 9,2.4 9,3V6C9,7.1 10.3,8 12,8C13.7,8 15,7.1 15,6V3C15,2.4 15.4,2 16,2H18.5C19.1,2 19.5,2.4 19.5,3V9L20,20.5C20,21.3 19.4,22 18.6,22H5.4C4.6,22 4,21.3 4,20.5L4.5,9ZM6,3.6H7.6V7.2H6ZM16.4,3.6H18V7.2H16.4Z" />
+</vector>

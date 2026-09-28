@@ -54,6 +54,9 @@ fun WasteCategory.icon(): ImageVector = when (this) {
  */
 fun WasteCategory.markerColor(): Color = disposalBin().tagColor()
 
+/** A glyph on a disc of [markerColor]. */
+fun WasteCategory.markerOnColor(): Color = disposalBin().tagOnColor()
+
 /** The category's stream colours for the current theme. */
 @Composable
 @ReadOnlyComposable
@@ -63,12 +66,16 @@ fun WasteCategory.streamColors(): StreamColors = disposalBin().streamColors()
  * Category glyph in a disc of its stream's container colour -- the shared
  * leading element for lists and cards. The glyph takes `onContainer` rather
  * than the accent: plastic's yellow on a pale yellow disc is unreadable.
+ *
+ * Pass [label] to draw the item's own glyph instead of its category's (see
+ * [labelIcon]); the disc keeps the stream colour either way.
  */
 @Composable
 fun CategoryDisc(
     category: WasteCategory,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
+    label: String? = null,
 ) {
     val colors = category.streamColors()
     Box(
@@ -79,7 +86,7 @@ fun CategoryDisc(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = category.icon(),
+            imageVector = if (label == null) category.icon() else labelIcon(label, category),
             contentDescription = null,
             tint = colors.onContainer,
             modifier = Modifier.size(size * 0.55f),
