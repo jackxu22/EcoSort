@@ -264,7 +264,7 @@ private fun ScanRow(item: MockScanItem, zone: ZoneId) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        CategoryDisc(category = item.category, size = 44.dp)
+        CategoryDisc(category = item.category, size = 44.dp, label = item.label)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.rawLabel,

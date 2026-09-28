@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EcoSort label icon: plastic_food_container. Original work (SCRUM-68); master in docs/icons/labels/plastic_food_container.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M7,6L8,4H16L17,6H20C20.6,6 21,6.4 21,7V9H3V7C3,6.4 3.4,6 4,6ZM4,10.4H20L18.6,19.6C18.5,20.4 17.9,21 17.1,21H6.9C6.1,21 5.5,20.4 5.4,19.6Z" />
+</vector>

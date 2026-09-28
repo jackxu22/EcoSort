@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- EcoSort label icon: cardboard_box. Original work (SCRUM-68); master in docs/icons/labels/cardboard_box.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M12,2L21,6.5V17.5L12,22L3,17.5V6.5ZM3,6.5L12,11L21,6.5V7.9L12.7,12.05V21.65L12,22L11.3,21.65V12.05L3,7.9ZM7.93,5.14L8.47,4.06L16.07,7.86L15.53,8.94Z" />
+</vector>

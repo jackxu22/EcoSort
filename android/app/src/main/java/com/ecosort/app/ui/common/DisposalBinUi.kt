@@ -72,6 +72,9 @@ fun DisposalBin.streamColors(): StreamColors = EcoSortTheme.colors.streams.of(th
  */
 fun DisposalBin.tagColor(): Color = LightStreamPalette.of(this).accent
 
+/** A glyph on a disc of [tagColor]: white, or dark on plastic's yellow. Same reasoning. */
+fun DisposalBin.tagOnColor(): Color = LightStreamPalette.of(this).onAccent
+
 /** One palette lookup, so a new bin cannot be added without a colour. */
 fun StreamPalette.of(bin: DisposalBin): StreamColors = when (bin) {
     DisposalBin.PAPER -> paper
