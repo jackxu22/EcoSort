@@ -17,8 +17,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -209,35 +211,72 @@ private fun rectOf(detection: TrackedDetection, fit: PreviewFit): Rect {
     return Rect(fit.x(box.left), fit.y(box.top), fit.x(box.right), fit.y(box.bottom))
 }
 
-/** Four L-shaped corners: the "sure" outline. */
+/**
+ * Four L-shaped corners: the "sure" outline.
+ *
+ * Each corner is one path rather than two lines, so a faded box's corner is not
+ * darker where the two arms overlap. Drawn over a [BoxHalo] casing -- see there.
+ */
 private fun DrawScope.drawBrackets(rect: Rect, colour: Color, focused: Boolean) {
     val stroke = (if (focused) 5.dp else 3.5.dp).toPx()
     val arm = (minOf(rect.width, rect.height) * 0.25f).coerceIn(14.dp.toPx(), 40.dp.toPx())
-    fun line(from: Offset, to: Offset) =
-        drawLine(colour, from, to, strokeWidth = stroke, cap = StrokeCap.Round)
-
-    with(rect) {
-        line(topLeft, topLeft + Offset(arm, 0f)); line(topLeft, topLeft + Offset(0f, arm))
-        line(topRight, topRight + Offset(-arm, 0f)); line(topRight, topRight + Offset(0f, arm))
-        line(bottomLeft, bottomLeft + Offset(arm, 0f)); line(bottomLeft, bottomLeft + Offset(0f, -arm))
-        line(bottomRight, bottomRight + Offset(-arm, 0f)); line(bottomRight, bottomRight + Offset(0f, -arm))
+    val corners = Path().apply {
+        fun corner(corner: Offset, dx: Float, dy: Float) {
+            moveTo(corner.x + dx, corner.y)
+            lineTo(corner.x, corner.y)
+            lineTo(corner.x, corner.y + dy)
+        }
+        with(rect) {
+            corner(topLeft, arm, arm)
+            corner(topRight, -arm, arm)
+            corner(bottomLeft, arm, -arm)
+            corner(bottomRight, -arm, -arm)
+        }
     }
+    fun stroke(width: Float) = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+    drawPath(corners, BoxHalo.copy(alpha = colour.alpha), style = stroke(stroke + 2 * BoxHaloWidth.toPx()))
+    drawPath(corners, colour, style = stroke(stroke))
 }
 
-/** A dashed rounded outline: the "not sure" one. */
+/** A dashed rounded outline: the "not sure" one, over the same [BoxHalo] casing. */
 private fun DrawScope.drawTentative(rect: Rect, colour: Color, focused: Boolean) {
-    drawRoundRect(
-        color = colour,
+    val width = (if (focused) 3.5.dp else 2.5.dp).toPx()
+    // One dash pattern for both passes, so each casing dash sits exactly under
+    // its colour dash; the round caps make the casing reach past its ends.
+    val dashes = PathEffect.dashPathEffect(floatArrayOf(12.dp.toPx(), 8.dp.toPx()))
+    fun outline(paint: Color, strokeWidth: Float) = drawRoundRect(
+        color = paint,
         topLeft = rect.topLeft,
         size = rect.size,
         cornerRadius = CornerRadius(10.dp.toPx()),
-        style = Stroke(
-            width = (if (focused) 3.5.dp else 2.5.dp).toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12.dp.toPx(), 8.dp.toPx())),
-            cap = StrokeCap.Round,
-        ),
+        style = Stroke(width = strokeWidth, pathEffect = dashes, cap = StrokeCap.Round),
     )
+
+    outline(BoxHalo.copy(alpha = colour.alpha), width + 2 * BoxHaloWidth.toPx())
+    outline(colour, width)
 }
+
+/**
+ * The dark casing under every box outline, as on a map's roads.
+ *
+ * A single-colour stroke cannot hold 3:1 (WCAG 1.4.11, non-text contrast)
+ * against every scene a camera sees: plastic's yellow is 1.97:1 on a white wall,
+ * and every stream colour drops to about 1:1 on a mid-grey one. With a casing,
+ * the colour's neighbour is always this black, whatever is behind it, and the
+ * casing itself stands off any light background. The weakest pairs are the
+ * greys -- general waste at 4.56:1, metal at 4.80:1 -- pinned by
+ * `BoxContrastTest`.
+ *
+ * Opaque on purpose: a translucent casing takes on the scene's lightness, and
+ * even 80% black over white leaves metal at 2.89:1. Boxes faded back as
+ * context (several objects, the other boxes in a Quiz scene) fade the casing
+ * with them, and give up the guarantee along with their emphasis.
+ */
+internal val BoxHalo = Color.Black
+
+/** How far the casing reaches past the colour stroke on each side. */
+private val BoxHaloWidth = 1.5.dp
 
 /**
  * The item's name on a white chip above the box, with a dot of the bin colour.
