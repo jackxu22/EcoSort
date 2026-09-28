@@ -34,9 +34,9 @@ object AuthDestinations {
  * the same reason [AuthDestinations] is separate: neither is a place a user
  * lands on cold start, and giving the bottom bar a route it never needs to
  * filter out keeps [TopLevelDestination] exactly the four tabs it is. Route
- * names are kept as `learn/*` rather than renamed to `dailyquiz/*` -- the
- * destination is still reached from the Learn tab, and nothing outside this
- * file depends on the literal route string.
+ * names are kept under the "learn" prefix rather than renamed to a
+ * "dailyquiz" one -- the destination is still reached from the Learn tab,
+ * and nothing outside this file depends on the literal route string.
  */
 object LearnDestinations {
     const val DAILY_QUIZ = "learn/daily-quiz"
