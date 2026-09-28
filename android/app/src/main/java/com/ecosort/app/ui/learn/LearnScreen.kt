@@ -47,17 +47,17 @@ import com.ecosort.app.ui.theme.EcoSortTheme
 import com.ecosort.app.ui.theme.Spacing
 
 /**
- * The Learn tab: the Multi-Sort Challenge and its leaderboard (WBS 2.4.4/2.5,
- * SCRUM-60/99), then where each material goes -- the tab hosts both rather
- * than either getting its own top-level destination, per the confirmed IA
- * decision.
+ * The Learn tab: the Daily Quiz and its leaderboard (WBS 2.4.4, SCRUM-60),
+ * then where each material goes -- the tab hosts both rather than either
+ * getting its own top-level destination, per the confirmed IA decision that
+ * held for the Multi-Sort Challenge this replaces.
  *
  * The quiz on real objects is the Scan tab's Quiz mode (WBS 2.4.3), not a
  * feature of this screen.
  */
 @Composable
 fun LearnScreen(
-    onNavigateToChallenge: () -> Unit,
+    onNavigateToDailyQuiz: () -> Unit,
     onNavigateToLeaderboard: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -71,8 +71,8 @@ fun LearnScreen(
     ) {
         ScreenHeader(title = stringResource(R.string.destination_learn))
 
-        ChallengeHero(
-            onStartChallenge = onNavigateToChallenge,
+        DailyQuizHero(
+            onStartQuiz = onNavigateToDailyQuiz,
             onViewLeaderboard = onNavigateToLeaderboard,
         )
 
@@ -87,12 +87,13 @@ fun LearnScreen(
 }
 
 /**
- * The challenge as the screen's one hero block, in the reward accent: it is the
- * game, and the only thing on this tab that earns points.
+ * The Daily Quiz as the screen's one hero block (WBS 2.4.4, SCRUM-60), in the
+ * reward accent: it is the game, and the only thing on this tab that earns
+ * points. Replaces the retired Multi-Sort Challenge's entry card.
  */
 @Composable
-private fun ChallengeHero(
-    onStartChallenge: () -> Unit,
+private fun DailyQuizHero(
+    onStartQuiz: () -> Unit,
     onViewLeaderboard: () -> Unit,
 ) {
     val colors = EcoSortTheme.colors
@@ -109,12 +110,12 @@ private fun ChallengeHero(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Text(
-                        text = stringResource(R.string.challenge_entry_title),
+                        text = stringResource(R.string.dailyquiz_entry_title),
                         style = MaterialTheme.typography.headlineSmall,
                         color = Color.White,
                     )
                     Text(
-                        text = stringResource(R.string.challenge_entry_body),
+                        text = stringResource(R.string.dailyquiz_entry_body),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.85f),
                     )
@@ -126,7 +127,7 @@ private fun ChallengeHero(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 Button(
-                    onClick = onStartChallenge,
+                    onClick = onStartQuiz,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
                         contentColor = colors.rewardHeroStart,
@@ -135,7 +136,7 @@ private fun ChallengeHero(
                     modifier = Modifier.weight(1f).height(56.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.challenge_entry_cta),
+                        text = stringResource(R.string.dailyquiz_entry_cta),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -148,7 +149,7 @@ private fun ChallengeHero(
                     modifier = Modifier.weight(1f).height(56.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.leaderboard_entry_cta),
+                        text = stringResource(R.string.dailyquiz_leaderboard_entry_cta),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

@@ -7,10 +7,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.ecosort.app.ui.auth.LoginScreen
 import com.ecosort.app.ui.auth.RegisterScreen
-import com.ecosort.app.ui.challenge.ChallengeScreen
+import com.ecosort.app.ui.dailyquiz.DailyQuizLeaderboardScreen
+import com.ecosort.app.ui.dailyquiz.DailyQuizScreen
 import com.ecosort.app.ui.history.HistoryScreen
 import com.ecosort.app.ui.impact.ImpactScreen
-import com.ecosort.app.ui.leaderboard.LeaderboardScreen
 import com.ecosort.app.ui.learn.LearnScreen
 import com.ecosort.app.ui.scan.ScanScreen
 
@@ -28,16 +28,18 @@ object AuthDestinations {
 }
 
 /**
- * Routes for the Multi-Sort Challenge and its leaderboard (WBS 2.4.4/2.5,
- * SCRUM-60/99).
+ * Routes for the Daily Quiz and its leaderboard (WBS 2.4.4, SCRUM-60).
  *
  * Pushed from the Learn tab rather than given their own bottom-bar spot, for
  * the same reason [AuthDestinations] is separate: neither is a place a user
  * lands on cold start, and giving the bottom bar a route it never needs to
- * filter out keeps [TopLevelDestination] exactly the four tabs it is.
+ * filter out keeps [TopLevelDestination] exactly the four tabs it is. Route
+ * names are kept as `learn/*` rather than renamed to `dailyquiz/*` -- the
+ * destination is still reached from the Learn tab, and nothing outside this
+ * file depends on the literal route string.
  */
 object LearnDestinations {
-    const val CHALLENGE = "learn/challenge"
+    const val DAILY_QUIZ = "learn/daily-quiz"
     const val LEADERBOARD = "learn/leaderboard"
 }
 
@@ -54,17 +56,16 @@ fun EcoSortNavHost(
         composable(TopLevelDestination.SCAN.route) { ScanScreen() }
         composable(TopLevelDestination.LEARN.route) {
             LearnScreen(
-                onNavigateToChallenge = { navController.navigate(LearnDestinations.CHALLENGE) },
+                onNavigateToDailyQuiz = { navController.navigate(LearnDestinations.DAILY_QUIZ) },
                 onNavigateToLeaderboard = { navController.navigate(LearnDestinations.LEADERBOARD) },
             )
         }
         composable(TopLevelDestination.HISTORY.route) { HistoryScreen() }
 
-        // Pushed from LearnScreen's Multi-Sort Challenge entry card; both pop
-        // back to Learn rather than navigating forward, same as the auth pair
-        // below.
-        composable(LearnDestinations.CHALLENGE) {
-            ChallengeScreen(
+        // Pushed from LearnScreen's Daily Quiz entry card; both pop back to
+        // Learn rather than navigating forward, same as the auth pair below.
+        composable(LearnDestinations.DAILY_QUIZ) {
+            DailyQuizScreen(
                 onNavigateToLeaderboard = {
                     navController.navigate(LearnDestinations.LEADERBOARD) {
                         popUpTo(TopLevelDestination.LEARN.route)
@@ -72,7 +73,7 @@ fun EcoSortNavHost(
                 },
             )
         }
-        composable(LearnDestinations.LEADERBOARD) { LeaderboardScreen() }
+        composable(LearnDestinations.LEADERBOARD) { DailyQuizLeaderboardScreen() }
         composable(TopLevelDestination.IMPACT.route) {
             ImpactScreen(
                 onNavigateToLogin = { navController.navigate(AuthDestinations.LOGIN) },

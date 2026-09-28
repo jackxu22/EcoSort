@@ -42,14 +42,14 @@ fun EcoSortApp() {
     val isAuthScreen = currentDestination?.route == AuthDestinations.LOGIN ||
         currentDestination?.route == AuthDestinations.REGISTER
 
-    // Neither the Multi-Sort Challenge nor the leaderboard is a bottom-bar
-    // destination (see LearnDestinations), so currentTopLevel is null on
-    // both -- that is also exactly when the top bar needs its own back
-    // arrow, since unlike the auth flow this pair keeps the bottom bar (and
-    // its lack of a highlighted tab) on screen rather than hiding the chrome.
+    // Neither the Daily Quiz nor its leaderboard is a bottom-bar destination
+    // (see LearnDestinations), so currentTopLevel is null on both -- that is
+    // also exactly when the top bar needs its own back arrow, since unlike
+    // the auth flow this pair keeps the bottom bar (and its lack of a
+    // highlighted tab) on screen rather than hiding the chrome.
     val titleRes = when (currentDestination?.route) {
-        LearnDestinations.CHALLENGE -> R.string.challenge_entry_title
-        LearnDestinations.LEADERBOARD -> R.string.leaderboard_title
+        LearnDestinations.DAILY_QUIZ -> R.string.dailyquiz_entry_title
+        LearnDestinations.LEADERBOARD -> R.string.dailyquiz_leaderboard_title
         else -> R.string.app_name
     }
 
