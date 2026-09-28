@@ -150,8 +150,8 @@
     <!-- Daily Quiz entry point on the Learn tab (WBS 2.4.4, SCRUM-60). -->
     <string name="learn_where_title">Where things go</string>
     <string name="dailyquiz_entry_title">Daily Quiz</string>
-    <string name="dailyquiz_entry_body">A new set of items every day. Sort them right to build your streak and climb today's leaderboard.</string>
-    <string name="dailyquiz_entry_cta">Play Today's Quiz</string>
+    <string name="dailyquiz_entry_body">A new set of items every day. Sort them right to build your streak and climb today\'s leaderboard.</string>
+    <string name="dailyquiz_entry_cta">Play Today\'s Quiz</string>
     <string name="dailyquiz_leaderboard_entry_cta">Leaderboard</string>
 
     <!-- Camera permission gate (ui/common/CameraPermission.kt) -->
