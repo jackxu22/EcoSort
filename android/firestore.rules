@@ -15,31 +15,46 @@ service cloud.firestore {
       allow read, write: if owns(userId);
     }
 
-    match /leaderboard/{userId} {
+    // The Daily Quiz's question set (WBS 2.4.4, SCRUM-60): public, curated
+    // content, not user-specific, so it is readable by anyone -- including
+    // the device-local guest identity, which has no Firebase session at all
+    // and so could never satisfy signedIn(). Populated out of band (an admin
+    // tool or a scheduled function), never by the app itself.
+    match /daily_quiz/{dateKey} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /daily_quiz_leaderboard/{docId} {
       allow get: if signedIn();
       allow list: if signedIn()
                   && request.query.limit != null
                   && request.query.limit <= 50;
 
-      function validScore() {
+      function validDailyQuizScore() {
         let row = request.resource.data;
         return row.keys().hasAll([
-            'user_id', 'display_name', 'best_score', 'achieved_at_ms', 'date_key', 'week_key'
+            'user_id', 'display_name', 'score', 'correct_count', 'total_questions',
+            'achieved_at_ms', 'date_key'
           ])
           && row.keys().hasOnly([
-            'user_id', 'display_name', 'best_score', 'achieved_at_ms', 'date_key', 'week_key'
+            'user_id', 'display_name', 'score', 'correct_count', 'total_questions',
+            'achieved_at_ms', 'date_key'
           ])
-          && row.user_id == userId
+          && row.user_id == request.auth.uid
+          && docId == row.date_key + '_' + row.user_id
           && row.display_name is string
-          && row.best_score is int && row.best_score >= 0
+          && row.score is int && row.score >= 0
+          && row.correct_count is int && row.correct_count >= 0
+          && row.total_questions is int && row.total_questions >= 0
           && row.achieved_at_ms is int && row.achieved_at_ms >= 0
-          && row.date_key is string
-          && row.week_key is string;
+          && row.date_key is string;
       }
 
-      allow create: if owns(userId) && validScore();
-      allow update: if owns(userId) && validScore()
-                    && request.resource.data.best_score >= resource.data.best_score;
+      // One document per player per day, always fully overwritten (no
+      // personal-best gate to enforce -- see DailyQuizRepository), so create
+      // and update share the same validation.
+      allow create, update: if signedIn() && validDailyQuizScore();
     }
   }
 }

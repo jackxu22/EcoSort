@@ -1,25 +1,11 @@
 {
   "indexes": [
     {
-      "collectionGroup": "leaderboard",
+      "collectionGroup": "daily_quiz_leaderboard",
       "queryScope": "COLLECTION",
       "fields": [
-        { "fieldPath": "best_score", "order": "DESCENDING" },
-        { "fieldPath": "achieved_at_ms", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "leaderboard",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "achieved_at_ms",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "best_score",
-          "order": "DESCENDING"
-        }
+        { "fieldPath": "date_key", "order": "ASCENDING" },
+        { "fieldPath": "score", "order": "DESCENDING" }
       ]
     }
   ],
