@@ -13,6 +13,8 @@ import com.ecosort.app.data.RoomUserRepository
 import com.ecosort.app.data.ScanHistoryRepository
 import com.ecosort.app.data.ScanLedger
 import com.ecosort.app.data.StatsRepository
+import com.ecosort.app.data.RoomTrashpediaRepository
+import com.ecosort.app.data.TrashpediaRepository
 import com.ecosort.app.data.UserRepository
 import com.ecosort.app.data.local.EcoSortDatabase
 import com.ecosort.app.data.remote.FirebaseProvider
@@ -47,6 +49,13 @@ interface AppContainer {
 
     /** The cloud-synced Daily Quiz and its leaderboard (WBS 2.4.4, SCRUM-60). */
     val dailyQuizRepository: DailyQuizRepository
+
+    /**
+     * The offline Trashpedia guidance popup's lookup -- entirely local, no
+     * Firestore involved, since disposal guidance has to work with the phone
+     * in airplane mode standing in front of the bins.
+     */
+    val trashpediaRepository: TrashpediaRepository
 
     /**
      * Session management. The UI collects [AuthRepository.authState] to gate
@@ -121,6 +130,10 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val dailyQuizRepository: DailyQuizRepository by lazy {
         FirestoreDailyQuizRepository(FirebaseProvider.firestore)
+    }
+
+    override val trashpediaRepository: TrashpediaRepository by lazy {
+        RoomTrashpediaRepository(database.trashpediaDao())
     }
 
     /**

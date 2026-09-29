@@ -51,6 +51,20 @@
     <string name="scan_log_it">Log it</string>
     <string name="scan_hold_steady">Hold steady…</string>
     <string name="scan_total_logged">%1$d logged</string>
+
+    <!-- Trashpedia guidance popup: item-level disposal detail beyond the
+         answer panel's category-level hint, opened by tapping "Learn more"
+         on a detection. -->
+    <string name="trashpedia_learn_more">Learn more</string>
+    <string name="trashpedia_recyclable_yes">Recyclable</string>
+    <string name="trashpedia_recyclable_no">Not recyclable</string>
+    <string name="trashpedia_recyclable_conditional">Depends</string>
+    <string name="trashpedia_note_label">Note</string>
+    <string name="trashpedia_dismiss">Got it</string>
+    <!-- Credits the external dataset the guidance popup content is adapted
+         from (facts only, rewritten in EcoSort's own words, see
+         RoomTrashpediaRepository). -->
+    <string name="trashpedia_source_attribution">Source: Zero Waste Malaysia\'s Trashpedia</string>
     <!-- Confidence meter under the answer: the value, and the two thresholds
          either side of it: where a box appears (the model card's floor) and
          where an object logs itself (ScanViewModel.CONFIDENCE_THRESHOLD). -->

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -196,6 +197,10 @@ fun ScanScreen(
 
     celebratedTier?.let { tier ->
         LevelUpDialog(tier = tier, onDismiss = { celebratedTier = null })
+    }
+
+    uiState.trashpediaGuidance?.let { guidance ->
+        TrashpediaGuidanceDialog(item = guidance, onDismiss = viewModel::dismissTrashpediaGuidance)
     }
 
     // Bail out before building any camera-dependent UI. CameraPreview binds the
@@ -387,6 +392,7 @@ fun ScanScreen(
                         onChoose = { chosenTrackId = it },
                         onLog = viewModel::saveDetection,
                         onUndo = viewModel::undoSave,
+                        onLearnMore = { subject -> viewModel.showTrashpediaGuidance(subject.label, subject.category) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = panelContentHeight),
@@ -592,6 +598,7 @@ private fun AnswerPanel(
     onChoose: (Int) -> Unit,
     onLog: (TrackedDetection) -> Unit,
     onUndo: (ScanRecord) -> Unit,
+    onLearnMore: (PanelSubject) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Idle sits in the middle of the panel; an answer starts at the top, so a
@@ -616,7 +623,7 @@ private fun AnswerPanel(
             },
             label = "answer",
         ) { subject ->
-            if (subject == null) IdleAnswer() else BinAnswer(subject)
+            if (subject == null) IdleAnswer() else BinAnswer(subject, onLearnMore = { onLearnMore(subject) })
         }
 
         // Outside the animated block: the number moves every frame, and the
@@ -677,7 +684,7 @@ private fun IdleAnswer() {
 
 /** The answer itself: a block in the bin's colour, bin first, item second, then what to do. */
 @Composable
-private fun BinAnswer(subject: PanelSubject) {
+private fun BinAnswer(subject: PanelSubject, onLearnMore: () -> Unit) {
     val colors = subject.category.streamColors()
     val bin = subject.category.disposalBin()
     Surface(
@@ -718,6 +725,13 @@ private fun BinAnswer(subject: PanelSubject) {
                 )
                 Spacer(Modifier.height(Spacing.sm))
                 Text(text = stringResource(subject.category.binHintRes()), style = MaterialTheme.typography.bodyMedium)
+                TextButton(
+                    onClick = onLearnMore,
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text(stringResource(R.string.trashpedia_learn_more))
+                }
             }
         }
     }

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.data.ScanHistoryRepository
+import com.ecosort.app.data.TrashpediaRepository
 import com.ecosort.app.data.UserRepository
 import com.ecosort.app.ml.WasteDetector
 import com.ecosort.app.model.Detection
@@ -17,6 +18,7 @@ import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
+import com.ecosort.app.model.TrashpediaItem
 import com.ecosort.app.model.UserState
 import com.ecosort.app.model.WasteCategory
 import java.time.Clock
@@ -179,6 +181,13 @@ data class ScanUiState(
      * [ScanViewModel.CONFIDENCE_THRESHOLD] without reaching for the detector.
      */
     val minConfidence: Float = 0f,
+    /**
+     * The Trashpedia guidance popup's current subject, or null while it is
+     * closed (WBS 2.6.x). Set by [ScanViewModel.showTrashpediaGuidance] once
+     * the local lookup resolves; a lookup that finds nothing for the category
+     * at all leaves this null rather than opening an empty sheet.
+     */
+    val trashpediaGuidance: TrashpediaItem? = null,
 ) {
     /** Boxes currently on screen, which is what the badge reports. */
     val detectionCount: Int get() = detections.size
@@ -189,6 +198,7 @@ class ScanViewModel(
     private val detector: WasteDetector,
     private val userRepository: UserRepository,
     private val scanModePreferences: ScanModePreferences,
+    private val trashpediaRepository: TrashpediaRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: Clock = Clock.systemUTC(),
     private val tracker: BoxTracker = BoxTracker(),
@@ -575,6 +585,25 @@ class ScanViewModel(
      * card, but the card now reads the logged state instead, and the next frame
      * would have redrawn the boxes ~66ms later anyway.
      */
+    /**
+     * Opens the Trashpedia guidance popup for one detection (WBS 2.6.x): an
+     * exact match on [label] (the raw model label) if the offline lookup has
+     * one, else its coarse-category fallback, else the popup simply does not
+     * open -- there is nothing wrong with the scan, the seed data just has
+     * nothing filed for that category yet.
+     */
+    fun showTrashpediaGuidance(label: String, category: WasteCategory) {
+        viewModelScope.launch(ioDispatcher) {
+            val guidance = trashpediaRepository.findForDetection(label, category)
+            _uiState.update { it.copy(trashpediaGuidance = guidance) }
+        }
+    }
+
+    /** Closes the Trashpedia guidance popup. */
+    fun dismissTrashpediaGuidance() {
+        _uiState.update { it.copy(trashpediaGuidance = null) }
+    }
+
     fun saveDetection(tracked: TrackedDetection) {
         if (tracked.trackId in loggedTrackIds) return
         persist(tracked)
@@ -716,6 +745,7 @@ class ScanViewModel(
                     detector = app.container.wasteDetector,
                     userRepository = app.container.userRepository,
                     scanModePreferences = app.container.scanModePreferences,
+                    trashpediaRepository = app.container.trashpediaRepository,
                 )
             }
         }
