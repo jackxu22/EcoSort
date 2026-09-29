@@ -95,3 +95,39 @@ the appropriate empty state against the real backend.
 
 Logs tagged `DailyQuizSmoke` report counts or actual failures. Normal device
 test runs skip this cloud test.
+
+## Daily Quiz question images
+
+`daily_quiz/{dateKey}` questions reference images by URL rather than storing
+image bytes. Cloud Storage for Firebase now requires the Blaze (pay-as-you-go)
+plan even at free-tier usage, so images are served instead as static files via
+Firebase Hosting -- free on the Spark plan, no billing account needed:
+
+```sh
+# One-time setup, from android/:
+firebase init hosting   # existing project ecosort-386b1, public dir "public"
+
+# Each time a new batch of images is added to public/daily_quiz_images/:
+firebase deploy --only hosting
+```
+
+An image then lives at `https://ecosort-386b1.web.app/daily_quiz_images/<file>`
+-- URL-encode spaces and special characters in the filename (a space becomes
+`%20`). See `public/daily_quiz_images/README.md` for the images' source and
+licence.
+
+**Converting a Roboflow annotation to `bounding_box`.** Roboflow's per-image
+JSON gives each box as a pixel center and size (`x`, `y`, `width`, `height`)
+against the image's own `width`/`height`; Firestore's `bounding_box` wants
+normalized corners:
+
+```
+left   = (x - width / 2)  / image_width
+top    = (y - height / 2) / image_height
+right  = (x + width / 2)  / image_width
+bottom = (y + height / 2) / image_height
+```
+
+A source image can carry more than one annotated box; a Daily Quiz question
+needs exactly one, so pick the largest box (or re-pick a cleaner image with
+only one annotated object) rather than including more than one.
