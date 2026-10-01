@@ -23,27 +23,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -100,7 +103,6 @@ import com.ecosort.app.ui.common.Pill
 import com.ecosort.app.ui.common.ScanTargetIllustration
 import com.ecosort.app.ui.common.SproutMark
 import com.ecosort.app.ui.common.TrophyIllustration
-import com.ecosort.app.ui.common.binHintRes
 import com.ecosort.app.ui.common.disposalBin
 import com.ecosort.app.ui.common.icon
 import com.ecosort.app.ui.common.rememberCameraPermissionState
@@ -243,7 +245,6 @@ fun ScanScreen(
     var chosenTrackId by remember { mutableStateOf<Int?>(null) }
 
     val quiz = uiState.mode == ScanMode.LEARN
-    val focused = if (quiz) null else focusOf(uiState.detections, chosenTrackId)
 
     // Bumped by Freeze & Quiz; CameraPreview answers with the pixels on screen
     // and the ViewModel freezes the scene around them (SCRUM-102). A counter,
@@ -252,6 +253,16 @@ fun ScanScreen(
     // The frozen Quiz scene, if there is one. While there is, the still covers
     // the live preview and the boxes are the scene's, not the camera's.
     val snapshot = if (quiz) uiState.learnSnapshot else null
+    // Sort/Quick Mode's own freeze (WBS 2.6.x): same idea, no questions --
+    // see ScanSnapshot's doc for why it carries every tracked object rather
+    // than only the confident ones.
+    val sortSnapshot = if (quiz) null else uiState.scanSnapshot
+    // What Sort Mode actually shows: the frozen set while held, the live one
+    // otherwise. Both FocusChooser's chip row and the tap target below read
+    // this rather than uiState.detections directly, so a frozen scene stays
+    // exactly as it was even though the camera keeps running underneath.
+    val sortDetections = sortSnapshot?.detections ?: uiState.detections
+    val focused = if (quiz) null else focusOf(sortDetections, chosenTrackId)
 
     BoxWithConstraints(
         modifier = modifier
@@ -259,7 +270,6 @@ fun ScanScreen(
             .background(MaterialTheme.colorScheme.surface),
     ) {
         val cameraHeight = min(maxWidth * 4f / 3f, maxHeight - PanelMinHeight)
-        val panelContentHeight = maxHeight - cameraHeight - Spacing.md * 2
 
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -278,12 +288,16 @@ fun ScanScreen(
                     modifier = Modifier.fillMaxSize(),
                     onPreviewFps = viewModel::onPreviewFps,
                     snapshotRequest = snapshotRequest,
-                    onSnapshot = viewModel::freezeScene,
+                    onSnapshot = { image ->
+                        if (quiz) viewModel.freezeScene(image) else viewModel.freezeSortScene(image)
+                    },
                 )
                 // The camera keeps running underneath -- rebinding it is what
                 // SCRUM-54 removed -- but what the user sees, and what the boxes
-                // are drawn against, is the one scene the questions are about.
-                snapshot?.image?.let { still ->
+                // are drawn against, is the one scene that was frozen, Quiz
+                // question or plain Sort Mode hold alike.
+                val stillImage = snapshot?.image ?: sortSnapshot?.image
+                stillImage?.let { still ->
                     Image(
                         bitmap = still,
                         contentDescription = null,
@@ -297,9 +311,9 @@ fun ScanScreen(
                     CameraStarting(modifier = Modifier.fillMaxSize())
                 }
                 DetectionOverlay(
-                    detections = snapshot?.targets ?: uiState.detections,
-                    frameWidth = snapshot?.frameWidth ?: uiState.frameWidth,
-                    frameHeight = snapshot?.frameHeight ?: uiState.frameHeight,
+                    detections = snapshot?.targets ?: sortSnapshot?.detections ?: uiState.detections,
+                    frameWidth = snapshot?.frameWidth ?: sortSnapshot?.frameWidth ?: uiState.frameWidth,
+                    frameHeight = snapshot?.frameHeight ?: sortSnapshot?.frameHeight ?: uiState.frameHeight,
                     concealLabel = quiz,
                     focusedTrackId = snapshot?.current?.trackId ?: focused?.trackId,
                     revealedTrackId = snapshot?.takeIf { it.reveal != null }?.current?.trackId,
@@ -361,21 +375,49 @@ fun ScanScreen(
                     }
                 }
 
-                ModeSwitch(
-                    mode = uiState.mode,
-                    onModeChange = viewModel::setMode,
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = Spacing.lg),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    ModeSwitch(
+                        mode = uiState.mode,
+                        onModeChange = viewModel::setMode,
+                    )
+                    // Next to the mode switch rather than up with the logged
+                    // count (WBS 2.6.x): same thumb reach as the button the
+                    // user is already tapping to flip Sort <-> Quiz. Quiz
+                    // keeps its own Freeze, down in LearnModeContent, since
+                    // that one starts a question flow rather than a plain
+                    // toggle.
+                    if (!quiz) {
+                        FreezeToggleButton(
+                            frozen = sortSnapshot != null,
+                            enabled = sortSnapshot != null || uiState.canFreezeSortScene,
+                            onClick = {
+                                if (sortSnapshot != null) {
+                                    viewModel.unfreezeSortScene()
+                                } else {
+                                    snapshotRequest++
+                                }
+                            },
+                        )
+                    }
+                }
             }
 
+            // No verticalScroll here on purpose (WBS 2.6.x): everything below the
+            // camera -- the bin answer, the confidence meter, the Log it line --
+            // has to fit in whatever is left of the screen without scrolling,
+            // so AnswerPanel and LearnModeContent are both sized to the worst
+            // case that this box actually offers them.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
             ) {
                 if (quiz) {
                     LearnModeContent(
@@ -385,12 +427,14 @@ fun ScanScreen(
                         onGuess = viewModel::submitLearnGuess,
                         onDismissReveal = viewModel::dismissLearnReveal,
                         onExit = viewModel::exitSnapshot,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(),
                     )
                 } else {
                     AnswerPanel(
                         focused = focused,
-                        detections = uiState.detections,
+                        detections = sortDetections,
                         pendingUndo = uiState.pendingUndos.lastOrNull(),
                         minConfidence = uiState.minConfidence,
                         onChoose = { chosenTrackId = it },
@@ -399,7 +443,7 @@ fun ScanScreen(
                         onLearnMore = { subject -> viewModel.showTrashpediaGuidance(subject.label, subject.category) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = panelContentHeight),
+                            .fillMaxHeight(),
                     )
                 }
             }
@@ -501,6 +545,43 @@ private fun ModeSwitch(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Sort/Quick Mode's Freeze button (WBS 2.6.x): floats over the camera, right
+ * next to the Sort/Quiz mode switch at the bottom -- the same thumb reach as
+ * the button the user is already tapping -- rather than living in the answer
+ * panel below, where holding a busy scene steady would cost the panel some of
+ * its already-tight vertical budget (see `PanelMinHeight`).
+ *
+ * A plain toggle, unlike the Quiz's own Freeze (`LearnModeContent`'s
+ * `LivePrompt`): that one starts a question-by-question flow with its own
+ * Exit, where this one just holds the current scene and the same tap lets go
+ * of it again.
+ */
+@Composable
+private fun FreezeToggleButton(
+    frozen: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.45f),
+        contentColor = Color.White,
+    ) {
+        IconButton(onClick = onClick, enabled = enabled) {
+            Icon(
+                imageVector = if (frozen) Icons.Filled.PlayCircle else Icons.Filled.PauseCircle,
+                contentDescription = stringResource(
+                    if (frozen) R.string.scan_unfreeze else R.string.scan_freeze,
+                ),
+                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
+            )
         }
     }
 }
@@ -610,24 +691,35 @@ private fun AnswerPanel(
     val idle = focused == null && pendingUndo == null
     Column(
         modifier = modifier,
-        verticalArrangement = if (idle) {
-            Arrangement.spacedBy(Spacing.md, Alignment.CenterVertically)
-        } else {
-            Arrangement.spacedBy(Spacing.md)
-        },
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         if (detections.size > 1) {
             FocusChooser(detections = detections, focusedTrackId = focused?.trackId, onChoose = onChoose)
         }
 
-        AnimatedContent(
-            targetState = focused?.let { PanelSubject(it.trackId, it.label, it.category) },
-            transitionSpec = {
-                (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 }) togetherWith fadeOut(tween(120))
-            },
-            label = "answer",
-        ) { subject ->
-            if (subject == null) IdleAnswer() else BinAnswer(subject, onLearnMore = { onLearnMore(subject) })
+        // The one part of this panel with genuinely variable height -- a long
+        // disposal hint, or just a wider device font -- gets the weighted,
+        // scrollable share (WBS 2.6.x bug fix); everything below it keeps its
+        // natural size and is never weighted, so the confidence meter and the
+        // Log it / status line can never be pushed out of frame by it, with
+        // or without a scrollbar ever appearing.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = if (idle) Alignment.Center else Alignment.TopStart,
+        ) {
+            AnimatedContent(
+                targetState = focused?.let { PanelSubject(it.trackId, it.label, it.category) },
+                transitionSpec = {
+                    (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 }) togetherWith fadeOut(tween(120))
+                },
+                label = "answer",
+                modifier = Modifier.fillMaxWidth(),
+            ) { subject ->
+                if (subject == null) IdleAnswer() else BinAnswer(subject, onLearnMore = { onLearnMore(subject) })
+            }
         }
 
         // Outside the animated block: the number moves every frame, and the
@@ -686,7 +778,13 @@ private fun IdleAnswer() {
     }
 }
 
-/** The answer itself: a block in the bin's colour, bin first, item second, then what to do. */
+/**
+ * The answer itself: a single thin row -- icon, bin/category label, and
+ * "Learn more" -- so it always fits without pushing the row below it into
+ * a scroll to reach "Learn more". Anything beyond the bin name (what the
+ * item is, disposal tips) lives on the Trashpedia detail screen behind
+ * "Learn more" rather than in this card.
+ */
 @Composable
 private fun BinAnswer(subject: PanelSubject, onLearnMore: () -> Unit) {
     val colors = subject.category.streamColors()
@@ -698,12 +796,13 @@ private fun BinAnswer(subject: PanelSubject, onLearnMore: () -> Unit) {
         contentColor = colors.onContainer,
     ) {
         Row(
-            modifier = Modifier.padding(Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+            modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(colors.accent),
                 contentAlignment = Alignment.Center,
@@ -712,30 +811,18 @@ private fun BinAnswer(subject: PanelSubject, onLearnMore: () -> Unit) {
                     imageVector = bin.icon(),
                     contentDescription = null,
                     tint = colors.onAccent,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.scan_goes_in).uppercase(),
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.graphicsLayer { alpha = 0.75f },
-                )
-                Text(text = stringResource(bin.labelRes), style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    text = subject.label.toDisplayLabel(),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.graphicsLayer { alpha = 0.8f },
-                )
-                Spacer(Modifier.height(Spacing.sm))
-                Text(text = stringResource(subject.category.binHintRes()), style = MaterialTheme.typography.bodyMedium)
-                TextButton(
-                    onClick = onLearnMore,
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    Text(stringResource(R.string.trashpedia_learn_more))
-                }
+            Text(
+                text = stringResource(bin.labelRes),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onLearnMore, contentPadding = PaddingValues(horizontal = Spacing.sm)) {
+                Text(stringResource(R.string.trashpedia_learn_more), style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -750,6 +837,11 @@ private fun BinAnswer(subject: PanelSubject, onLearnMore: () -> Unit) {
  * Secondary to the bin on purpose -- small type under the answer, not a
  * headline -- but always there, so the hybrid rule can be seen and not only
  * felt.
+ *
+ * The two thresholds used to also get a floating numeric label under the bar
+ * (WBS 2.6.x removed it): the tick marks on the bar itself still show where
+ * they sit, and dropping the label row is one of several trims that keep this
+ * whole panel fitting under the camera without scrolling.
  */
 @Composable
 private fun ConfidenceMeter(
@@ -789,28 +881,6 @@ private fun ConfidenceMeter(
                 val x = size.width * threshold
                 drawLine(tick, Offset(x, 0f), Offset(x, size.height), strokeWidth = 2.dp.toPx())
             }
-        }
-        // Each label hangs from its own tick: the box one to the right of it,
-        // the auto-log one to the left, so neither runs off the edge.
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val width = maxWidth
-            if (boxThreshold > 0f) {
-                Text(
-                    text = stringResource(R.string.scan_threshold_box, (boxThreshold * 100).roundToInt()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tick,
-                    modifier = Modifier.offset(x = width * boxThreshold),
-                )
-            }
-            Text(
-                text = stringResource(R.string.scan_threshold_autolog, (autoLogThreshold * 100).roundToInt()),
-                style = MaterialTheme.typography.labelSmall,
-                color = tick,
-                textAlign = TextAlign.End,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = width * (1f - autoLogThreshold)),
-            )
         }
     }
 }

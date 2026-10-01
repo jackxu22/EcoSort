@@ -71,14 +71,17 @@
          RoomTrashpediaRepository). -->
     <string name="trashpedia_source_attribution">Source: Zero Waste Malaysia\'s Trashpedia</string>
     <!-- Confidence meter under the answer: the value, and the two thresholds
-         either side of it: where a box appears (the model card's floor) and
-         where an object logs itself (ScanViewModel.CONFIDENCE_THRESHOLD). -->
+         either side of it, shown as tick marks on the bar itself: where a box
+         appears (the model card's floor) and where an object logs itself
+         (ScanViewModel.CONFIDENCE_THRESHOLD). -->
     <string name="scan_confidence_label">Confidence</string>
     <string name="scan_percent">%1$d%%</string>
-    <string name="scan_threshold_box">Box from %1$d%%</string>
-    <string name="scan_threshold_autolog">Auto-log from %1$d%%</string>
     <!-- Points floated off a logged object at the moment it scores (WBS 2.5.4). -->
     <string name="scan_award_points">+%1$d XP</string>
+    <!-- Sort/Quick Mode's Freeze button (WBS 2.6.x): a toggle floating over the
+         camera, separate from the Quiz's own Freeze (learn_freeze below). -->
+    <string name="scan_freeze">Freeze the scene</string>
+    <string name="scan_unfreeze">Resume the camera</string>
 
     <string name="history_empty_title">Nothing sorted yet</string>
     <string name="history_empty">Point the camera at an item on the Scan tab. Everything you sort shows up here.</string>

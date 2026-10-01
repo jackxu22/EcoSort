@@ -99,6 +99,24 @@ data class LearnSnapshot(
 }
 
 /**
+ * A frozen Sort/Quick Mode scene (WBS 2.6.x): the same still-picture idea as
+ * [LearnSnapshot], minus the quiz's question-by-question state, since Sort
+ * Mode's Freeze button exists so the user can hold a busy scene steady and
+ * pick through it -- not to ask them anything.
+ *
+ * Unlike [LearnSnapshot]'s [LearnSnapshot.targets], [detections] is every
+ * currently tracked object, not only the ones confident enough to
+ * auto-log -- freezing is exactly the move a user reaches for on something
+ * *not* sure of yet, and the frozen scene should answer for it too.
+ */
+data class ScanSnapshot(
+    val image: ImageBitmap?,
+    val frameWidth: Int,
+    val frameHeight: Int,
+    val detections: List<TrackedDetection>,
+)
+
+/**
  * One scan worth celebrating (WBS 2.5.4): what it paid, and where on the
  * analysed frame it happened so the payout can be shown on the object that
  * earned it rather than somewhere generic.
@@ -174,6 +192,21 @@ data class ScanUiState(
      * disabled as confidence wobbled around the threshold.
      */
     val canFreezeScene: Boolean = false,
+    /**
+     * The frozen Sort/Quick Mode scene, or null while the camera is live
+     * (WBS 2.6.x). Independent of [learnSnapshot]: the two modes' freezes
+     * never coexist, but they are cleared separately in [setMode] so leaving
+     * one mode never has to know the other's state shape.
+     */
+    val scanSnapshot: ScanSnapshot? = null,
+    /**
+     * Whether Sort/Quick Mode's Freeze button has anything to freeze --
+     * simply whether anything is currently tracked, unlike
+     * [canFreezeScene]'s confidence-gated, sticky-per-track rule. Freeze here
+     * is a "hold this steady" convenience available to any visible object,
+     * not an eligibility gate for a question.
+     */
+    val canFreezeSortScene: Boolean = false,
     /**
      * The detector's confidence floor -- where a box first appears. Fixed for
      * the life of the detector; carried here so the screen can draw it next to
@@ -411,6 +444,11 @@ class ScanViewModel(
                     .filter { it.confidence >= CONFIDENCE_THRESHOLD }
                     .filterNot { it.trackId in loggedTrackIds }
                     .forEach { persist(it) }
+
+                val canFreeze = tracked.isNotEmpty()
+                if (_uiState.value.canFreezeSortScene != canFreeze) {
+                    _uiState.update { it.copy(canFreezeSortScene = canFreeze) }
+                }
             },
             onLearn = { _, _, _ ->
                 // Nothing is chosen here any more (SCRUM-102). Frames only
@@ -458,7 +496,10 @@ class ScanViewModel(
         modeRouter.setMode(mode)
         _uiState.update {
             if (mode == ScanMode.LEARN) {
-                it.copy(mode = mode)
+                // Entering the Quiz abandons a frozen Sort scene for the same
+                // reason the reverse does below: whichever still is left
+                // behind would cover the other mode's live preview on return.
+                it.copy(mode = mode, scanSnapshot = null)
             } else {
                 // Leaving the Quiz abandons a frozen scene, as Back to camera
                 // does. The screen draws the still over the camera whenever a
@@ -516,6 +557,36 @@ class ScanViewModel(
     /** Abandons the frozen scene and returns to the live camera. */
     fun exitSnapshot() {
         _uiState.update { it.copy(learnSnapshot = null) }
+    }
+
+    /**
+     * Freezes Sort/Quick Mode's current scene (WBS 2.6.x): every object
+     * currently tracked, not only the confident ones -- see [ScanSnapshot]'s
+     * doc for why that differs from the Quiz's [freezeScene]. A tap with
+     * nothing in view does nothing; the button is disabled in that state,
+     * and this is the second line of defence rather than the first.
+     */
+    fun freezeSortScene(image: ImageBitmap?) {
+        if (_uiState.value.scanSnapshot != null) return
+
+        val state = _uiState.value
+        if (state.detections.isEmpty() || state.frameWidth <= 0 || state.frameHeight <= 0) return
+
+        _uiState.update {
+            it.copy(
+                scanSnapshot = ScanSnapshot(
+                    image = image,
+                    frameWidth = it.frameWidth,
+                    frameHeight = it.frameHeight,
+                    detections = it.detections,
+                ),
+            )
+        }
+    }
+
+    /** The Freeze button's other half: drops the frozen scene and returns to the live camera. */
+    fun unfreezeSortScene() {
+        _uiState.update { it.copy(scanSnapshot = null) }
     }
 
     fun submitLearnGuess(guess: WasteCategory) {

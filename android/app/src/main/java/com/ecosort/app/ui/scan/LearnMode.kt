@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
@@ -163,22 +165,36 @@ private fun Question(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Shown even for a single object: "1 of 1" answers "is there more
-            // after this?" before the user has to wonder.
-            Pill(text = stringResource(R.string.learn_question_counter, snapshot.questionNumber, snapshot.questionCount))
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onExit) { Text(stringResource(R.string.learn_exit_snapshot)) }
+        // The counter/prompt/hint block is what can run long (a translated
+        // hint, a larger system font); it gets the weighted, scrollable share
+        // so it can never push the five bins -- or their labels underneath,
+        // the actual thing being tapped -- out of frame (WBS 2.6.x bug fix).
+        // StreamGuessRow stays unweighted below it, always shown in full.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Shown even for a single object: "1 of 1" answers "is
+                    // there more after this?" before the user has to wonder.
+                    Pill(text = stringResource(R.string.learn_question_counter, snapshot.questionNumber, snapshot.questionCount))
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onExit) { Text(stringResource(R.string.learn_exit_snapshot)) }
+                }
+                Text(
+                    text = stringResource(R.string.learn_question_prompt),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text = stringResource(R.string.learn_question_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        Text(
-            text = stringResource(R.string.learn_question_prompt),
-            style = MaterialTheme.typography.titleLarge,
-        )
-        Text(
-            text = stringResource(R.string.learn_question_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         StreamGuessRow(
             onGuess = onGuess,
             modifier = Modifier.padding(top = Spacing.sm),
