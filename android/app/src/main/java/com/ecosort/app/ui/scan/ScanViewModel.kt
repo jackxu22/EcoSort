@@ -18,7 +18,6 @@ import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.TrackedDetection
-import com.ecosort.app.model.TrashpediaItem
 import com.ecosort.app.model.UserState
 import com.ecosort.app.model.WasteCategory
 import java.time.Clock
@@ -181,13 +180,6 @@ data class ScanUiState(
      * [ScanViewModel.CONFIDENCE_THRESHOLD] without reaching for the detector.
      */
     val minConfidence: Float = 0f,
-    /**
-     * The Trashpedia guidance popup's current subject, or null while it is
-     * closed (WBS 2.6.x). Set by [ScanViewModel.showTrashpediaGuidance] once
-     * the local lookup resolves; a lookup that finds nothing for the category
-     * at all leaves this null rather than opening an empty sheet.
-     */
-    val trashpediaGuidance: TrashpediaItem? = null,
 ) {
     /** Boxes currently on screen, which is what the badge reports. */
     val detectionCount: Int get() = detections.size
@@ -230,6 +222,18 @@ class ScanViewModel(
      */
     private val levelUpChannel = Channel<GamificationTier>(Channel.BUFFERED)
     val levelUpEvents: Flow<GamificationTier> = levelUpChannel.receiveAsFlow()
+
+    /**
+     * One-shot navigation to the Trashpedia detail screen (WBS 2.6.x): an id
+     * into [TrashpediaRepository.findById], not the item itself, so the
+     * detail screen (opened fresh from the nav graph, possibly after process
+     * death) always loads its own current copy rather than carrying a stale
+     * snapshot across the back stack. A [Channel] for the same reason
+     * [levelUpChannel] is one -- this is an event, and a state flow would
+     * re-navigate on every later collector (e.g. after a configuration change).
+     */
+    private val trashpediaNavigationChannel = Channel<String>(Channel.BUFFERED)
+    val trashpediaNavigationEvents: Flow<String> = trashpediaNavigationChannel.receiveAsFlow()
 
     /**
      * Immediate reward for a logged scan (WBS 2.5.4) -- the "+points" the Scan
@@ -586,22 +590,19 @@ class ScanViewModel(
      * would have redrawn the boxes ~66ms later anyway.
      */
     /**
-     * Opens the Trashpedia guidance popup for one detection (WBS 2.6.x): an
-     * exact match on [label] (the raw model label) if the offline lookup has
-     * one, else its coarse-category fallback, else the popup simply does not
-     * open -- there is nothing wrong with the scan, the seed data just has
-     * nothing filed for that category yet.
+     * Navigates to the Trashpedia detail screen for one detection (WBS 2.6.x):
+     * an exact match on [label] (the raw model label) if the offline lookup
+     * has one, else its coarse-category fallback, else nothing happens --
+     * there is nothing wrong with the scan, the seed data just has nothing
+     * filed for that category yet.
      */
     fun showTrashpediaGuidance(label: String, category: WasteCategory) {
         viewModelScope.launch(ioDispatcher) {
             val guidance = trashpediaRepository.findForDetection(label, category)
-            _uiState.update { it.copy(trashpediaGuidance = guidance) }
+            if (guidance != null) {
+                trashpediaNavigationChannel.send(guidance.id)
+            }
         }
-    }
-
-    /** Closes the Trashpedia guidance popup. */
-    fun dismissTrashpediaGuidance() {
-        _uiState.update { it.copy(trashpediaGuidance = null) }
     }
 
     fun saveDetection(tracked: TrackedDetection) {

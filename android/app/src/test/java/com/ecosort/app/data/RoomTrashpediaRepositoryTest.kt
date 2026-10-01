@@ -6,13 +6,14 @@ import com.ecosort.app.model.WasteCategory
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * [RoomTrashpediaRepository] against a hand-written in-memory [TrashpediaDao]
  * -- no Room, no Android, since the logic under test (seed-once, exact match
  * before category fallback) doesn't touch SQL itself. The real DDL is
- * [com.ecosort.app.data.local.Migration6To7Test]'s job.
+ * [com.ecosort.app.data.local.Migration7To8Test]'s job.
  */
 class RoomTrashpediaRepositoryTest {
 
@@ -58,6 +59,26 @@ class RoomTrashpediaRepositoryTest {
 
         assertNull(result)
     }
+
+    @Test
+    fun findByIdReturnsTheMatchingEntrySeedingIfNeeded() = runTest {
+        val result = repository.findById("glass_container")
+
+        assertEquals("Glass container", result?.name)
+    }
+
+    @Test
+    fun findByIdReturnsNullForAnUnknownId() = runTest {
+        assertNull(repository.findById("does_not_exist"))
+    }
+
+    @Test
+    fun findAllDetectableReturnsExactlyTheTenModelLabelEntries() = runTest {
+        val result = repository.findAllDetectable()
+
+        assertEquals(10, result.size)
+        assertTrue(result.all { it.modelLabel != null })
+    }
 }
 
 private class InMemoryTrashpediaDao : TrashpediaDao {
@@ -68,6 +89,12 @@ private class InMemoryTrashpediaDao : TrashpediaDao {
 
     override suspend fun findFirstByCategory(category: String): TrashpediaItemEntity? =
         rows.filter { it.category == category }.minByOrNull { it.name }
+
+    override suspend fun findById(id: String): TrashpediaItemEntity? =
+        rows.firstOrNull { it.id == id }
+
+    override suspend fun findAllDetectable(): List<TrashpediaItemEntity> =
+        rows.filter { it.modelLabel != null }.sortedBy { it.name }
 
     override suspend fun count(): Int = rows.size
 

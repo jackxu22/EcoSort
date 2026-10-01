@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserStateEntity::class,
         TrashpediaItemEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class EcoSortDatabase : RoomDatabase() {
@@ -193,6 +193,50 @@ abstract class EcoSortDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Schema v8: the Trashpedia table's richer detail content (SCRUM-6x).
+         *
+         * `instructions` is replaced by `steps` (an ordered, newline-joined
+         * list rather than one sentence), and two new nullable columns,
+         * `impact_fact` and `reduction_tip`, hold the extra detail the full
+         * Trashpedia detail screen shows beyond the old popup's one line.
+         *
+         * `trashpedia_items` holds no user data -- it is lookup content the
+         * app ships and `RoomTrashpediaRepository` reseeds lazily the moment
+         * it finds the table empty -- so this migration drops and recreates
+         * the table rather than trying to backfill the new NOT NULL columns
+         * from the old ones. A fresh v8 install and an upgraded v7 database
+         * both end up with an empty table and get the same seed data the
+         * same way.
+         *
+         * The DDL must stay character-for-character compatible with the table
+         * Room generates for a fresh v8 install, which Room validates against
+         * `app/schemas/.../8.json`; `Migration7To8Test` fails first if the two
+         * drift apart.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `trashpedia_items`")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `trashpedia_items` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `recyclability` TEXT NOT NULL,
+                        `description` TEXT NOT NULL,
+                        `steps` TEXT NOT NULL,
+                        `impact_fact` TEXT,
+                        `reduction_tip` TEXT,
+                        `note` TEXT,
+                        `model_label` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var instance: EcoSortDatabase? = null
 
@@ -206,6 +250,7 @@ abstract class EcoSortDatabase : RoomDatabase() {
                 )
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
+                        MIGRATION_7_8,
                     )
                     .build()
                     .also { instance = it }

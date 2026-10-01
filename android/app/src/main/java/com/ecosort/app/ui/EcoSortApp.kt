@@ -23,6 +23,7 @@ import com.ecosort.app.R
 import com.ecosort.app.ui.navigation.AuthDestinations
 import com.ecosort.app.ui.navigation.EcoSortNavHost
 import com.ecosort.app.ui.navigation.LearnDestinations
+import com.ecosort.app.ui.navigation.TrashpediaDestinations
 import com.ecosort.app.ui.navigation.TopLevelDestination
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,6 +51,7 @@ fun EcoSortApp() {
     val titleRes = when (currentDestination?.route) {
         LearnDestinations.DAILY_QUIZ -> R.string.dailyquiz_entry_title
         LearnDestinations.LEADERBOARD -> R.string.dailyquiz_leaderboard_title
+        TrashpediaDestinations.DETAIL_ROUTE -> R.string.trashpedia_detail_title
         else -> R.string.app_name
     }
 

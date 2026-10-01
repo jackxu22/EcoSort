@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import com.ecosort.app.MainDispatcherRule
 import com.ecosort.app.data.FakeScanHistoryRepository
 import com.ecosort.app.data.FakeUserRepository
+import com.ecosort.app.data.TrashpediaRepository
 import com.ecosort.app.ml.WasteDetector
 import com.ecosort.app.model.Detection
 import com.ecosort.app.model.GamificationTier
@@ -73,6 +74,16 @@ class ScanViewModelTest {
 
     private val scanModePreferences = FakeScanModePreferences()
 
+    // Returns null for every lookup: no test in this file exercises the
+    // Trashpedia navigation event itself (that is
+    // RoomTrashpediaRepositoryTest's job) -- this just satisfies the
+    // constructor.
+    private val trashpediaRepository = object : TrashpediaRepository {
+        override suspend fun findForDetection(modelLabel: String, category: WasteCategory) = null
+        override suspend fun findById(id: String) = null
+        override suspend fun findAllDetectable() = emptyList<com.ecosort.app.model.TrashpediaItem>()
+    }
+
     private fun viewModel(
         ioDispatcher: CoroutineDispatcher = UnconfinedTestDispatcher(),
         tracker: BoxTracker = BoxTracker(),
@@ -81,6 +92,7 @@ class ScanViewModelTest {
         detector = detector,
         userRepository = userRepository,
         scanModePreferences = scanModePreferences,
+        trashpediaRepository = trashpediaRepository,
         ioDispatcher = ioDispatcher,
         clock = clock,
         tracker = tracker,

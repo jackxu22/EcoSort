@@ -3,8 +3,10 @@ package com.ecosort.app.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import com.ecosort.app.ui.auth.LoginScreen
 import com.ecosort.app.ui.auth.RegisterScreen
 import com.ecosort.app.ui.dailyquiz.DailyQuizLeaderboardScreen
@@ -13,6 +15,7 @@ import com.ecosort.app.ui.history.HistoryScreen
 import com.ecosort.app.ui.impact.ImpactScreen
 import com.ecosort.app.ui.learn.LearnScreen
 import com.ecosort.app.ui.scan.ScanScreen
+import com.ecosort.app.ui.trashpedia.TrashpediaDetailScreen
 
 /**
  * Routes for the authentication screens.
@@ -43,6 +46,20 @@ object LearnDestinations {
     const val LEADERBOARD = "learn/leaderboard"
 }
 
+/**
+ * The Trashpedia detail screen (WBS 2.6.x): pushed from a Scan detection's
+ * "Learn more" button or a tile on the Learn tab's object grid, so it needs
+ * one route reachable from two different tabs rather than living under
+ * either one's own prefix.
+ */
+object TrashpediaDestinations {
+    private const val BASE = "trashpedia"
+    const val ITEM_ID_ARG = "itemId"
+    const val DETAIL_ROUTE = "$BASE/{$ITEM_ID_ARG}"
+
+    fun detailRoute(itemId: String) = "$BASE/$itemId"
+}
+
 @Composable
 fun EcoSortNavHost(
     navController: NavHostController,
@@ -53,11 +70,20 @@ fun EcoSortNavHost(
         startDestination = TopLevelDestination.SCAN.route,
         modifier = modifier,
     ) {
-        composable(TopLevelDestination.SCAN.route) { ScanScreen() }
+        composable(TopLevelDestination.SCAN.route) {
+            ScanScreen(
+                onNavigateToTrashpedia = { itemId ->
+                    navController.navigate(TrashpediaDestinations.detailRoute(itemId))
+                },
+            )
+        }
         composable(TopLevelDestination.LEARN.route) {
             LearnScreen(
                 onNavigateToDailyQuiz = { navController.navigate(LearnDestinations.DAILY_QUIZ) },
                 onNavigateToLeaderboard = { navController.navigate(LearnDestinations.LEADERBOARD) },
+                onNavigateToTrashpedia = { itemId ->
+                    navController.navigate(TrashpediaDestinations.detailRoute(itemId))
+                },
             )
         }
         composable(TopLevelDestination.HISTORY.route) { HistoryScreen() }
@@ -74,6 +100,19 @@ fun EcoSortNavHost(
             )
         }
         composable(LearnDestinations.LEADERBOARD) { DailyQuizLeaderboardScreen() }
+
+        // Reachable from both Scan ("Learn more") and the Learn tab's object
+        // grid; neither owns the route, so it is declared at the top level
+        // alongside them rather than nested under either.
+        composable(
+            route = TrashpediaDestinations.DETAIL_ROUTE,
+            arguments = listOf(navArgument(TrashpediaDestinations.ITEM_ID_ARG) { type = NavType.StringType }),
+        ) { backStackEntry ->
+            val itemId = backStackEntry.arguments?.getString(TrashpediaDestinations.ITEM_ID_ARG)
+            if (itemId != null) {
+                TrashpediaDetailScreen(itemId = itemId)
+            }
+        }
         composable(TopLevelDestination.IMPACT.route) {
             ImpactScreen(
                 onNavigateToLogin = { navController.navigate(AuthDestinations.LOGIN) },

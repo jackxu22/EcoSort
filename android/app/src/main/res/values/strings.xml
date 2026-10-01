@@ -52,16 +52,21 @@
     <string name="scan_hold_steady">Hold steady…</string>
     <string name="scan_total_logged">%1$d logged</string>
 
-    <!-- Trashpedia guidance popup: item-level disposal detail beyond the
-         answer panel's category-level hint, opened by tapping "Learn more"
-         on a detection. -->
+    <!-- Trashpedia detail screen: full item-level disposal detail, reached by
+         tapping "Learn more" on a Scan detection or a tile on the Learn tab's
+         object grid. -->
     <string name="trashpedia_learn_more">Learn more</string>
+    <string name="trashpedia_detail_title">Trashpedia</string>
     <string name="trashpedia_recyclable_yes">Recyclable</string>
     <string name="trashpedia_recyclable_no">Not recyclable</string>
     <string name="trashpedia_recyclable_conditional">Depends</string>
+    <string name="trashpedia_section_what_it_is">What it is</string>
+    <string name="trashpedia_section_how_to_dispose">How to dispose of it</string>
+    <string name="trashpedia_section_why_it_matters">Why it matters</string>
+    <string name="trashpedia_section_reduce_it">Reduce it</string>
     <string name="trashpedia_note_label">Note</string>
-    <string name="trashpedia_dismiss">Got it</string>
-    <!-- Credits the external dataset the guidance popup content is adapted
+    <string name="trashpedia_not_found">No guidance found for this item.</string>
+    <!-- Credits the external dataset the detail screen's content is adapted
          from (facts only, rewritten in EcoSort's own words, see
          RoomTrashpediaRepository). -->
     <string name="trashpedia_source_attribution">Source: Zero Waste Malaysia\'s Trashpedia</string>
@@ -154,7 +159,7 @@
 
     <!-- Learn tab. Bin guidance is per material; anything that has to differ
          within one material keys off the model label instead. -->
-    <string name="learn_intro">EcoSort recognises five materials. Point the camera at an item and it tells you which one it is, and where it belongs.</string>
+    <string name="learn_intro">EcoSort recognises ten common items. Tap one below to see exactly how to dispose of it, straight from Trashpedia.</string>
     <string name="learn_bin_paper">Paper and cardboard recycling. Keep it dry and flatten boxes.</string>
     <string name="learn_bin_plastic">Container recycling. Empty and rinse before binning.</string>
     <string name="learn_bin_metal">Container recycling. Cans can be rinsed and crushed.</string>
@@ -162,7 +167,7 @@
     <string name="learn_bin_e_waste">Batteries and electronics. Take them to an e-waste collection point, never the bin.</string>
     <string name="learn_bin_unknown">Not recognised. Check your local guidance.</string>
     <!-- Daily Quiz entry point on the Learn tab (WBS 2.4.4, SCRUM-60). -->
-    <string name="learn_where_title">Where things go</string>
+    <string name="learn_where_title">What goes where</string>
     <string name="dailyquiz_entry_title">Daily Quiz</string>
     <string name="dailyquiz_entry_body">A new set of items every day. Sort them right to build your streak and climb today\'s leaderboard.</string>
     <string name="dailyquiz_entry_cta">Play Today\'s Quiz</string>

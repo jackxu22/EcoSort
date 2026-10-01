@@ -136,6 +136,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun ScanScreen(
+    onNavigateToTrashpedia: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: ScanViewModel = viewModel(factory = ScanViewModel.Factory),
 ) {
@@ -199,8 +200,11 @@ fun ScanScreen(
         LevelUpDialog(tier = tier, onDismiss = { celebratedTier = null })
     }
 
-    uiState.trashpediaGuidance?.let { guidance ->
-        TrashpediaGuidanceDialog(item = guidance, onDismiss = viewModel::dismissTrashpediaGuidance)
+    // One-shot: a resolved detection pushes its item id onto the nav graph
+    // rather than opening a dialog in place, so the full detail screen gets
+    // its own back-stack entry (WBS 2.6.x).
+    LaunchedEffect(Unit) {
+        viewModel.trashpediaNavigationEvents.collect { itemId -> onNavigateToTrashpedia(itemId) }
     }
 
     // Bail out before building any camera-dependent UI. CameraPreview binds the

@@ -2,6 +2,7 @@ package com.ecosort.app.ui.learn
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,14 +35,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
-import com.ecosort.app.model.WasteCategory
+import com.ecosort.app.model.TrashpediaItem
 import com.ecosort.app.ui.common.ScreenHeader
 import com.ecosort.app.ui.common.SectionHeader
 import com.ecosort.app.ui.common.TrophyIllustration
-import com.ecosort.app.ui.common.binHintRes
 import com.ecosort.app.ui.common.disposalBin
-import com.ecosort.app.ui.common.displayNameRes
 import com.ecosort.app.ui.common.icon
 import com.ecosort.app.ui.common.streamColors
 import com.ecosort.app.ui.theme.EcoSortTheme
@@ -48,7 +50,8 @@ import com.ecosort.app.ui.theme.Spacing
 
 /**
  * The Learn tab: the Daily Quiz and its leaderboard (WBS 2.4.4, SCRUM-60),
- * then where each material goes -- the tab hosts both rather than either
+ * then every item the detector can recognise, each opening its own Trashpedia
+ * detail screen (WBS 2.6.x) -- the tab hosts all three rather than any
  * getting its own top-level destination, per the confirmed IA decision that
  * held for the Multi-Sort Challenge this replaces.
  *
@@ -59,8 +62,12 @@ import com.ecosort.app.ui.theme.Spacing
 fun LearnScreen(
     onNavigateToDailyQuiz: () -> Unit,
     onNavigateToLeaderboard: () -> Unit,
+    onNavigateToTrashpedia: (String) -> Unit,
     modifier: Modifier = Modifier,
+    viewModel: LearnViewModel = viewModel(factory = LearnViewModel.Factory),
 ) {
+    val detectableItems by viewModel.detectableItems.collectAsStateWithLifecycle()
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -82,7 +89,7 @@ fun LearnScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        StreamGrid()
+        ObjectGrid(items = detectableItems, onItemClick = onNavigateToTrashpedia)
     }
 }
 
@@ -160,13 +167,14 @@ private fun DailyQuizHero(
 }
 
 /**
- * The five streams as tiles, two to a row, the odd one out full width. Each is
- * the same colour block the Scan answer uses, so the reference and the answer
- * look like the same thing.
+ * The ten detectable objects as tiles, two to a row (an odd one out full
+ * width), each opening its own Trashpedia detail screen. Colour and icon are
+ * the same bin scheme the Scan answer uses, so an object here and the one a
+ * live scan just found look like the same thing.
  */
 @Composable
-private fun StreamGrid() {
-    val rows = WasteCategory.detectable.chunked(2)
+private fun ObjectGrid(items: List<TrashpediaItem>, onItemClick: (String) -> Unit) {
+    val rows = items.chunked(2)
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         rows.forEach { row ->
             Row(
@@ -175,9 +183,10 @@ private fun StreamGrid() {
                     .height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
-                row.forEach { category ->
-                    StreamTile(
-                        category = category,
+                row.forEach { item ->
+                    ObjectTile(
+                        item = item,
+                        onClick = { onItemClick(item.id) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -189,11 +198,11 @@ private fun StreamGrid() {
 }
 
 @Composable
-private fun StreamTile(category: WasteCategory, modifier: Modifier = Modifier) {
-    val colors = category.streamColors()
-    val bin = category.disposalBin()
+private fun ObjectTile(item: TrashpediaItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = item.category.streamColors()
+    val bin = item.category.disposalBin()
     Surface(
-        modifier = modifier,
+        modifier = modifier.clickable(onClick = onClick),
         shape = MaterialTheme.shapes.large,
         color = colors.container,
         contentColor = colors.onContainer,
@@ -217,9 +226,8 @@ private fun StreamTile(category: WasteCategory, modifier: Modifier = Modifier) {
                 )
             }
             Spacer(Modifier.height(Spacing.xs))
-            Text(text = stringResource(category.displayNameRes()), style = MaterialTheme.typography.titleLarge)
+            Text(text = item.name, style = MaterialTheme.typography.titleMedium)
             Text(text = stringResource(bin.labelRes), style = MaterialTheme.typography.labelLarge)
-            Text(text = stringResource(category.binHintRes()), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

@@ -20,6 +20,18 @@ interface TrashpediaDao {
     @Query("SELECT * FROM trashpedia_items WHERE category = :category ORDER BY name LIMIT 1")
     suspend fun findFirstByCategory(category: String): TrashpediaItemEntity?
 
+    /** One entry by its own id -- how the Trashpedia detail screen loads what it was navigated to. */
+    @Query("SELECT * FROM trashpedia_items WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): TrashpediaItemEntity?
+
+    /**
+     * Every entry with a [TrashpediaItemEntity.modelLabel] -- the ten the
+     * detector can actually recognise -- alphabetically, for the Learn tab's
+     * object grid.
+     */
+    @Query("SELECT * FROM trashpedia_items WHERE model_label IS NOT NULL ORDER BY name")
+    suspend fun findAllDetectable(): List<TrashpediaItemEntity>
+
     @Query("SELECT COUNT(*) FROM trashpedia_items")
     suspend fun count(): Int
 

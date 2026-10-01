@@ -9,8 +9,8 @@ import org.junit.Test
  * Structural checks on [RoomTrashpediaRepository.SEED_ITEMS] itself -- no
  * Room, no Android, just the plain list every install and test seeds from.
  * A real DB round-trip belongs to an instrumented test; what breaks a live
- * scan's "Learn more" button is a bad entry in this list, which these tests
- * catch on the JVM in milliseconds.
+ * scan's "Learn more" button or the Learn tab's object grid is a bad entry in
+ * this list, which these tests catch on the JVM in milliseconds.
  */
 class RoomTrashpediaRepositorySeedDataTest {
 
@@ -33,10 +33,32 @@ class RoomTrashpediaRepositorySeedDataTest {
     }
 
     @Test
-    fun everyEntryHasNonBlankNameAndInstructions() {
+    fun everyEntryHasNonBlankNameDescriptionAndSteps() {
         seed.forEach { entity ->
             assertTrue("blank name for id=${entity.id}", entity.name.isNotBlank())
-            assertTrue("blank instructions for id=${entity.id}", entity.instructions.isNotBlank())
+            assertTrue("blank description for id=${entity.id}", entity.description.isNotBlank())
+            assertTrue("blank steps for id=${entity.id}", entity.steps.isNotBlank())
+            assertTrue(
+                "an empty step for id=${entity.id}",
+                entity.steps.split("\n").all { it.isNotBlank() },
+            )
+        }
+    }
+
+    /**
+     * The ten entries the detector can actually recognise are the ones a user
+     * can open the full detail screen for (from a live scan or the Learn
+     * tab), so these are held to a higher bar than the rest of the list.
+     */
+    @Test
+    fun everyModelLabelEntryHasTheFullerDetailContent() {
+        seed.filter { it.modelLabel != null }.forEach { entity ->
+            assertTrue("no impact fact for id=${entity.id}", !entity.impactFact.isNullOrBlank())
+            assertTrue("no reduction tip for id=${entity.id}", !entity.reductionTip.isNullOrBlank())
+            assertTrue(
+                "only one step for id=${entity.id}, expected a fuller list",
+                entity.steps.split("\n").size > 1,
+            )
         }
     }
 
