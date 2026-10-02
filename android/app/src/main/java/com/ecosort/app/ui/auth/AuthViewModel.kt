@@ -36,6 +36,9 @@ import kotlinx.coroutines.launch
  * save: it is set the moment sign-up starts and cleared once the name is
  * confirmed saved (or the attempt fails for a reason other than the profile
  * write). It doubles as the retry target -- see [AuthViewModel.retryPendingDisplayName].
+ * [pendingDisplayNameUid] records *which* account owes that name, so the retry is
+ * bound to the freshly created UID and is rejected rather than applied if a
+ * different account signs in before the retry runs.
  */
 data class AuthUiState(
     val authState: AuthState = AuthState.Loading,
@@ -43,6 +46,7 @@ data class AuthUiState(
     @StringRes val errorMessageRes: Int? = null,
     val signInCompleted: Boolean = false,
     val pendingDisplayName: String? = null,
+    val pendingDisplayNameUid: String? = null,
 ) {
     // A restored guest session must stay on this screen to upgrade its account.
     // Only a permanent session or an explicit successful action should leave it.
@@ -92,6 +96,15 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         password: String,
         confirmPassword: String,
     ) {
+        // The account was already created by an earlier submit and only the
+        // username save is still owed. Never create a second account: route this
+        // submit to the pending retry instead. The Create Account button is
+        // disabled in this state, so this guard is defence in depth against a
+        // double-tap or a stale caller.
+        if (_uiState.value.pendingDisplayName != null) {
+            retryPendingDisplayName()
+            return
+        }
         val trimmedEmail = email.trim()
         val trimmedUsername = username.trim()
         val validationError = validateRegistration(
@@ -131,22 +144,45 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
     /**
      * Retries only the username save after a registration whose account was
      * created but whose profile write failed. It never recreates the account:
-     * the session already exists, so this is a plain rename of it.
+     * the session already exists, so this is a plain rename of it, bound to the
+     * UID captured when the account was created so it cannot land on a different
+     * account that signed in afterwards.
      */
     fun retryPendingDisplayName() {
-        val pending = _uiState.value.pendingDisplayName ?: return
-        if (_uiState.value.isLoading) return
+        val state = _uiState.value
+        val pending = state.pendingDisplayName ?: return
+        if (state.isLoading) return
+        // The account that owes the name. Fall back to the current session only
+        // if the UID was never captured (it always is on a profile-write failure).
+        val expectedUid = state.pendingDisplayNameUid ?: repository.currentUser?.uid
         _uiState.update { it.copy(isLoading = true, errorMessageRes = null) }
         viewModelScope.launch {
             try {
-                repository.updateDisplayName(pending)
+                if (expectedUid == null) {
+                    // No account to rename and none to bind to: drop the pending
+                    // name rather than retry forever against a missing session.
+                    _uiState.update {
+                        it.copy(
+                            pendingDisplayName = null,
+                            pendingDisplayNameUid = null,
+                            errorMessageRes = R.string.auth_error_generic,
+                        )
+                    }
+                    return@launch
+                }
+                repository.updateDisplayName(pending, expectedUid)
                     .onSuccess {
                         _uiState.update {
-                            it.copy(signInCompleted = true, pendingDisplayName = null)
+                            it.copy(
+                                signInCompleted = true,
+                                pendingDisplayName = null,
+                                pendingDisplayNameUid = null,
+                            )
                         }
                     }
                     .onFailure { error ->
-                        // Still owed: keep the pending name so the user can retry.
+                        // Still owed: keep the pending name (and its UID) so the
+                        // user can retry against the same account.
                         _uiState.update { it.copy(errorMessageRes = authErrorMessageRes(error)) }
                     }
             } finally {
@@ -157,9 +193,10 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
 
     /**
      * Resolves a failed registration. Only a profile-write failure leaves the
-     * username pending for retry -- the account exists in that case. Every other
-     * failure means no usable session was established, so the pending name is
-     * dropped and the screen stays open on the error.
+     * username pending for retry -- the account exists in that case, so its UID
+     * is captured to bind the retry. Every other failure means no usable session
+     * was established, so the pending name is dropped and the screen stays open
+     * on the error.
      */
     private fun onRegistrationFailed(error: Throwable, trimmedUsername: String) {
         val profileWriteFailed =
@@ -168,6 +205,8 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
             it.copy(
                 errorMessageRes = authErrorMessageRes(error),
                 pendingDisplayName = if (profileWriteFailed) trimmedUsername else null,
+                pendingDisplayNameUid =
+                    if (profileWriteFailed) repository.currentUser?.uid else null,
             )
         }
     }

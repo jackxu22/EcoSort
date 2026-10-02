@@ -124,13 +124,25 @@ class FakeAuthRepository : AuthRepository {
         return applyDisplayName(created.getOrThrow(), displayName, "signUpWithEmail")
     }
 
-    override suspend fun updateDisplayName(displayName: String): Result<EcoSortUser> {
+    override suspend fun updateDisplayName(
+        displayName: String,
+        expectedUid: String,
+    ): Result<EcoSortUser> {
         val current = currentUser
         if (current == null) {
             // Serialized behind a sign-out: nobody to rename, fail cleanly.
             operationLog += "updateDisplayName:no-user"
             return Result.failure(
-                AuthException(AuthErrorType.GENERIC, "No signed-in user to rename"),
+                AuthException(AuthErrorType.SESSION_MISMATCH, "No signed-in user to rename"),
+            )
+        }
+        if (current.uid != expectedUid) {
+            // The session moved to a different account after this rename was
+            // initiated. Reject rather than rename the wrong account -- this is
+            // the race the UID binding exists to close.
+            operationLog += "updateDisplayName:uid-mismatch"
+            return Result.failure(
+                AuthException(AuthErrorType.SESSION_MISMATCH, "Session changed"),
             )
         }
         return applyDisplayName(current, displayName, "updateDisplayName")

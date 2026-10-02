@@ -117,16 +117,25 @@ class FirebaseAuthRepository(
             applyDisplayName(user, displayName)
         }
 
-    override suspend fun updateDisplayName(displayName: String): Result<EcoSortUser> =
+    override suspend fun updateDisplayName(
+        displayName: String,
+        expectedUid: String,
+    ): Result<EcoSortUser> =
         sessionOperation {
-            // Read the session inside the lock: a sign-out or account switch
-            // that won the lock first is reflected here, so a delayed rename
-            // either fails cleanly or applies to whoever is signed in now --
-            // never to a half-torn-down session.
+            // Read the session inside the lock and bind it to the UID the caller
+            // initiated against. The mutex serializes this rename with sign-in
+            // and sign-out, but serialization alone is not enough: a rename
+            // queued while account A was signed in could win the lock after A
+            // signed out and B signed in, and then rename B. Re-checking the UID
+            // under the lock closes that gap -- if the session moved on, or is
+            // gone entirely, reject rather than rename whoever holds it now.
             val user = auth.currentUser
-                ?: throw AuthException(
-                    AuthErrorType.GENERIC, "No signed-in user to rename",
+            if (user == null || user.uid != expectedUid) {
+                throw AuthException(
+                    AuthErrorType.SESSION_MISMATCH,
+                    "Session no longer matches the rename target (expected $expectedUid)",
                 )
+            }
             applyDisplayName(user, displayName)
         }
 
@@ -478,6 +487,14 @@ enum class AuthErrorType {
      */
     PROFILE_UPDATE_FAILED,
 
+    /**
+     * The signed-in session no longer matches the UID an operation was initiated
+     * against -- the account was switched, or signed out, while the operation
+     * was queued. The operation is rejected rather than applied to whichever
+     * account happens to hold the session now.
+     */
+    SESSION_MISMATCH,
+
     /** Anything else. */
     GENERIC,
 }
@@ -512,6 +529,7 @@ fun authErrorMessageRes(error: Throwable): Int = when {
         AuthErrorType.GOOGLE_CANCELLED -> R.string.auth_error_google_cancelled
         AuthErrorType.GOOGLE_FAILED -> R.string.auth_error_google_failed
         AuthErrorType.PROFILE_UPDATE_FAILED -> R.string.auth_error_profile_update
+        AuthErrorType.SESSION_MISMATCH -> R.string.auth_error_session_changed
         AuthErrorType.GENERIC -> R.string.auth_error_generic
     }
 

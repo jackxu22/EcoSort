@@ -98,6 +98,13 @@ fun ImpactScreen(
         }
     }
 
+    // The editor is bound to one account. If the session switches, signs out, or
+    // upgrades while the dialog is open, close it so a half-typed name cannot be
+    // saved to a different identity; the ViewModel resets its state in step.
+    LaunchedEffect(user?.uid) {
+        showEditUsername = false
+    }
+
     if (showEditUsername) {
         EditUsernameDialog(
             initialName = user?.displayName.orEmpty(),

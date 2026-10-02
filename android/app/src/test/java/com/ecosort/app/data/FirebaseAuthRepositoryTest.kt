@@ -228,6 +228,36 @@ class FirebaseAuthRepositoryTest {
         verifyNoMoreInteractions(scheduler)
     }
 
+    @Test
+    fun `rename is rejected when the session switched to a different UID`() = runTest {
+        // The rename was initiated against account-a, but account-b holds the
+        // session by the time it runs. The mutex alone would rename account-b;
+        // the UID check rejects instead.
+        setSession(user("account-b"))
+
+        val result = repository.updateDisplayName("Hijacked", expectedUid = "account-a")
+
+        assertTrue(result.isFailure)
+        assertEquals(
+            AuthErrorType.SESSION_MISMATCH,
+            (result.exceptionOrNull() as AuthException).type,
+        )
+        // The account that is actually signed in was never renamed.
+        assertEquals("account-b", repository.currentUser?.uid)
+    }
+
+    @Test
+    fun `rename is rejected when nobody is signed in`() = runTest {
+        // No session: currentUser is null, so there is nothing to bind to.
+        val result = repository.updateDisplayName("Ghost", expectedUid = "account-a")
+
+        assertTrue(result.isFailure)
+        assertEquals(
+            AuthErrorType.SESSION_MISMATCH,
+            (result.exceptionOrNull() as AuthException).type,
+        )
+    }
+
     private fun setSession(user: FirebaseUser) {
         firebaseUser = user
         listener.onAuthStateChanged(auth)
