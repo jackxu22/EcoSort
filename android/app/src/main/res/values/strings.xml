@@ -130,6 +130,10 @@
     <string name="impact_edit_username_title">Edit username</string>
     <string name="impact_edit_username_save">Save</string>
     <string name="impact_edit_username_cancel">Cancel</string>
+    <!-- Rename-specific failure shown inside the Edit username dialog. Distinct
+         from auth_error_profile_update, which is worded for registration ("Account
+         created…") and would read as nonsense on a rename of an existing account. -->
+    <string name="impact_edit_username_error">Couldn\'t save your username. Please try again.</string>
     <string name="impact_metric_co2_title">CO₂ avoided</string>
     <string name="impact_unit_co2">kg CO₂e</string>
     <string name="impact_metric_water_title">Water saved</string>
@@ -240,6 +244,9 @@
     <!-- Account exists but the profile write failed; the retry renames it rather than recreating it. -->
     <string name="auth_error_profile_update">Account created, but your username couldn\'t be saved. Try again.</string>
     <string name="auth_retry">Retry</string>
+    <!-- The session moved to a different account (or signed out) while a rename
+         was queued, so it was rejected rather than applied to the wrong account. -->
+    <string name="auth_error_session_changed">Your account changed before that could be saved. Please try again.</string>
     <string name="auth_error_invalid_credentials">Invalid email or password</string>
     <string name="auth_error_user_collision">An account with this email already exists</string>
     <string name="auth_error_network">Network error. Check your connection and try again.</string>

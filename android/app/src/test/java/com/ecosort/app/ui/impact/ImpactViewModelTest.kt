@@ -2,6 +2,7 @@ package com.ecosort.app.ui.impact
 
 import com.ecosort.app.MainDispatcherRule
 import com.ecosort.app.R
+import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.FakeAuthRepository
 import com.ecosort.app.data.FakeStatsRepository
 import com.ecosort.app.data.FakeUserRepository
@@ -111,7 +112,7 @@ class ImpactViewModelTest {
         viewModel.updateDisplayName("New Name")
 
         assertEquals(
-            R.string.auth_error_profile_update,
+            R.string.impact_edit_username_error,
             viewModel.profileEdit.value.errorMessageRes,
         )
         assertNull(viewModel.profileEdit.value.savedName)
@@ -151,8 +152,69 @@ class ImpactViewModelTest {
         viewModel.signOut()
         viewModel.updateDisplayName("Late Save")
 
-        assertTrue(auth.operationLog.contains("updateDisplayName:no-user"))
+        // Nobody is signed in, so there is no account to bind the rename to: it
+        // is rejected without touching any profile, and the dialog surfaces a
+        // recoverable error rather than a false success.
         assertEquals(AuthState.Unauthenticated, auth.authState.value)
         assertNull(viewModel.profileEdit.value.savedName)
+        assertEquals(
+            R.string.impact_edit_username_error,
+            viewModel.profileEdit.value.errorMessageRes,
+        )
+        assertFalse(auth.operationLog.contains("updateDisplayName:profile-updated"))
+    }
+
+    // ------------------------------------------------------------------
+    // Account change
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `the editor state resets when the signed-in account changes`() = runTest {
+        val (viewModel, auth) = signedInViewModel()
+        auth.failNextProfileUpdate = true
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.updateDisplayName("New Name")
+        assertEquals(
+            R.string.impact_edit_username_error,
+            viewModel.profileEdit.value.errorMessageRes,
+        )
+
+        // A different account takes the session: the open editor belonged to the
+        // previous identity, so its state is dropped rather than carried over.
+        auth.setAuthenticated(EcoSortUser("uid-2", "other@ecosort.app", "Other", false))
+
+        assertNull(viewModel.profileEdit.value.errorMessageRes)
+        assertNull(viewModel.profileEdit.value.savedName)
+        assertFalse(viewModel.profileEdit.value.isSaving)
+    }
+
+    @Test
+    fun `a rename is bound to the account signed in when it started`() = runTest {
+        var boundUid: String? = null
+        val fake = FakeAuthRepository().apply {
+            setAuthenticated(EcoSortUser("uid-1", "user@ecosort.app", "Old Name", false))
+        }
+        val repository = object : AuthRepository by fake {
+            override suspend fun updateDisplayName(
+                displayName: String,
+                expectedUid: String,
+            ): Result<EcoSortUser> {
+                boundUid = expectedUid
+                return fake.updateDisplayName(displayName, expectedUid)
+            }
+        }
+        val viewModel = ImpactViewModel(FakeUserRepository(), FakeStatsRepository(), repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.updateDisplayName("New Name")
+
+        // The ViewModel pinned the rename to the UID signed in at the tap, which
+        // is what lets the repository reject it if the session later moves.
+        assertEquals("uid-1", boundUid)
+        assertEquals("New Name", viewModel.uiState.value.user?.displayName)
     }
 }

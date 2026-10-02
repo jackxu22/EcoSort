@@ -9,6 +9,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ecosort.app.EcoSortApplication
 import com.ecosort.app.R
+import com.ecosort.app.data.AuthErrorType
+import com.ecosort.app.data.AuthException
 import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.StatsRepository
 import com.ecosort.app.data.UserRepository
@@ -84,6 +86,25 @@ class ImpactViewModel(
      */
     val profileEdit: StateFlow<ProfileEditState> = _profileEdit.asStateFlow()
 
+    init {
+        // The rename dialog is bound to whichever account is signed in. When that
+        // account changes -- a switch, a sign-out, or a guest upgrade -- an open
+        // editor and any half-typed or in-flight state belong to the previous
+        // identity, so drop them rather than let a stale save carry over to the
+        // new account. Keyed on the UID so a successful rename (same UID) never
+        // disturbs the dialog that is still showing its confirmation.
+        viewModelScope.launch {
+            var lastUid: String? = null
+            authRepository.authState.collect { state ->
+                val uid = (state as? AuthState.Authenticated)?.user?.uid
+                if (uid != lastUid) {
+                    lastUid = uid
+                    _profileEdit.value = ProfileEditState()
+                }
+            }
+        }
+    }
+
     /**
      * Validates and persists a new username for the signed-in account.
      *
@@ -108,10 +129,24 @@ class ImpactViewModel(
             _profileEdit.update { it.copy(errorMessageRes = usernameError.toMessageRes()) }
             return
         }
+        // Bind the rename to the account signed in *now* -- the one the dialog is
+        // showing. If the session switches before the repository acquires its
+        // lock, the repository rejects the rename rather than apply it to the
+        // new account.
+        val expectedUid = authRepository.currentUser?.uid
         _profileEdit.update { it.copy(isSaving = true, errorMessageRes = null) }
         viewModelScope.launch {
             try {
-                authRepository.updateDisplayName(trimmed)
+                val result = if (expectedUid == null) {
+                    Result.failure<EcoSortUser>(
+                        AuthException(
+                            AuthErrorType.SESSION_MISMATCH, "No signed-in user to rename",
+                        ),
+                    )
+                } else {
+                    authRepository.updateDisplayName(trimmed, expectedUid)
+                }
+                result
                     .onSuccess {
                         _profileEdit.update {
                             it.copy(isSaving = false, savedName = trimmed, errorMessageRes = null)
@@ -119,7 +154,7 @@ class ImpactViewModel(
                     }
                     .onFailure { error ->
                         _profileEdit.update {
-                            it.copy(isSaving = false, errorMessageRes = authErrorMessageRes(error))
+                            it.copy(isSaving = false, errorMessageRes = renameErrorMessageRes(error))
                         }
                     }
             } finally {
@@ -137,6 +172,23 @@ class ImpactViewModel(
         UsernameError.BLANK -> R.string.auth_error_blank_username
         UsernameError.TOO_LONG -> R.string.auth_error_username_too_long
     }
+
+    /**
+     * Maps a failed rename to the message the *Edit username* dialog shows.
+     *
+     * A profile-write failure or a session mismatch surfaced here is a "couldn't
+     * save your username" moment. It must not reuse
+     * [R.string.auth_error_profile_update] ("Account created, but…"), which is
+     * worded for registration and reads as nonsense on a rename of an account
+     * that already existed. Every other failure keeps the shared mapping.
+     */
+    @StringRes
+    private fun renameErrorMessageRes(error: Throwable): Int =
+        when ((error as? AuthException)?.type) {
+            AuthErrorType.PROFILE_UPDATE_FAILED, AuthErrorType.SESSION_MISMATCH ->
+                R.string.impact_edit_username_error
+            else -> authErrorMessageRes(error)
+        }
 
     /**
      * Lifetime totals for the achievements, from the per-day aggregate -- one

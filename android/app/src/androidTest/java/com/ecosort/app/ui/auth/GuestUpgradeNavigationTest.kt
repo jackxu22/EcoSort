@@ -193,7 +193,7 @@ class GuestUpgradeNavigationTest {
         ): Result<EcoSortUser> =
             error("Not used by this navigation test")
 
-        override suspend fun updateDisplayName(displayName: String): Result<EcoSortUser> =
+        override suspend fun updateDisplayName(displayName: String, expectedUid: String): Result<EcoSortUser> =
             error("Not used by this navigation test")
 
         override suspend fun signOut() {

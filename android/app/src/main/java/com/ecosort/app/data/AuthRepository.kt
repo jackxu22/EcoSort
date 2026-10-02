@@ -73,8 +73,8 @@ interface AuthRepository {
     ): Result<EcoSortUser>
 
     /**
-     * Renames the currently signed-in account, persisting [displayName] to the
-     * Firebase Auth profile.
+     * Renames the signed-in account identified by [expectedUid], persisting
+     * [displayName] to the Firebase Auth profile.
      *
      * The identity is untouched: the UID, email, credentials, and every record
      * keyed by the UID stay exactly as they were -- only the display label
@@ -82,13 +82,17 @@ interface AuthRepository {
      * [authState] so open screens refresh immediately without waiting for an
      * auth-state callback or a restart.
      *
-     * The update is serialized with sign-in and sign-out so a delayed save
-     * cannot land on a different account: it runs against whoever holds the
-     * session when it acquires the lock, and fails cleanly ([AuthErrorType
-     * .GENERIC]) when nobody is signed in. Callers keep the previous name when
-     * this returns a failure.
+     * The rename is *bound* to [expectedUid]: the UID of the account the caller
+     * intended to rename when it initiated the operation. Serializing with
+     * sign-in and sign-out is not sufficient on its own -- a rename queued while
+     * account A was signed in could otherwise acquire the lock after A signed
+     * out and B signed in, and silently rename B. Implementations must therefore
+     * re-check the session under the lock and reject ([AuthErrorType
+     * .SESSION_MISMATCH]) when the signed-in UID is no longer [expectedUid],
+     * including when nobody is signed in at all, rather than rename whoever
+     * holds the session now. Callers keep the previous name on any failure.
      */
-    suspend fun updateDisplayName(displayName: String): Result<EcoSortUser>
+    suspend fun updateDisplayName(displayName: String, expectedUid: String): Result<EcoSortUser>
 
     /**
      * Creates an anonymous Firebase session.

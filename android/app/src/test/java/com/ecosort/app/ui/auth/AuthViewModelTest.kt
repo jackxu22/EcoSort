@@ -571,4 +571,57 @@ class AuthViewModelTest {
         assertFalse(viewModel.uiState.value.shouldCloseAuthScreen)
         assertFalse(viewModel.uiState.value.isLoading)
     }
+
+    @Test
+    fun `a second submit while the username is pending retries instead of creating another account`() =
+        runTest {
+            val repository = FakeAuthRepository().apply { failNextProfileUpdate = true }
+            val viewModel = AuthViewModel(repository)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect()
+            }
+            viewModel.signUpWithEmail("user@ecosort.app", "Saved Later", "password123", "password123")
+            val uidAfterFailure = repository.currentUser?.uid
+            repository.operationLog.clear()
+
+            // A second Create Account tap while the name is still owed must not
+            // mint another account; it routes to the pending retry.
+            viewModel.signUpWithEmail("user@ecosort.app", "Saved Later", "password123", "password123")
+
+            assertEquals(uidAfterFailure, repository.currentUser?.uid)
+            assertEquals("Saved Later", repository.currentUser?.displayName)
+            // Only the rename ran -- signUpWithEmail was not attempted again.
+            assertEquals(listOf("updateDisplayName:profile-updated"), repository.operationLog)
+            assertNull(viewModel.uiState.value.pendingDisplayName)
+            assertTrue(viewModel.uiState.value.shouldCloseAuthScreen)
+        }
+
+    @Test
+    fun `a pending retry is rejected if a different account signed in meanwhile`() = runTest {
+        val repository = FakeAuthRepository().apply { failNextProfileUpdate = true }
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.signUpWithEmail("user@ecosort.app", "Saved Later", "password123", "password123")
+        // The retry is bound to the account that was created...
+        assertEquals("new-uid-1", viewModel.uiState.value.pendingDisplayNameUid)
+
+        // ...but a different account takes the session before the retry runs.
+        repository.setAuthenticated(EcoSortUser("other-uid", "other@ecosort.app", null, false))
+        repository.operationLog.clear()
+
+        viewModel.retryPendingDisplayName()
+
+        // The rename was rejected rather than applied to the other account.
+        assertTrue(repository.operationLog.contains("updateDisplayName:uid-mismatch"))
+        assertEquals("other-uid", repository.currentUser?.uid)
+        assertNull(repository.currentUser?.displayName)
+        // Still owed, so the user can retry once the right account is back.
+        assertEquals("Saved Later", viewModel.uiState.value.pendingDisplayName)
+        assertEquals(
+            R.string.auth_error_session_changed,
+            viewModel.uiState.value.errorMessageRes,
+        )
+    }
 }

@@ -215,7 +215,10 @@ fun RegisterScreen(
             onClick = {
                 viewModel.signUpWithEmail(email, username, password, confirmPassword)
             },
-            enabled = !uiState.isLoading,
+            // Once the account exists but the username save is still owed, a
+            // second Create Account would mint another account. Disable it and
+            // let the Retry affordance above finish the pending save instead.
+            enabled = !uiState.isLoading && uiState.pendingDisplayName == null,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),

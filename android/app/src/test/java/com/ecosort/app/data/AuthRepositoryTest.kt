@@ -448,7 +448,7 @@ class AuthRepositoryTest {
             EcoSortUser("uid-1", "user@ecosort.app", "Old Name", false)
         )
 
-        val result = repository.updateDisplayName("  New Name  ")
+        val result = repository.updateDisplayName("  New Name  ", "uid-1")
 
         val user = result.getOrThrow()
         assertEquals("New Name", user.displayName)
@@ -466,11 +466,11 @@ class AuthRepositoryTest {
         )
         repository.signOut()
 
-        val result = repository.updateDisplayName("Late Save")
+        val result = repository.updateDisplayName("Late Save", "uid-1")
 
         assertTrue(result.isFailure)
         assertEquals(
-            AuthErrorType.GENERIC,
+            AuthErrorType.SESSION_MISMATCH,
             (result.exceptionOrNull() as AuthException).type,
         )
         assertNull(repository.currentUser)
@@ -478,12 +478,32 @@ class AuthRepositoryTest {
     }
 
     @Test
+    fun `updateDisplayName is rejected when the session switched to another account`() = runTest {
+        // The rename was initiated against uid-1, but uid-2 holds the session by
+        // the time it runs. Applying it would rename the wrong account, so the
+        // repository rejects it and leaves uid-2 untouched.
+        repository.setAuthenticated(EcoSortUser("uid-2", "other@ecosort.app", "Other", false))
+
+        val result = repository.updateDisplayName("Hijacked", "uid-1")
+
+        assertTrue(result.isFailure)
+        assertEquals(
+            AuthErrorType.SESSION_MISMATCH,
+            (result.exceptionOrNull() as AuthException).type,
+        )
+        assertTrue(repository.operationLog.contains("updateDisplayName:uid-mismatch"))
+        // The account that is actually signed in kept its own name.
+        assertEquals("uid-2", repository.currentUser?.uid)
+        assertEquals("Other", repository.currentUser?.displayName)
+    }
+
+    @Test
     fun `duplicate display names across accounts are accepted`() = runTest {
         repository.setAuthenticated(EcoSortUser("uid-1", "a@b.com", null, false))
-        assertTrue(repository.updateDisplayName("Popular").isSuccess)
+        assertTrue(repository.updateDisplayName("Popular", "uid-1").isSuccess)
 
         repository.setAuthenticated(EcoSortUser("uid-2", "c@d.com", null, false))
-        assertTrue(repository.updateDisplayName("Popular").isSuccess)
+        assertTrue(repository.updateDisplayName("Popular", "uid-2").isSuccess)
 
         assertEquals("Popular", repository.currentUser?.displayName)
         assertEquals("uid-2", repository.currentUser?.uid)
