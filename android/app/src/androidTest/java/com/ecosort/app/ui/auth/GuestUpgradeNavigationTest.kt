@@ -186,7 +186,14 @@ class GuestUpgradeNavigationTest {
         override suspend fun signInWithEmail(email: String, password: String): Result<EcoSortUser> =
             error("Not used by this navigation test")
 
-        override suspend fun signUpWithEmail(email: String, password: String): Result<EcoSortUser> =
+        override suspend fun signUpWithEmail(
+            email: String,
+            password: String,
+            displayName: String,
+        ): Result<EcoSortUser> =
+            error("Not used by this navigation test")
+
+        override suspend fun updateDisplayName(displayName: String): Result<EcoSortUser> =
             error("Not used by this navigation test")
 
         override suspend fun signOut() {

@@ -1,5 +1,6 @@
 package com.ecosort.app.ui.impact
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -7,18 +8,25 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.ecosort.app.EcoSortApplication
+import com.ecosort.app.R
 import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.StatsRepository
 import com.ecosort.app.data.UserRepository
+import com.ecosort.app.data.authErrorMessageRes
 import com.ecosort.app.model.AuthState
 import com.ecosort.app.model.EcoSortUser
 import com.ecosort.app.model.UserState
+import com.ecosort.app.model.UsernameError
+import com.ecosort.app.model.UsernamePolicy
 import java.time.Clock
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -64,6 +72,70 @@ class ImpactViewModel(
      */
     fun signOut() {
         viewModelScope.launch { authRepository.signOut() }
+    }
+
+    private val _profileEdit = MutableStateFlow(ProfileEditState())
+
+    /**
+     * Transient state for the "Edit username" dialog: whether a save is in
+     * flight, the recoverable error to show, and the name that was just saved
+     * (the signal for the dialog to close). Kept separate from [uiState] so a
+     * dialog dismissal or a hero recomposition never disturbs the dashboard.
+     */
+    val profileEdit: StateFlow<ProfileEditState> = _profileEdit.asStateFlow()
+
+    /**
+     * Validates and persists a new username for the signed-in account.
+     *
+     * The rule is the shared [UsernamePolicy], identical to registration. On
+     * success the repository publishes the renamed user through
+     * [AuthRepository.authState], which [uiState] already combines -- so the
+     * hero updates on the next emission without a logout or restart, and the
+     * name survives both because it is written to the Firebase Auth profile.
+     *
+     * On failure the previous name stays: [uiState] is only ever driven by the
+     * repository's stream, and a failed save never publishes, so the screen
+     * keeps showing the old name while the dialog surfaces the error. Duplicate
+     * saves are blocked by [ProfileEditState.isSaving]; the repository serializes
+     * the write with sign-in/sign-out so a delayed save cannot land on a
+     * different account.
+     */
+    fun updateDisplayName(rawName: String) {
+        if (_profileEdit.value.isSaving) return
+        val trimmed = rawName.trim()
+        val usernameError = UsernamePolicy.validate(trimmed)
+        if (usernameError != null) {
+            _profileEdit.update { it.copy(errorMessageRes = usernameError.toMessageRes()) }
+            return
+        }
+        _profileEdit.update { it.copy(isSaving = true, errorMessageRes = null) }
+        viewModelScope.launch {
+            try {
+                authRepository.updateDisplayName(trimmed)
+                    .onSuccess {
+                        _profileEdit.update {
+                            it.copy(isSaving = false, savedName = trimmed, errorMessageRes = null)
+                        }
+                    }
+                    .onFailure { error ->
+                        _profileEdit.update {
+                            it.copy(isSaving = false, errorMessageRes = authErrorMessageRes(error))
+                        }
+                    }
+            } finally {
+                _profileEdit.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    /** Resets the dialog state once it has closed, so it reopens clean. */
+    fun onProfileEditDismissed() {
+        _profileEdit.value = ProfileEditState()
+    }
+
+    private fun UsernameError.toMessageRes(): Int = when (this) {
+        UsernameError.BLANK -> R.string.auth_error_blank_username
+        UsernameError.TOO_LONG -> R.string.auth_error_username_too_long
     }
 
     /**
@@ -141,6 +213,21 @@ data class ImpactUiState(
     val streakDays: Int = 0,
     val totalScans: Int = 0,
     val badges: List<AchievementBadge> = achievementsFor(0, 0, 0),
+)
+
+/**
+ * State of the "Edit username" dialog on the Impact account row.
+ *
+ * [isSaving] disables Save/Cancel and shows a spinner so a slow profile write
+ * cannot be tapped twice. [errorMessageRes] carries a recoverable validation or
+ * network error to render inline. [savedName] is set only after the repository
+ * confirms the rename, and is the signal for the dialog to close; the hero
+ * itself updates from [AuthRepository.authState], not from this field.
+ */
+data class ProfileEditState(
+    val isSaving: Boolean = false,
+    @StringRes val errorMessageRes: Int? = null,
+    val savedName: String? = null,
 )
 
 /**

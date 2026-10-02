@@ -13,7 +13,10 @@ import com.ecosort.app.R
 import com.ecosort.app.data.AuthErrorType
 import com.ecosort.app.data.AuthException
 import com.ecosort.app.data.AuthRepository
+import com.ecosort.app.data.authErrorMessageRes
 import com.ecosort.app.model.AuthState
+import com.ecosort.app.model.UsernameError
+import com.ecosort.app.model.UsernamePolicy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,21 +28,35 @@ import kotlinx.coroutines.launch
  *
  * [authState] is the repository's reactive session stream, surfaced here so
  * both screens and the Impact header collect one source. [isLoading] and
- * [errorMessage] are screen-local: they reset on navigation and are never
+ * [errorMessageRes] are screen-local: they reset on navigation and are never
  * persisted, because a loading spinner that survives a process death is a
  * spinner that lies.
+ *
+ * [pendingDisplayName] is non-null only while a registration owes a username
+ * save: it is set the moment sign-up starts and cleared once the name is
+ * confirmed saved (or the attempt fails for a reason other than the profile
+ * write). It doubles as the retry target -- see [AuthViewModel.retryPendingDisplayName].
  */
 data class AuthUiState(
     val authState: AuthState = AuthState.Loading,
     val isLoading: Boolean = false,
     @StringRes val errorMessageRes: Int? = null,
     val signInCompleted: Boolean = false,
+    val pendingDisplayName: String? = null,
 ) {
     // A restored guest session must stay on this screen to upgrade its account.
     // Only a permanent session or an explicit successful action should leave it.
+    //
+    // Registration creates the account *before* the username is saved, so the
+    // intermediate Firebase auth callback would otherwise report a permanent
+    // session and navigate away mid-flow. While a username save is pending the
+    // screen stays put; only [signInCompleted] -- set once the name is confirmed
+    // -- is allowed to close it. Restored sessions, Google sign-in and guest
+    // access never set [pendingDisplayName], so their behaviour is unchanged.
     val shouldCloseAuthScreen: Boolean
         get() = signInCompleted ||
-            (authState as? AuthState.Authenticated)?.user?.isAnonymous == false
+            (pendingDisplayName == null &&
+                (authState as? AuthState.Authenticated)?.user?.isAnonymous == false)
 }
 
 /**
@@ -69,9 +86,90 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         executeOperation { repository.signInWithEmail(email.trim(), password) }
     }
 
-    fun signUpWithEmail(email: String, password: String) {
-        if (!validateInputs(email, password)) return
-        executeOperation { repository.signUpWithEmail(email.trim(), password) }
+    fun signUpWithEmail(
+        email: String,
+        username: String,
+        password: String,
+        confirmPassword: String,
+    ) {
+        val trimmedEmail = email.trim()
+        val trimmedUsername = username.trim()
+        val validationError = validateRegistration(
+            trimmedEmail, trimmedUsername, password, confirmPassword,
+        )
+        if (validationError != null) {
+            _uiState.update { it.copy(errorMessageRes = validationError) }
+            return
+        }
+        // Mark the username as owed *before* the account is created: the
+        // intermediate Firebase callback flips authState to a permanent session,
+        // and this flag is what keeps shouldCloseAuthScreen false until the name
+        // is confirmed saved.
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                errorMessageRes = null,
+                signInCompleted = false,
+                pendingDisplayName = trimmedUsername,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                repository.signUpWithEmail(trimmedEmail, password, trimmedUsername)
+                    .onSuccess {
+                        _uiState.update {
+                            it.copy(signInCompleted = true, pendingDisplayName = null)
+                        }
+                    }
+                    .onFailure { error -> onRegistrationFailed(error, trimmedUsername) }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    /**
+     * Retries only the username save after a registration whose account was
+     * created but whose profile write failed. It never recreates the account:
+     * the session already exists, so this is a plain rename of it.
+     */
+    fun retryPendingDisplayName() {
+        val pending = _uiState.value.pendingDisplayName ?: return
+        if (_uiState.value.isLoading) return
+        _uiState.update { it.copy(isLoading = true, errorMessageRes = null) }
+        viewModelScope.launch {
+            try {
+                repository.updateDisplayName(pending)
+                    .onSuccess {
+                        _uiState.update {
+                            it.copy(signInCompleted = true, pendingDisplayName = null)
+                        }
+                    }
+                    .onFailure { error ->
+                        // Still owed: keep the pending name so the user can retry.
+                        _uiState.update { it.copy(errorMessageRes = authErrorMessageRes(error)) }
+                    }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
+            }
+        }
+    }
+
+    /**
+     * Resolves a failed registration. Only a profile-write failure leaves the
+     * username pending for retry -- the account exists in that case. Every other
+     * failure means no usable session was established, so the pending name is
+     * dropped and the screen stays open on the error.
+     */
+    private fun onRegistrationFailed(error: Throwable, trimmedUsername: String) {
+        val profileWriteFailed =
+            (error as? AuthException)?.type == AuthErrorType.PROFILE_UPDATE_FAILED
+        _uiState.update {
+            it.copy(
+                errorMessageRes = authErrorMessageRes(error),
+                pendingDisplayName = if (profileWriteFailed) trimmedUsername else null,
+            )
+        }
     }
 
     fun signInWithGoogle(context: Context) {
@@ -96,7 +194,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
     }
 
     /**
-     * Client-side validation before any network call.
+     * Client-side validation for sign-in, before any network call.
      *
      * The email regex is deliberately permissive -- it checks for the shape
      * `something@something.something` rather than RFC 5322, because a strict
@@ -123,6 +221,38 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
             return false
         }
         return true
+    }
+
+    /**
+     * Client-side validation for registration, checked in field order so the
+     * first problem the user sees is the first field they filled in wrong.
+     *
+     * [email] and [username] arrive already trimmed by the caller; the username
+     * rule is the shared [UsernamePolicy] so registration and the Impact rename
+     * dialog cannot drift. Passwords are compared exactly and never trimmed --
+     * surrounding whitespace is a legitimate part of a password. Duplicate
+     * usernames are allowed: a username is a label, not an identifier.
+     *
+     * @return the string resource for the first failed rule, or `null` when the
+     *   form is valid and the request may proceed.
+     */
+    @StringRes
+    private fun validateRegistration(
+        email: String,
+        username: String,
+        password: String,
+        confirmPassword: String,
+    ): Int? = when {
+        !EMAIL_REGEX.matches(email) -> R.string.auth_error_invalid_email
+        else -> when (val usernameError = UsernamePolicy.validate(username)) {
+            UsernameError.BLANK -> R.string.auth_error_blank_username
+            UsernameError.TOO_LONG -> R.string.auth_error_username_too_long
+            null -> when {
+                password.length < MIN_PASSWORD_LENGTH -> R.string.auth_error_short_password
+                password != confirmPassword -> R.string.auth_error_password_mismatch
+                else -> null
+            }
+        }
     }
 
     /**
@@ -154,21 +284,7 @@ class AuthViewModel(private val repository: AuthRepository) : ViewModel() {
         }
     }
 
-    private fun mapErrorToMessage(error: Throwable): Int = when {
-        error is AuthException -> when (error.type) {
-            AuthErrorType.INVALID_EMAIL -> R.string.auth_error_invalid_email
-            AuthErrorType.INVALID_CREDENTIALS -> R.string.auth_error_invalid_credentials
-            AuthErrorType.USER_COLLISION -> R.string.auth_error_user_collision
-            AuthErrorType.USER_NOT_FOUND -> R.string.auth_error_user_not_found
-            AuthErrorType.WEAK_PASSWORD -> R.string.auth_error_weak_password
-            AuthErrorType.NETWORK_ERROR -> R.string.auth_error_network
-            AuthErrorType.GOOGLE_CANCELLED -> R.string.auth_error_google_cancelled
-            AuthErrorType.GOOGLE_FAILED -> R.string.auth_error_google_failed
-            AuthErrorType.GENERIC -> R.string.auth_error_generic
-        }
-
-        else -> R.string.auth_error_generic
-    }
+    private fun mapErrorToMessage(error: Throwable): Int = authErrorMessageRes(error)
 
     companion object {
         /** Firebase's own floor; anything shorter is rejected server-side anyway. */

@@ -38,6 +38,14 @@ class FakeAuthRepository : AuthRepository {
     /** When `true`, the next link attempt fails with [AuthErrorType.USER_COLLISION]. */
     var collisionOnLink: Boolean = false
 
+    /**
+     * When `true`, the *account* step of the next sign-up (or the next
+     * [updateDisplayName]) succeeds but the profile write fails with
+     * [AuthErrorType.PROFILE_UPDATE_FAILED], mirroring the production two-step
+     * registration where the account exists before the username is saved.
+     */
+    var failNextProfileUpdate: Boolean = false
+
     /** When set, the next operation fails with this exception instead of succeeding. */
     var nextOperationError: AuthException? = null
 
@@ -94,8 +102,14 @@ class FakeAuthRepository : AuthRepository {
             )
         }
 
-    override suspend fun signUpWithEmail(email: String, password: String): Result<EcoSortUser> =
-        performOperation("signUpWithEmail") { currentUid ->
+    override suspend fun signUpWithEmail(
+        email: String,
+        password: String,
+        displayName: String,
+    ): Result<EcoSortUser> {
+        // Step 1: create/link the account. This establishes the session (and,
+        // for an anonymous upgrade, preserves the UID) *before* the name exists.
+        val created = performOperation("signUpWithEmail") { currentUid ->
             EcoSortUser(
                 uid = currentUid ?: "new-uid-1",
                 email = email,
@@ -103,6 +117,48 @@ class FakeAuthRepository : AuthRepository {
                 isAnonymous = false,
             )
         }
+        if (created.isFailure) return created
+
+        // Step 2: save the username to the profile. A failure here leaves the
+        // account signed in but unnamed, exactly the recoverable-retry case.
+        return applyDisplayName(created.getOrThrow(), displayName, "signUpWithEmail")
+    }
+
+    override suspend fun updateDisplayName(displayName: String): Result<EcoSortUser> {
+        val current = currentUser
+        if (current == null) {
+            // Serialized behind a sign-out: nobody to rename, fail cleanly.
+            operationLog += "updateDisplayName:no-user"
+            return Result.failure(
+                AuthException(AuthErrorType.GENERIC, "No signed-in user to rename"),
+            )
+        }
+        return applyDisplayName(current, displayName, "updateDisplayName")
+    }
+
+    /**
+     * The shared profile-write step. Publishes the renamed user through
+     * [authState] on success so collectors refresh immediately, and returns a
+     * [AuthErrorType.PROFILE_UPDATE_FAILED] failure -- leaving the session and
+     * the previous name intact -- when [failNextProfileUpdate] is set.
+     */
+    private fun applyDisplayName(
+        user: EcoSortUser,
+        displayName: String,
+        operation: String,
+    ): Result<EcoSortUser> {
+        if (failNextProfileUpdate) {
+            failNextProfileUpdate = false
+            operationLog += "$operation:profile-update-failed"
+            return Result.failure(
+                AuthException(AuthErrorType.PROFILE_UPDATE_FAILED, "profile write failed"),
+            )
+        }
+        val renamed = user.copy(displayName = displayName.trim())
+        operationLog += "$operation:profile-updated"
+        _authState.value = AuthState.Authenticated(renamed)
+        return Result.success(renamed)
+    }
 
     override suspend fun signInAnonymously(): Result<EcoSortUser> {
         nextOperationError?.let { error ->
