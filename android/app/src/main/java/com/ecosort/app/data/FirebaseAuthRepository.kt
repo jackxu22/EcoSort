@@ -2,6 +2,7 @@ package com.ecosort.app.data
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -24,6 +25,7 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,14 +100,34 @@ class FirebaseAuthRepository(
             user.toEcoSortUser()
         }
 
-    override suspend fun signUpWithEmail(email: String, password: String): Result<EcoSortUser> =
+    override suspend fun signUpWithEmail(
+        email: String,
+        password: String,
+        displayName: String,
+    ): Result<EcoSortUser> =
         sessionOperation {
             val credential = EmailAuthProvider.getCredential(email, password)
             val user = linkOrSignIn(credential) {
                 auth.createUserWithEmailAndPassword(email, password).await().user
                     ?: throw IllegalStateException("createUserWithEmailAndPassword returned no user")
             }
-            user.toEcoSortUser()
+            // The account exists now; the username is a second, separable step.
+            // A failure here surfaces as PROFILE_UPDATE_FAILED so the caller can
+            // retry the rename without recreating the account.
+            applyDisplayName(user, displayName)
+        }
+
+    override suspend fun updateDisplayName(displayName: String): Result<EcoSortUser> =
+        sessionOperation {
+            // Read the session inside the lock: a sign-out or account switch
+            // that won the lock first is reflected here, so a delayed rename
+            // either fails cleanly or applies to whoever is signed in now --
+            // never to a half-torn-down session.
+            val user = auth.currentUser
+                ?: throw AuthException(
+                    AuthErrorType.GENERIC, "No signed-in user to rename",
+                )
+            applyDisplayName(user, displayName)
         }
 
     // ------------------------------------------------------------------
@@ -321,6 +343,46 @@ class FirebaseAuthRepository(
     }
 
     // ------------------------------------------------------------------
+    // Display name (username)
+    // ------------------------------------------------------------------
+
+    /**
+     * Writes [displayName] to [user]'s Firebase Auth profile and returns the
+     * refreshed [EcoSortUser].
+     *
+     * `updateProfile` alone updates the server and the local cache, but the
+     * in-memory `FirebaseUser` is only guaranteed to reflect the new name after
+     * a `reload`, so both are awaited before mapping. A failure is wrapped in
+     * [AuthErrorType.PROFILE_UPDATE_FAILED] -- distinct from the account
+     * creation that preceded it -- because the account already exists at this
+     * point and the retry must not create it again.
+     */
+    private suspend fun applyDisplayName(
+        user: FirebaseUser,
+        displayName: String,
+    ): EcoSortUser {
+        val trimmed = displayName.trim()
+        try {
+            user.updateProfile(
+                UserProfileChangeRequest.Builder().setDisplayName(trimmed).build(),
+            ).await()
+            user.reload().await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "Display name update failed", error)
+            throw AuthException(
+                AuthErrorType.PROFILE_UPDATE_FAILED,
+                error.message ?: "Display name update failed",
+                error,
+            )
+        }
+        // Prefer the post-reload current user so the mapped profile carries the
+        // name Firebase now holds, falling back to the instance we updated.
+        return (auth.currentUser ?: user).toEcoSortUser()
+    }
+
+    // ------------------------------------------------------------------
     // Mapping
     // ------------------------------------------------------------------
 
@@ -409,6 +471,13 @@ enum class AuthErrorType {
     /** Credential Manager or Google returned a failure. */
     GOOGLE_FAILED,
 
+    /**
+     * The account exists but writing the display name to its Firebase Auth
+     * profile failed. Distinct from the other types because the recovery is a
+     * rename of the already-created account, not a fresh sign-up.
+     */
+    PROFILE_UPDATE_FAILED,
+
     /** Anything else. */
     GENERIC,
 }
@@ -422,3 +491,29 @@ class AuthException(
     message: String,
     cause: Throwable? = null,
 ) : Exception(message, cause)
+
+/**
+ * Maps an authentication failure to the string resource the UI renders.
+ *
+ * Shared by every screen that surfaces auth failures (Login/Register and the
+ * Impact rename dialog) so the mapping stays exhaustive in one place: adding an
+ * [AuthErrorType] is a compile error here rather than a silent "something went
+ * wrong" on one screen and a correct message on another.
+ */
+@StringRes
+fun authErrorMessageRes(error: Throwable): Int = when {
+    error is AuthException -> when (error.type) {
+        AuthErrorType.INVALID_EMAIL -> R.string.auth_error_invalid_email
+        AuthErrorType.INVALID_CREDENTIALS -> R.string.auth_error_invalid_credentials
+        AuthErrorType.USER_COLLISION -> R.string.auth_error_user_collision
+        AuthErrorType.USER_NOT_FOUND -> R.string.auth_error_user_not_found
+        AuthErrorType.WEAK_PASSWORD -> R.string.auth_error_weak_password
+        AuthErrorType.NETWORK_ERROR -> R.string.auth_error_network
+        AuthErrorType.GOOGLE_CANCELLED -> R.string.auth_error_google_cancelled
+        AuthErrorType.GOOGLE_FAILED -> R.string.auth_error_google_failed
+        AuthErrorType.PROFILE_UPDATE_FAILED -> R.string.auth_error_profile_update
+        AuthErrorType.GENERIC -> R.string.auth_error_generic
+    }
+
+    else -> R.string.auth_error_generic
+}

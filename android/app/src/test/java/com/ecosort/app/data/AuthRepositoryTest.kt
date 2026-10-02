@@ -115,11 +115,16 @@ class AuthRepositoryTest {
     fun `signing up with email while anonymous preserves the UID`() = runTest {
         repository.setAnonymous("anon-uid-9")
 
-        val result = repository.signUpWithEmail("new@ecosort.app", "password123")
+        val result = repository.signUpWithEmail("new@ecosort.app", "password123", "New User")
 
         assertTrue(result.isSuccess)
         assertEquals("anon-uid-9", result.getOrThrow().uid)
-        assertEquals(listOf("signUpWithEmail:link-success"), repository.operationLog)
+        // The username is saved as the second step of registration.
+        assertEquals("New User", result.getOrThrow().displayName)
+        assertEquals(
+            listOf("signUpWithEmail:link-success", "signUpWithEmail:profile-updated"),
+            repository.operationLog,
+        )
     }
 
     @Test
@@ -286,7 +291,7 @@ class AuthRepositoryTest {
             message = "Account exists",
         )
 
-        val result = repository.signUpWithEmail("taken@ecosort.app", "password123")
+        val result = repository.signUpWithEmail("taken@ecosort.app", "password123", "Taken")
 
         assertTrue(result.isFailure)
         assertEquals(
@@ -318,7 +323,7 @@ class AuthRepositoryTest {
             message = "Password too short",
         )
 
-        val result = repository.signUpWithEmail("user@ecosort.app", "123")
+        val result = repository.signUpWithEmail("user@ecosort.app", "123", "User")
 
         assertTrue(result.isFailure)
         assertEquals(
@@ -399,6 +404,89 @@ class AuthRepositoryTest {
         assertTrue(guestUser.isAnonymous)
         assertNotEquals(permanentUid, guestUser.uid)
         assertTrue(repository.authState.value is AuthState.Authenticated)
+    }
+
+    // ------------------------------------------------------------------
+    // Display name (username) persistence and rename
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `sign-up persists the username while email and UID stay authoritative`() = runTest {
+        repository.setUnauthenticated()
+
+        val result = repository.signUpWithEmail("user@ecosort.app", "password123", "Recycler")
+
+        val user = result.getOrThrow()
+        assertEquals("Recycler", user.displayName)
+        assertEquals("user@ecosort.app", user.email)
+        assertEquals(user.uid, repository.currentUser?.uid)
+    }
+
+    @Test
+    fun `profile-update failure after account creation is distinct and recoverable`() = runTest {
+        repository.setUnauthenticated()
+        repository.failNextProfileUpdate = true
+
+        val result = repository.signUpWithEmail("user@ecosort.app", "password123", "Recycler")
+
+        assertTrue(result.isFailure)
+        assertEquals(
+            AuthErrorType.PROFILE_UPDATE_FAILED,
+            (result.exceptionOrNull() as AuthException).type,
+        )
+        // The account exists and is signed in; only the name is missing, so a
+        // retry renames it rather than recreating it.
+        val current = repository.currentUser
+        assertNotNull(current)
+        assertFalse(current!!.isAnonymous)
+        assertNull(current.displayName)
+    }
+
+    @Test
+    fun `updateDisplayName renames without changing UID or email and republishes authState`() = runTest {
+        repository.setAuthenticated(
+            EcoSortUser("uid-1", "user@ecosort.app", "Old Name", false)
+        )
+
+        val result = repository.updateDisplayName("  New Name  ")
+
+        val user = result.getOrThrow()
+        assertEquals("New Name", user.displayName)
+        assertEquals("uid-1", user.uid)
+        assertEquals("user@ecosort.app", user.email)
+        // Published through authState so open screens refresh immediately.
+        assertEquals(user, (repository.authState.value as AuthState.Authenticated).user)
+        assertEquals("New Name", repository.currentUser?.displayName)
+    }
+
+    @Test
+    fun `updateDisplayName after sign-out fails cleanly and resurrects nothing`() = runTest {
+        repository.setAuthenticated(
+            EcoSortUser("uid-1", "user@ecosort.app", "Name", false)
+        )
+        repository.signOut()
+
+        val result = repository.updateDisplayName("Late Save")
+
+        assertTrue(result.isFailure)
+        assertEquals(
+            AuthErrorType.GENERIC,
+            (result.exceptionOrNull() as AuthException).type,
+        )
+        assertNull(repository.currentUser)
+        assertEquals(AuthState.Unauthenticated, repository.authState.value)
+    }
+
+    @Test
+    fun `duplicate display names across accounts are accepted`() = runTest {
+        repository.setAuthenticated(EcoSortUser("uid-1", "a@b.com", null, false))
+        assertTrue(repository.updateDisplayName("Popular").isSuccess)
+
+        repository.setAuthenticated(EcoSortUser("uid-2", "c@d.com", null, false))
+        assertTrue(repository.updateDisplayName("Popular").isSuccess)
+
+        assertEquals("Popular", repository.currentUser?.displayName)
+        assertEquals("uid-2", repository.currentUser?.uid)
     }
 
     // ------------------------------------------------------------------

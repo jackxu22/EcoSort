@@ -125,6 +125,11 @@
     <string name="impact_streak_none">No streak yet</string>
     <string name="impact_guest_prompt">Sign in to back up your progress and join the leaderboard.</string>
     <string name="impact_signed_in_as">Signed in as %1$s</string>
+    <!-- Rename affordance on the Impact account row; hidden for guests and signed-out visitors. -->
+    <string name="impact_edit_username">Edit username</string>
+    <string name="impact_edit_username_title">Edit username</string>
+    <string name="impact_edit_username_save">Save</string>
+    <string name="impact_edit_username_cancel">Cancel</string>
     <string name="impact_metric_co2_title">CO₂ avoided</string>
     <string name="impact_unit_co2">kg CO₂e</string>
     <string name="impact_metric_water_title">Water saved</string>
@@ -217,7 +222,9 @@
     <string name="auth_register_subtitle">Keep your progress safe across phones, and put your score on the board.</string>
     <string name="auth_or">or</string>
     <string name="auth_email_label">Email</string>
+    <string name="auth_username_label">Username</string>
     <string name="auth_password_label">Password</string>
+    <string name="auth_confirm_password_label">Confirm password</string>
     <string name="auth_login_button">Sign In</string>
     <string name="auth_register_button">Create Account</string>
     <string name="auth_google_button">Continue with Google</string>
@@ -226,6 +233,13 @@
     <string name="auth_switch_to_login">Already have an account? Sign in</string>
     <string name="auth_error_invalid_email">Enter a valid email address</string>
     <string name="auth_error_short_password">Password must be at least 6 characters</string>
+    <!-- Username is a display label, not an identifier; the cap mirrors UsernamePolicy.MAX_LENGTH. -->
+    <string name="auth_error_blank_username">Choose a username</string>
+    <string name="auth_error_username_too_long">Username must be 30 characters or fewer</string>
+    <string name="auth_error_password_mismatch">Passwords don\'t match</string>
+    <!-- Account exists but the profile write failed; the retry renames it rather than recreating it. -->
+    <string name="auth_error_profile_update">Account created, but your username couldn\'t be saved. Try again.</string>
+    <string name="auth_retry">Retry</string>
     <string name="auth_error_invalid_credentials">Invalid email or password</string>
     <string name="auth_error_user_collision">An account with this email already exists</string>
     <string name="auth_error_network">Network error. Check your connection and try again.</string>

@@ -49,12 +49,46 @@ interface AuthRepository {
     suspend fun signInWithEmail(email: String, password: String): Result<EcoSortUser>
 
     /**
-     * Creates a new email/password account.
-     *
+     * Creates a new email/password account, or upgrades the current anonymous
+     * one, and saves [displayName] as the account's username.
      * Same anonymous-linking behaviour as [signInWithEmail]: a guest who
      * registers keeps their UID and their scan history.
+     *
+     * This is a two-step operation: the credential is created/linked first,
+     * then the display name is written to the Firebase Auth profile. The steps
+     * can straddle a failure -- the account can exist while the profile write
+     * does not. Implementations must therefore report a profile-write failure
+     * distinctly ([AuthErrorType.PROFILE_UPDATE_FAILED]) rather than as a
+     * generic error, so the caller can offer a retry that renames the
+     * already-created account instead of trying to create it again. On success
+     * the returned [EcoSortUser.displayName] reflects the saved username.
+     *
+     * [displayName] is a label only: it is never a login credential and never
+     * an ownership key, and duplicates across accounts are allowed.
      */
-    suspend fun signUpWithEmail(email: String, password: String): Result<EcoSortUser>
+    suspend fun signUpWithEmail(
+        email: String,
+        password: String,
+        displayName: String,
+    ): Result<EcoSortUser>
+
+    /**
+     * Renames the currently signed-in account, persisting [displayName] to the
+     * Firebase Auth profile.
+     *
+     * The identity is untouched: the UID, email, credentials, and every record
+     * keyed by the UID stay exactly as they were -- only the display label
+     * changes. On success implementations must publish the updated user through
+     * [authState] so open screens refresh immediately without waiting for an
+     * auth-state callback or a restart.
+     *
+     * The update is serialized with sign-in and sign-out so a delayed save
+     * cannot land on a different account: it runs against whoever holds the
+     * session when it acquires the lock, and fails cleanly ([AuthErrorType
+     * .GENERIC]) when nobody is signed in. Callers keep the previous name when
+     * this returns a failure.
+     */
+    suspend fun updateDisplayName(displayName: String): Result<EcoSortUser>
 
     /**
      * Creates an anonymous Firebase session.

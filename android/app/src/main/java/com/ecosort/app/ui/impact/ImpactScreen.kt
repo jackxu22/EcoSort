@@ -25,9 +25,11 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,8 +84,31 @@ fun ImpactScreen(
     viewModel: ImpactViewModel = viewModel(factory = ImpactViewModel.Factory),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val profileEdit by viewModel.profileEdit.collectAsStateWithLifecycle()
     val user = uiState.user
     val isGuest = user == null || user.isAnonymous
+    var showEditUsername by remember { mutableStateOf(false) }
+
+    // The repository confirmed the rename: close the dialog and clear its state.
+    // The hero already shows the new name because it reads authState.
+    LaunchedEffect(profileEdit.savedName) {
+        if (profileEdit.savedName != null) {
+            showEditUsername = false
+            viewModel.onProfileEditDismissed()
+        }
+    }
+
+    if (showEditUsername) {
+        EditUsernameDialog(
+            initialName = user?.displayName.orEmpty(),
+            state = profileEdit,
+            onSave = viewModel::updateDisplayName,
+            onDismiss = {
+                showEditUsername = false
+                viewModel.onProfileEditDismissed()
+            },
+        )
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -106,6 +132,7 @@ fun ImpactScreen(
                 user = user,
                 isGuest = isGuest,
                 onNavigateToLogin = onNavigateToLogin,
+                onEditUsername = { showEditUsername = true },
                 onSignOut = viewModel::signOut,
             )
         }
@@ -264,6 +291,7 @@ private fun AccountRow(
     user: EcoSortUser?,
     isGuest: Boolean,
     onNavigateToLogin: () -> Unit,
+    onEditUsername: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     var confirmingSignOut by remember { mutableStateOf(false) }
@@ -286,6 +314,10 @@ private fun AccountRow(
         if (isGuest) {
             TextButton(onClick = onNavigateToLogin) { Text(stringResource(R.string.auth_login_button)) }
         } else {
+            // Rename is offered only to signed-in, non-anonymous accounts (email
+            // and Google alike): a guest has no Firebase Auth profile to write
+            // to, and an unauthenticated visitor has no account at all.
+            TextButton(onClick = onEditUsername) { Text(stringResource(R.string.impact_edit_username)) }
             TextButton(onClick = { confirmingSignOut = true }) { Text(stringResource(R.string.auth_sign_out)) }
         }
     }
@@ -316,6 +348,65 @@ private fun AccountRow(
             },
         )
     }
+}
+
+/**
+ * Rename editor for a signed-in account, prefilled with the current display
+ * name. Save is disabled while a write is in flight ([ProfileEditState.isSaving])
+ * so a slow profile update cannot be tapped twice; a recoverable error renders
+ * inline and leaves the previous name untouched. Cancelling never mutates.
+ */
+@Composable
+private fun EditUsernameDialog(
+    initialName: String,
+    state: ProfileEditState,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = { if (!state.isSaving) onDismiss() },
+        title = { Text(stringResource(R.string.impact_edit_username_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.auth_username_label)) },
+                    singleLine = true,
+                    enabled = !state.isSaving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.errorMessageRes?.let { messageRes ->
+                    Text(
+                        text = stringResource(messageRes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(name) },
+                enabled = !state.isSaving,
+            ) {
+                if (state.isSaving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Text(stringResource(R.string.impact_edit_username_save))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !state.isSaving) {
+                Text(stringResource(R.string.impact_edit_username_cancel))
+            }
+        },
+    )
 }
 
 /**

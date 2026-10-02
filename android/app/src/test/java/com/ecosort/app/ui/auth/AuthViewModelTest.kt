@@ -8,6 +8,7 @@ import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.FakeAuthRepository
 import com.ecosort.app.model.AuthState
 import com.ecosort.app.model.EcoSortUser
+import com.ecosort.app.model.UsernamePolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
@@ -180,7 +181,7 @@ class AuthViewModelTest {
             AuthErrorType.USER_COLLISION, "Account exists"
         )
 
-        viewModel.signUpWithEmail("taken@ecosort.app", "password123")
+        viewModel.signUpWithEmail("taken@ecosort.app", "Taken User", "password123", "password123")
 
         assertEquals(R.string.auth_error_user_collision, viewModel.uiState.value.errorMessageRes)
     }
@@ -228,7 +229,7 @@ class AuthViewModelTest {
             AuthErrorType.WEAK_PASSWORD, "Too short"
         )
 
-        viewModel.signUpWithEmail("user@ecosort.app", "password123")
+        viewModel.signUpWithEmail("user@ecosort.app", "User", "password123", "password123")
 
         assertEquals(R.string.auth_error_weak_password, viewModel.uiState.value.errorMessageRes)
     }
@@ -385,5 +386,189 @@ class AuthViewModelTest {
         viewModel.signOut()
 
         assertEquals(AuthState.Unauthenticated, viewModel.uiState.value.authState)
+    }
+
+    // ------------------------------------------------------------------
+    // Registration validation (four-field form)
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `blank username is rejected before reaching the repository`() = runTest {
+        val repository = FakeAuthRepository()
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.signUpWithEmail("user@ecosort.app", "   ", "password123", "password123")
+
+        assertEquals(R.string.auth_error_blank_username, viewModel.uiState.value.errorMessageRes)
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertTrue(repository.operationLog.isEmpty())
+    }
+
+    @Test
+    fun `over-long username is rejected before reaching the repository`() = runTest {
+        val repository = FakeAuthRepository()
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        val tooLong = "a".repeat(UsernamePolicy.MAX_LENGTH + 1)
+
+        viewModel.signUpWithEmail("user@ecosort.app", tooLong, "password123", "password123")
+
+        assertEquals(R.string.auth_error_username_too_long, viewModel.uiState.value.errorMessageRes)
+        assertTrue(repository.operationLog.isEmpty())
+    }
+
+    @Test
+    fun `mismatched passwords are rejected before reaching the repository`() = runTest {
+        val repository = FakeAuthRepository()
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.signUpWithEmail("user@ecosort.app", "User", "password123", "password124")
+
+        assertEquals(R.string.auth_error_password_mismatch, viewModel.uiState.value.errorMessageRes)
+        assertTrue(repository.operationLog.isEmpty())
+    }
+
+    @Test
+    fun `passwords are compared exactly and not trimmed`() = runTest {
+        val repository = FakeAuthRepository()
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        // Same visible characters, but a trailing space makes them differ; the
+        // mismatch must be reported rather than trimmed away.
+        viewModel.signUpWithEmail("user@ecosort.app", "User", "password123", "password123 ")
+
+        assertEquals(R.string.auth_error_password_mismatch, viewModel.uiState.value.errorMessageRes)
+        assertTrue(repository.operationLog.isEmpty())
+    }
+
+    @Test
+    fun `duplicate usernames are allowed because a username is a label`() = runTest {
+        val repository = FakeAuthRepository()
+        val first = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            first.uiState.collect()
+        }
+        first.signUpWithEmail("a@ecosort.app", "Shared Name", "password123", "password123")
+        assertTrue(first.uiState.value.signInCompleted)
+
+        // A second account reusing the same username validates and succeeds.
+        repository.setUnauthenticated()
+        val second = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            second.uiState.collect()
+        }
+        second.signUpWithEmail("b@ecosort.app", "Shared Name", "password123", "password123")
+
+        assertNull(second.uiState.value.errorMessageRes)
+        assertTrue(second.uiState.value.signInCompleted)
+        assertEquals("Shared Name", repository.currentUser?.displayName)
+    }
+
+    // ------------------------------------------------------------------
+    // Username persistence
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `registration persists the trimmed username and closes the screen`() = runTest {
+        val repository = FakeAuthRepository()
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.signUpWithEmail("  user@ecosort.app  ", "  New User  ", "password123", "password123")
+
+        assertTrue(viewModel.uiState.value.signInCompleted)
+        assertEquals("New User", repository.currentUser?.displayName)
+        assertTrue(viewModel.uiState.value.shouldCloseAuthScreen)
+    }
+
+    @Test
+    fun `anonymous upgrade preserves the UID and saves the username`() = runTest {
+        val repository = FakeAuthRepository().apply { setAnonymous("guest-uid") }
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.signUpWithEmail("user@ecosort.app", "Upgraded", "password123", "password123")
+
+        assertEquals("guest-uid", repository.currentUser?.uid)
+        assertEquals(false, repository.currentUser?.isAnonymous)
+        assertEquals("Upgraded", repository.currentUser?.displayName)
+    }
+
+    // ------------------------------------------------------------------
+    // Multi-step registration: intermediate callback + profile-write retry
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `a permanent session appearing mid-registration does not close the screen`() = runTest {
+        val repository = FakeAuthRepository().apply { failNextProfileUpdate = true }
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+
+        viewModel.signUpWithEmail("user@ecosort.app", "Saved Later", "password123", "password123")
+
+        // The account was created, so a non-anonymous session is now published...
+        val authState = viewModel.uiState.value.authState
+        assertTrue(authState is AuthState.Authenticated)
+        assertFalse((authState as AuthState.Authenticated).user.isAnonymous)
+        // ...but the username is still owed, so the screen must stay put.
+        assertFalse(viewModel.uiState.value.shouldCloseAuthScreen)
+        assertEquals("Saved Later", viewModel.uiState.value.pendingDisplayName)
+        assertEquals(R.string.auth_error_profile_update, viewModel.uiState.value.errorMessageRes)
+        assertFalse(viewModel.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `retry saves the pending username without recreating the account`() = runTest {
+        val repository = FakeAuthRepository().apply { failNextProfileUpdate = true }
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.signUpWithEmail("user@ecosort.app", "Saved Later", "password123", "password123")
+        val uidAfterFailure = repository.currentUser?.uid
+        repository.operationLog.clear()
+
+        viewModel.retryPendingDisplayName()
+
+        assertEquals("Saved Later", repository.currentUser?.displayName)
+        assertEquals(uidAfterFailure, repository.currentUser?.uid)
+        // Only the rename ran; signUpWithEmail was not attempted a second time.
+        assertEquals(listOf("updateDisplayName:profile-updated"), repository.operationLog)
+        assertNull(viewModel.uiState.value.pendingDisplayName)
+        assertTrue(viewModel.uiState.value.shouldCloseAuthScreen)
+    }
+
+    @Test
+    fun `a retry that fails again keeps the pending name for another attempt`() = runTest {
+        val repository = FakeAuthRepository().apply { failNextProfileUpdate = true }
+        val viewModel = AuthViewModel(repository)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        viewModel.signUpWithEmail("user@ecosort.app", "Saved Later", "password123", "password123")
+
+        repository.failNextProfileUpdate = true
+        viewModel.retryPendingDisplayName()
+
+        assertEquals("Saved Later", viewModel.uiState.value.pendingDisplayName)
+        assertFalse(viewModel.uiState.value.shouldCloseAuthScreen)
+        assertFalse(viewModel.uiState.value.isLoading)
     }
 }

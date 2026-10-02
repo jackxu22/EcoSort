@@ -33,8 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,8 +66,11 @@ fun RegisterScreen(
     val context = LocalContext.current
 
     var email by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var confirmPasswordVisible by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.shouldCloseAuthScreen) {
         if (uiState.shouldCloseAuthScreen) onAuthSuccess()
@@ -102,6 +108,22 @@ fun RegisterScreen(
             label = { Text(stringResource(R.string.auth_email_label)) },
             singleLine = true,
             enabled = !uiState.isLoading,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                imeAction = ImeAction.Next,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            label = { Text(stringResource(R.string.auth_username_label)) },
+            singleLine = true,
+            enabled = !uiState.isLoading,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -113,6 +135,10 @@ fun RegisterScreen(
             label = { Text(stringResource(R.string.auth_password_label)) },
             singleLine = true,
             enabled = !uiState.isLoading,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Next,
+            ),
             visualTransformation = if (passwordVisible) {
                 VisualTransformation.None
             } else {
@@ -133,15 +159,62 @@ fun RegisterScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        Spacer(Modifier.height(12.dp))
+
+        // Confirm password is a purely local check: it is compared against the
+        // password field and never leaves this screen or reaches the repository.
+        OutlinedTextField(
+            value = confirmPassword,
+            onValueChange = { confirmPassword = it },
+            label = { Text(stringResource(R.string.auth_confirm_password_label)) },
+            singleLine = true,
+            enabled = !uiState.isLoading,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done,
+            ),
+            visualTransformation = if (confirmPasswordVisible) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            trailingIcon = {
+                IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
+                    Icon(
+                        imageVector = if (confirmPasswordVisible) {
+                            Icons.Filled.VisibilityOff
+                        } else {
+                            Icons.Filled.Visibility
+                        },
+                        contentDescription = null,
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         uiState.errorMessageRes?.let { messageRes ->
             Spacer(Modifier.height(12.dp))
             ErrorBanner(messageRes = messageRes)
+            // The account was created but the username save failed: offer a
+            // retry that renames the existing account rather than recreating it.
+            if (uiState.pendingDisplayName != null) {
+                Spacer(Modifier.height(Spacing.sm))
+                TextButton(
+                    onClick = { viewModel.retryPendingDisplayName() },
+                    enabled = !uiState.isLoading,
+                ) {
+                    Text(stringResource(R.string.auth_retry))
+                }
+            }
         }
 
         Spacer(Modifier.height(24.dp))
 
         Button(
-            onClick = { viewModel.signUpWithEmail(email, password) },
+            onClick = {
+                viewModel.signUpWithEmail(email, username, password, confirmPassword)
+            },
             enabled = !uiState.isLoading,
             modifier = Modifier
                 .fillMaxWidth()
