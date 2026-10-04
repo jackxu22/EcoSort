@@ -44,6 +44,7 @@ import com.ecosort.app.ui.common.SectionHeader
 import com.ecosort.app.ui.common.TrophyIllustration
 import com.ecosort.app.ui.common.disposalBin
 import com.ecosort.app.ui.common.icon
+import com.ecosort.app.ui.common.labelIcon
 import com.ecosort.app.ui.common.streamColors
 import com.ecosort.app.ui.theme.EcoSortTheme
 import com.ecosort.app.ui.theme.Spacing
@@ -168,9 +169,10 @@ private fun DailyQuizHero(
 
 /**
  * The ten detectable objects as tiles, two to a row (an odd one out full
- * width), each opening its own Trashpedia detail screen. Colour and icon are
- * the same bin scheme the Scan answer uses, so an object here and the one a
- * live scan just found look like the same thing.
+ * width), each opening its own Trashpedia detail screen. The colour is the
+ * bin scheme the Scan answer uses; the glyph is the item's own label icon
+ * (SCRUM-68), the one the Scan overlay and History draw for it -- the bin
+ * glyph gave all four plastics one cup and both cans one hammer.
  */
 @Composable
 private fun ObjectGrid(items: List<TrashpediaItem>, onItemClick: (String) -> Unit) {
@@ -219,7 +221,7 @@ private fun ObjectTile(item: TrashpediaItem, onClick: () -> Unit, modifier: Modi
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = bin.icon(),
+                    imageVector = item.modelLabel?.let { labelIcon(it, item.category) } ?: bin.icon(),
                     contentDescription = null,
                     tint = colors.onAccent,
                     modifier = Modifier.size(24.dp),

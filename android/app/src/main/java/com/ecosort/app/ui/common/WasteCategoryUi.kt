@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.WineBar
@@ -40,7 +39,7 @@ fun WasteCategory.displayNameRes(): Int = when (this) {
 fun WasteCategory.icon(): ImageVector = when (this) {
     WasteCategory.PAPER -> Icons.Filled.Description
     WasteCategory.PLASTIC -> Icons.Filled.LocalDrink
-    WasteCategory.METAL -> Icons.Filled.Hardware
+    WasteCategory.METAL -> MetalCanGlyph
     WasteCategory.GLASS -> Icons.Filled.WineBar
     WasteCategory.E_WASTE -> Icons.Filled.BatteryChargingFull
     WasteCategory.UNKNOWN -> Icons.Filled.HelpOutline

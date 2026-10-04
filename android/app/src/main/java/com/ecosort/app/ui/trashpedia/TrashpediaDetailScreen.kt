@@ -34,6 +34,7 @@ import com.ecosort.app.ui.common.Pill
 import com.ecosort.app.ui.common.SectionHeader
 import com.ecosort.app.ui.common.disposalBin
 import com.ecosort.app.ui.common.icon
+import com.ecosort.app.ui.common.labelIcon
 import com.ecosort.app.ui.common.streamColors
 import com.ecosort.app.ui.theme.Spacing
 
@@ -106,8 +107,10 @@ private fun TrashpediaDetailContent(item: TrashpediaItem, modifier: Modifier = M
                     .background(colors.accent),
                 contentAlignment = Alignment.Center,
             ) {
+                // The item's own glyph, matching the Learn tile that opened this
+                // screen; entries with no model label fall back to the bin's.
                 Icon(
-                    imageVector = bin.icon(),
+                    imageVector = item.modelLabel?.let { labelIcon(it, item.category) } ?: bin.icon(),
                     contentDescription = null,
                     tint = colors.onAccent,
                     modifier = Modifier.size(32.dp),

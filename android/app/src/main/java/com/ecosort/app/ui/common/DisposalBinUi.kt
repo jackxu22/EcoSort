@@ -5,7 +5,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.LocalDrink
 import androidx.compose.material.icons.filled.WineBar
 import androidx.compose.runtime.Composable
@@ -96,7 +95,7 @@ fun StreamPalette.of(bin: DisposalBin): StreamColors = when (bin) {
 fun DisposalBin.icon(): ImageVector = when (this) {
     DisposalBin.PAPER -> Icons.Filled.Description
     DisposalBin.PLASTIC -> Icons.Filled.LocalDrink
-    DisposalBin.METAL -> Icons.Filled.Hardware
+    DisposalBin.METAL -> MetalCanGlyph
     DisposalBin.GLASS -> Icons.Filled.WineBar
     DisposalBin.E_WASTE -> Icons.Filled.BatteryAlert
     DisposalBin.GENERAL -> Icons.Filled.Delete
