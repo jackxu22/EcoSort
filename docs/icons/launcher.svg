@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <!-- Launcher icon master: background + foreground layers on the 108dp adaptive grid, unmasked. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#40916C"/>
+      <stop offset="1" stop-color="#1B4332"/>
+    </linearGradient>
+  </defs>
+  <rect width="108" height="108" fill="url(#bg)"/>
+  <path d="M33,42 V36.5 Q33,33 36.5,33 H42 M66,33 H71.5 Q75,33 75,36.5 V42 M75,66 V71.5 Q75,75 71.5,75 H66 M42,75 H36.5 Q33,75 33,71.5 V66" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <g transform="translate(54.5 55) scale(0.3) translate(-57.2 -52.9)">
+    <path d="M54,99.36 L54,45.49" stroke="#D8F3DC" stroke-width="9" stroke-linecap="round" fill="none"/>
+    <path d="M54,64.07 C30.24,64.07 15.12,49.2 17.28,34.34 C38.88,34.34 54,45.49 54,64.07 Z" fill="#D8F3DC"/>
+    <path d="M54,49.2 C54,26.91 71.28,8.34 95.04,6.48 C97.2,28.77 79.92,49.2 54,49.2 Z" fill="#D8F3DC"/>
+  </g>
+</svg>
