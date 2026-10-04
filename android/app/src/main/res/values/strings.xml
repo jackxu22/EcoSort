@@ -7,6 +7,7 @@
 
     <string name="destination_scan">Scan</string>
     <string name="destination_learn">Learn</string>
+    <string name="destination_map">Map</string>
     <string name="destination_history">History</string>
     <string name="destination_impact">Impact</string>
 
@@ -310,4 +311,59 @@
     <string name="dailyquiz_leaderboard_guest_name">Guest</string>
     <string name="dailyquiz_leaderboard_score_points">%1$d pts</string>
     <string name="dailyquiz_leaderboard_rank">#%1$d</string>
+
+    <!-- Recycle map tab (ui/map/RecycleMapScreen.kt). -->
+    <string name="recycle_map_title">Recycle map</string>
+    <string name="recycle_map_subtitle_idle">Finding recycling points near you…</string>
+    <!-- %1$d points shown, %2$d the search radius in km. -->
+    <string name="recycle_map_subtitle_count">%1$d recycling points within %2$d km</string>
+    <string name="recycle_map_subtitle_failed">Couldn\'t load recycling points</string>
+    <string name="recycle_map_filter_all">All</string>
+    <string name="recycle_map_locating">Finding your location…</string>
+    <string name="recycle_map_loading">Loading points…</string>
+    <string name="recycle_map_search_area">Search this area</string>
+    <string name="recycle_map_my_location">My location</string>
+    <string name="recycle_map_location_denied">Showing central Kuala Lumpur. Allow location to see points near you.</string>
+    <string name="recycle_map_location_unavailable">Couldn\'t get your location. Is location turned on?</string>
+    <string name="recycle_map_location_enable">Allow</string>
+    <string name="recycle_map_retry">Retry</string>
+    <!-- "Nearest" only when distances are measured from the user; otherwise from the map's search centre. -->
+    <string name="recycle_map_nearest">Go to nearest</string>
+    <string name="recycle_map_nearest_center">Closest here</string>
+    <string name="recycle_map_add_point">Add point</string>
+    <!-- %1$d is the search radius in km. -->
+    <string name="recycle_map_empty">No recycling points found within %1$d km. Know one? Add it.</string>
+    <string name="recycle_map_place_hint">Move the map so the pin sits on the recycling bins, then confirm.</string>
+    <string name="recycle_map_place_confirm">Use this spot</string>
+    <string name="recycle_map_cancel">Cancel</string>
+    <string name="recycle_map_close">Close</string>
+    <string name="recycle_map_type_centre">Recycling centre</string>
+    <string name="recycle_map_type_bin">Recycling bin</string>
+    <!-- %1$s is the point type, %2$s the distance. -->
+    <string name="recycle_map_type_distance">%1$s · %2$s away</string>
+    <string name="recycle_map_type_distance_center">%1$s · %2$s from map centre</string>
+    <string name="recycle_map_distance_m">%1$d m</string>
+    <string name="recycle_map_distance_km">%1$.1f km</string>
+    <string name="recycle_map_pending">Pending review · only you can see it</string>
+    <string name="recycle_map_streams_unknown">Accepted items not listed for this point.</string>
+    <string name="recycle_map_directions">Directions</string>
+    <!-- OpenStreetMap data is ODbL: this credit is required wherever the points are shown. -->
+    <string name="recycle_map_attribution">Points © OpenStreetMap contributors (ODbL) and EcoSort users</string>
+    <string name="recycle_map_submitted">Thanks! Your point is pending review. Only you can see it until it\'s approved.</string>
+    <string name="recycle_map_sign_in_title">Sign in to add points</string>
+    <string name="recycle_map_sign_in_body">New points are checked before everyone can see them, so they need an account behind them. Guest accounts can\'t add points.</string>
+    <string name="recycle_map_sign_in_action">Sign in</string>
+    <string name="recycle_map_add_title">Add a recycling point</string>
+    <string name="recycle_map_add_name">Name</string>
+    <string name="recycle_map_add_name_hint">e.g. Block B lobby recycling bins</string>
+    <string name="recycle_map_add_accepts">What does it accept?</string>
+    <string name="recycle_map_add_note">Note (optional)</string>
+    <string name="recycle_map_add_note_hint">Where exactly, opening hours…</string>
+    <string name="recycle_map_add_review_notice">Your point stays pending until it\'s reviewed. Until then only you can see it.</string>
+    <string name="recycle_map_add_submit">Submit</string>
+    <string name="recycle_map_error_network">Couldn\'t reach the server. Check your connection.</string>
+    <string name="recycle_map_error_denied">The server refused this request.</string>
+    <string name="recycle_map_error_sign_in">Sign in with an account to do this.</string>
+    <string name="recycle_map_error_configuration">The map\'s database isn\'t set up yet.</string>
+    <string name="recycle_map_error_unknown">Something went wrong. Try again.</string>
 </resources>

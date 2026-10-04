@@ -14,6 +14,7 @@ import com.ecosort.app.ui.dailyquiz.DailyQuizScreen
 import com.ecosort.app.ui.history.HistoryScreen
 import com.ecosort.app.ui.impact.ImpactScreen
 import com.ecosort.app.ui.learn.LearnScreen
+import com.ecosort.app.ui.map.RecycleMapScreen
 import com.ecosort.app.ui.scan.ScanScreen
 import com.ecosort.app.ui.trashpedia.TrashpediaDetailScreen
 
@@ -36,7 +37,7 @@ object AuthDestinations {
  * Pushed from the Learn tab rather than given their own bottom-bar spot, for
  * the same reason [AuthDestinations] is separate: neither is a place a user
  * lands on cold start, and giving the bottom bar a route it never needs to
- * filter out keeps [TopLevelDestination] exactly the four tabs it is. Route
+ * filter out keeps [TopLevelDestination] exactly the tabs it is. Route
  * names are kept under the "learn" prefix rather than renamed to a
  * "dailyquiz" one -- the destination is still reached from the Learn tab,
  * and nothing outside this file depends on the literal route string.
@@ -84,6 +85,11 @@ fun EcoSortNavHost(
                 onNavigateToTrashpedia = { itemId ->
                     navController.navigate(TrashpediaDestinations.detailRoute(itemId))
                 },
+            )
+        }
+        composable(TopLevelDestination.MAP.route) {
+            RecycleMapScreen(
+                onNavigateToLogin = { navController.navigate(AuthDestinations.LOGIN) },
             )
         }
         composable(TopLevelDestination.HISTORY.route) { HistoryScreen() }

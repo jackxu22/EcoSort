@@ -56,7 +56,7 @@ fun EcoSortApp() {
     }
 
     // Only pushed screens get a top bar, and it is there for the back arrow.
-    // The four tabs draw their own title in the content (ScreenHeader): a bar
+    // The tabs draw their own title in the content (ScreenHeader): a bar
     // that repeated the name of the tab just tapped cost 64dp on every screen,
     // most of all on Scan, where the camera needs the room. With no top bar the
     // Scaffold's inner padding carries the status-bar inset instead.

@@ -6,6 +6,7 @@ import androidx.work.WorkManager
 import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.FirebaseAuthRepository
 import com.ecosort.app.data.DailyQuizRepository
+import com.ecosort.app.data.RecyclePointRepository
 import com.ecosort.app.data.RoomScanHistoryRepository
 import com.ecosort.app.data.RoomScanLedger
 import com.ecosort.app.data.RoomStatsRepository
@@ -17,9 +18,12 @@ import com.ecosort.app.data.RoomTrashpediaRepository
 import com.ecosort.app.data.TrashpediaRepository
 import com.ecosort.app.data.UserRepository
 import com.ecosort.app.data.local.EcoSortDatabase
+import com.ecosort.app.data.location.FusedLocationProvider
+import com.ecosort.app.data.location.LocationProvider
 import com.ecosort.app.data.remote.FirebaseProvider
 import com.ecosort.app.data.remote.FirebaseUserIdentityProvider
 import com.ecosort.app.data.remote.FirestoreDailyQuizRepository
+import com.ecosort.app.data.remote.FirestoreRecyclePointRepository
 import com.ecosort.app.data.remote.FirestoreSyncApi
 import com.ecosort.app.data.remote.GuestIdentityStore
 import com.ecosort.app.data.sync.DefaultSyncEngine
@@ -56,6 +60,12 @@ interface AppContainer {
      * in airplane mode standing in front of the bins.
      */
     val trashpediaRepository: TrashpediaRepository
+
+    /** The recycle map's shared, cloud-only points and community submissions. */
+    val recyclePointRepository: RecyclePointRepository
+
+    /** The device's position, for the recycle map's "nearest" origin. */
+    val locationProvider: LocationProvider
 
     /**
      * Session management. The UI collects [AuthRepository.authState] to gate
@@ -135,6 +145,12 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val trashpediaRepository: TrashpediaRepository by lazy {
         RoomTrashpediaRepository(database.trashpediaDao())
     }
+
+    override val recyclePointRepository: RecyclePointRepository by lazy {
+        FirestoreRecyclePointRepository(FirebaseProvider.firestore)
+    }
+
+    override val locationProvider: LocationProvider by lazy { FusedLocationProvider(appContext) }
 
     /**
      * Created before [syncScheduler] is first read, because the repository

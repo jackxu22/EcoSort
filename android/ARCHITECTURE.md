@@ -31,10 +31,12 @@ di/AppContainer   ── hand-rolled DI, owned by EcoSortApplication
 | `data/local/` | Room: `ScanRecordEntity` / `DailyStatsEntity` / `UserStateEntity`, their three DAOs, and `EcoSortDatabase` with `MIGRATION_1_2` and `MIGRATION_2_3` |
 | `data/` | Repository interfaces (`ScanHistoryRepository`, `StatsRepository`, `UserRepository`) and their Room-backed impls, `ScanLedger` / `RoomScanLedger`, and `LocalMappings.kt`. Entity↔model mapping lives here; entities never leave this layer. |
 | `data/sync/` | The cloud sync engine, free of Android and Firebase imports: `SyncEngine` / `DefaultSyncEngine`, `SyncApi`, `UserIdentity`, `SyncScheduler` / `WorkManagerSyncScheduler`, `SyncWorker` |
-| `data/remote/` | `FirebaseProvider` (lazy `auth` / `firestore`), `FirestoreSyncApi` (the document layout), `FirebaseUserIdentityProvider` + `GuestIdentityStore` |
+| `data/remote/` | `FirebaseProvider` (lazy `auth` / `firestore`), `FirestoreSyncApi` (the document layout), `FirebaseUserIdentityProvider` + `GuestIdentityStore`, `FirestoreRecyclePointRepository` (geohash range queries over `recycle_points`) |
+| `data/location/` | `LocationProvider` + `FusedLocationProvider` (Play services fused location), the recycle map's "nearest" origin |
 | `di/` | `AppContainer` / `DefaultAppContainer`. No Hilt — with AGP 9's built-in Kotlin the KSP/Hilt version matrix is not worth it for one module. |
 | `ui/navigation/` | `TopLevelDestination` (route + label + icon) and `EcoSortNavHost` |
 | `ui/scan`, `ui/history`, `ui/stats`, `ui/impact`, `ui/learn` | One screen + one ViewModel per feature |
+| `ui/map/` | The Map tab: `RecycleMapScreen` + `RecycleMapViewModel`, and `RecycleMapView`, the MapLibre `MapView` wrapped for Compose. Recycle points are read straight from Firestore, not mirrored into Room: they are shared, curated content, and Firestore's cache covers no-signal. See `FIRESTORE.md` |
 | `ui/common/` | UI metadata for `WasteCategory` (display name, icon, marker color) and the shared `CategoryDisc` element |
 | `ui/theme/` | Hand-tuned Material 3 "forest" color schemes (light + dark), type scale, shapes. Dynamic color is off so demos look identical on every device. |
 
