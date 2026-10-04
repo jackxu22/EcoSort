@@ -56,5 +56,58 @@ service cloud.firestore {
       // and update share the same validation.
       allow create, update: if signedIn() && validDailyQuizScore();
     }
+
+    // The recycle map (ui/map/). Approved points are public, like the Daily
+    // Quiz: guests have no Firebase session and still need the map. A
+    // community submission is written as 'pending' and only its author can
+    // read it until someone approves it in the console -- the moderation step
+    // that keeps one user's typo or spam off everyone's map. Seeded and
+    // approved rows are written with the Admin SDK, which bypasses these rules.
+    match /recycle_points/{pointId} {
+      function visible() {
+        return resource.data.status == 'approved'
+          || (signedIn() && resource.data.created_by == request.auth.uid);
+      }
+
+      // Anonymous sessions are throwaway, so a submission from one could
+      // never be traced back to anyone.
+      function permanentAccount() {
+        return signedIn()
+          && request.auth.token.get('firebase', {}).get('sign_in_provider', '') != 'anonymous';
+      }
+
+      // Mirrors FirestoreRecyclePointRepository.submissionFields and the
+      // limits in model/RecyclePoint.kt's RecyclePointPolicy.
+      function validRecyclePointSubmission() {
+        let point = request.resource.data;
+        let fields = ['name', 'latitude', 'longitude', 'geohash', 'type', 'categories',
+                      'status', 'source', 'note', 'created_by', 'created_at'];
+        return point.keys().hasAll(fields)
+          && point.keys().hasOnly(fields)
+          && point.name is string && point.name.size() > 0 && point.name.size() <= 80
+          && point.latitude is number && point.latitude >= -90 && point.latitude <= 90
+          && point.longitude is number && point.longitude >= -180 && point.longitude <= 180
+          && point.geohash is string && point.geohash.size() >= 5 && point.geohash.size() <= 12
+          && point.type in ['centre', 'bin']
+          && point.categories is list && point.categories.size() > 0 && point.categories.size() <= 5
+          && point.categories.hasOnly(['paper', 'plastic', 'metal', 'glass', 'e_waste'])
+          && point.status == 'pending'
+          && point.source == 'community'
+          && point.note is string && point.note.size() <= 280
+          && point.created_by == request.auth.uid
+          && point.created_at == request.time;
+      }
+
+      allow get: if visible();
+      // Each geohash range query asks for status == 'approved' or
+      // created_by == uid, which is what lets the rules prove visible() for
+      // every possible result. The limit matches QUERY_LIMIT.
+      allow list: if visible()
+                  && request.query.limit != null
+                  && request.query.limit <= 200;
+      allow create: if permanentAccount() && validRecyclePointSubmission();
+      // Approval, edits and removal happen in the console, never from a client.
+      allow update, delete: if false;
+    }
   }
 }

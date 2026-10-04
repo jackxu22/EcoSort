@@ -1,4 +1,4 @@
-# Firestore deployment and Daily Quiz checks
+# Firestore deployment, Daily Quiz and recycle map checks
 
 Project: `ecosort-386b1`, database: `(default)`.
 
@@ -21,6 +21,14 @@ existed at the time. Retries and indexes cannot fix this rejection.
   update their own row, and the document id must match its own `date_key` and
   `user_id` -- there is no personal-best gate, since there's exactly one
   attempt worth showing per day and every completed run overwrites it.
+- `recycle_points/{id}` (the Map tab, `ui/map/`): an `approved` point is
+  readable by anyone, like the Daily Quiz. A `pending` point is readable only
+  by its author (`created_by`). List queries must filter on one of those two
+  and carry a limit of at most 200. Only a permanent account (not a guest,
+  not an anonymous session) can create a point, and only as `pending` /
+  `community` with exactly the fields `FirestoreRecyclePointRepository`
+  writes. No client can update or delete a point -- approving one is a
+  console edit (see below).
 - Each user can read and write only their own `users/{uid}` subtree. Other
   collections are denied.
 
@@ -39,6 +47,14 @@ references it.
 with an `orderBy` on a different field needs a composite index. Declared in
 `firestore.indexes.json`. Fetching "today's" set is a single-document read by
 id (`daily_quiz/{dateKey}`), so it needs no index at all.
+
+`recycle_points` needs `status` (equality) + `geohash` (ascending). Firestore
+cannot query "within 5 km" directly, so each point stores the geohash of its
+position and the app turns a circle into a few geohash prefix ranges
+(`GeoFireUtils.getGeoHashQueryBounds`), one `status == approved` + `geohash`
+range query each, then drops what falls outside the exact radius. Until the
+index is enabled those queries fail with `FAILED_PRECONDITION`, which the Map
+tab shows as "The map's database isn't set up yet."
 
 The retired leaderboard's two `best_score`/`achieved_at_ms` composite indexes
 are gone with the collection they served.
@@ -64,6 +80,12 @@ The rules and indexes have since been replaced for the Daily Quiz
 (WBS 2.4.4, SCRUM-60); re-run both checks below and redeploy before relying
 on them again.
 
+Deployment on 2026-10-04: the rules with `recycle_points` and its
+`status` + `geohash` index were deployed from the CLI, after the 19 emulator
+rules tests passed, and 250 OSM points were seeded. An unauthenticated REST
+read of an approved point and of `daily_quiz/2026-09-29` both returned 200
+right after.
+
 Local rule tests use only a demo emulator project and require Java:
 
 ```sh
@@ -79,7 +101,9 @@ interrupting and re-running it loses whatever it already fetched instead of
 resuming.
 
 Android regression suites: `FirestoreDailyQuizRepositoryTest`,
-`DailyQuizViewModelTest`, and `DailyQuizLeaderboardViewModelTest`.
+`DailyQuizViewModelTest`, `DailyQuizLeaderboardViewModelTest`,
+`FirestoreRecyclePointRepositoryTest`, `RecycleMapViewModelTest` and
+`RecyclePointTest`.
 
 The opt-in device test reads the real backend with the existing Firebase
 session, without changing accounts or scores. Install matching debug and test
@@ -131,3 +155,36 @@ bottom = (y + height / 2) / image_height
 A source image can carry more than one annotated box; a Daily Quiz question
 needs exactly one, so pick the largest box (or re-pick a cleaner image with
 only one annotated object) rather than including more than one.
+
+## Recycle map points
+
+**Seeding.** `firestore-seed/seed-recycle-points.cjs` imports every
+`amenity=recycling` in Malaysia from OpenStreetMap (about 250 in October
+2026: 119 centres, 131 bins, more than half without any `recycling:*` tag)
+as `approved` rows with ids `osm_<type>_<id>`:
+
+```sh
+cd firestore-seed
+npm install
+node seed-recycle-points.cjs            # dry run, writes osm-preview.json
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json \
+  node seed-recycle-points.cjs --write  # upsert into ecosort-386b1
+```
+
+The Admin SDK bypasses the rules. That same service-account key cannot
+*deploy* rules or indexes, though (`firebaserules` answers 403): deploy with a
+personal `firebase login` as above. Re-running overwrites `osm_` rows (fix
+OSM data on openstreetmap.org, not in the console) and never touches
+community rows. OSM data is ODbL; the Map tab carries the attribution line
+under the map, and the base map's own attribution sits behind its (i)
+button.
+
+**Approving a community point.** In the console, open
+`recycle_points/<id>` and change `status` from `pending` to `approved`.
+To reject one, delete the document. There is no in-app moderation screen.
+
+**Base map.** Tiles come from OpenFreeMap's `liberty` style: no API key, no
+account, no billing. Google Maps would have needed a billing account, which
+the Spark plan avoids (the same reason images are on Hosting, above).
+Directions are handed to Google Maps through its keyless
+`https://www.google.com/maps/dir/?api=1` URL.

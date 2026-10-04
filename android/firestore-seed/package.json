@@ -1,0 +1,11 @@
+{
+  "name": "ecosort-firestore-seed",
+  "private": true,
+  "scripts": {
+    "seed:recycle-points": "node seed-recycle-points.cjs"
+  },
+  "dependencies": {
+    "firebase-admin": "14.5.0",
+    "geofire-common": "6.0.0"
+  }
+}

@@ -23,6 +23,15 @@ before(async () => {
     });
     await setDoc(doc(db, 'daily_quiz_leaderboard/2026-09-29_alice'), dailyQuizScore('alice'));
     await setDoc(doc(db, 'users/alice/profile/state'), { accumulated_xp: 100 });
+    await setDoc(doc(db, 'recycle_points/osm_node_1'), {
+      name: 'Recycling centre', latitude: 3.07, longitude: 101.60, geohash: 'w2832pkabc',
+      type: 'centre', categories: ['paper'], status: 'approved', source: 'osm', note: '',
+    });
+    await setDoc(doc(db, 'recycle_points/alice_pending'), {
+      name: 'Alice spot', latitude: 3.06, longitude: 101.60, geohash: 'w281rvzabc',
+      type: 'bin', categories: ['glass'], status: 'pending', source: 'community', note: '',
+      created_by: 'alice',
+    });
   });
 });
 after(async () => { await env?.cleanup(); });
@@ -89,4 +98,80 @@ test('malformed, impersonated, and incomplete score rows are denied', async () =
 test('unmatched collections remain inaccessible', async () => {
   const db = env.authenticatedContext('alice').firestore();
   await assertFails(setDoc(doc(db, 'other/data'), { value: 1 }));
+});
+
+// --- recycle_points (ui/map/) -------------------------------------------------
+const { serverTimestamp, updateDoc, deleteDoc } = require('firebase/firestore');
+
+const submission = (uid, overrides = {}) => ({
+  name: 'Block B lobby bins', latitude: 3.0640, longitude: 101.6007, geohash: 'w281rvzxyz',
+  type: 'bin', categories: ['paper', 'plastic'], status: 'pending', source: 'community',
+  note: '', created_by: uid, created_at: serverTimestamp(), ...overrides,
+});
+const password = { firebase: { sign_in_provider: 'password' } };
+const anonymous = { firebase: { sign_in_provider: 'anonymous' } };
+
+
+test('anyone, signed in or not, can read and range-query approved recycle points', async () => {
+  const signedOut = env.unauthenticatedContext().firestore();
+  await assertSucceeds(getDoc(doc(signedOut, 'recycle_points/osm_node_1')));
+  await assertSucceeds(getDocs(query(collection(signedOut, 'recycle_points'),
+    where('status', '==', 'approved'), orderBy('geohash'), limit(200))));
+});
+test('a recycle point query that could return pending rows, or is unbounded, is denied', async () => {
+  const bob = env.authenticatedContext('bob', password).firestore();
+  await assertFails(getDocs(query(collection(bob, 'recycle_points'), limit(200))));
+  await assertFails(getDocs(query(collection(bob, 'recycle_points'), where('status', '==', 'approved'))));
+  await assertFails(getDocs(query(collection(bob, 'recycle_points'),
+    where('status', '==', 'approved'), limit(201))));
+});
+test('a pending point is visible to its author and nobody else', async () => {
+  const alice = env.authenticatedContext('alice', password).firestore();
+  await assertSucceeds(getDoc(doc(alice, 'recycle_points/alice_pending')));
+  await assertSucceeds(getDocs(query(collection(alice, 'recycle_points'),
+    where('created_by', '==', 'alice'), limit(200))));
+  const bob = env.authenticatedContext('bob', password).firestore();
+  await assertFails(getDoc(doc(bob, 'recycle_points/alice_pending')));
+  await assertFails(getDocs(query(collection(bob, 'recycle_points'),
+    where('created_by', '==', 'alice'), limit(200))));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'recycle_points/alice_pending')));
+});
+test('a signed-in account can submit a pending community point', async () => {
+  const bob = env.authenticatedContext('bob', password).firestore();
+  await assertSucceeds(setDoc(doc(bob, 'recycle_points/bob_new'), submission('bob')));
+});
+test('guests, anonymous sessions and impersonators cannot submit points', async () => {
+  await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'recycle_points/x1'), submission('nobody')));
+  const anon = env.authenticatedContext('anon', anonymous).firestore();
+  await assertFails(setDoc(doc(anon, 'recycle_points/x2'), submission('anon')));
+  const bob = env.authenticatedContext('bob', password).firestore();
+  await assertFails(setDoc(doc(bob, 'recycle_points/x3'), submission('alice')));
+});
+test('a submission cannot approve itself or break the field contract', async () => {
+  const bob = env.authenticatedContext('bob', password).firestore();
+  const bad = [
+    { status: 'approved' },
+    { source: 'osm' },
+    { type: 'landfill' },
+    { categories: [] },
+    { categories: ['organic'] },
+    { name: '' },
+    { name: 'x'.repeat(81) },
+    { note: 'x'.repeat(281) },
+    { latitude: 91 },
+    { longitude: '101.6' },
+    { created_at: new Date('2026-01-01T00:00:00Z') },
+    { extra: true },
+  ];
+  for (const [i, overrides] of bad.entries()) {
+    await assertFails(setDoc(doc(bob, `recycle_points/bad_${i}`), submission('bob', overrides)));
+  }
+  const { geohash, ...withoutGeohash } = submission('bob');
+  await assertFails(setDoc(doc(bob, 'recycle_points/bad_missing'), withoutGeohash));
+});
+test('clients cannot edit, approve or delete any recycle point', async () => {
+  const alice = env.authenticatedContext('alice', password).firestore();
+  await assertFails(updateDoc(doc(alice, 'recycle_points/alice_pending'), { status: 'approved' }));
+  await assertFails(deleteDoc(doc(alice, 'recycle_points/alice_pending')));
+  await assertFails(updateDoc(doc(alice, 'recycle_points/osm_node_1'), { name: 'Mine now' }));
 });
