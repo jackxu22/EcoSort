@@ -61,11 +61,25 @@
     <string name="trashpedia_recyclable_yes">Recyclable</string>
     <string name="trashpedia_recyclable_no">Not recyclable</string>
     <string name="trashpedia_recyclable_conditional">Depends</string>
-    <string name="trashpedia_section_what_it_is">What it is</string>
     <string name="trashpedia_section_how_to_dispose">How to dispose of it</string>
     <string name="trashpedia_section_why_it_matters">Why it matters</string>
     <string name="trashpedia_section_reduce_it">Reduce it</string>
-    <string name="trashpedia_note_label">Note</string>
+    <!-- Trashpedia visual guide (ui/trashpedia/TrashpediaGuide.kt). -->
+    <string name="trashpedia_section_parts">What it\'s made of</string>
+    <string name="trashpedia_dest_paper">Paper bin</string>
+    <string name="trashpedia_dest_plastic">Plastic bin</string>
+    <string name="trashpedia_dest_metal">Metal bin</string>
+    <string name="trashpedia_dest_glass">Glass bin</string>
+    <string name="trashpedia_dest_drop_off">Drop-off point</string>
+    <string name="trashpedia_dest_general">General waste</string>
+    <!-- %1$d is the step number. -->
+    <string name="trashpedia_step_label">STEP %1$d</string>
+    <!-- Screen-reader text for a resin code badge; %1$d the number, %2$s the plastic (PET, HDPE...). -->
+    <string name="trashpedia_resin_cd">Plastic number %1$d, %2$s</string>
+    <string name="trashpedia_plastic_codes_title">Check the number in the triangle</string>
+    <string name="trashpedia_plastic_codes_body">Green numbers (1, 2, 4, 5) go in the plastic bin; grey ones (3, 6, 7) go in general waste. That is what Klang Valley collectors take; elsewhere, check locally.</string>
+    <!-- Title of the caveat card right under the disposal steps. -->
+    <string name="trashpedia_note_label">Good to know</string>
     <string name="trashpedia_not_found">No guidance found for this item.</string>
     <!-- Credits the external dataset the detail screen's content is adapted
          from (facts only, rewritten in EcoSort's own words, see

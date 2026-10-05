@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserStateEntity::class,
         TrashpediaItemEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class EcoSortDatabase : RoomDatabase() {
@@ -237,6 +237,23 @@ abstract class EcoSortDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Schema v9: the Trashpedia detail screen's visual guide -- each
+         * item's parts with their resin codes and bins, and the action behind
+         * each disposal step, which picks the step's picture.
+         *
+         * Two nullable TEXT columns, so a plain additive ALTER: nothing to
+         * backfill, and `RoomTrashpediaRepository` rewrites every seeded row
+         * on first use anyway. `Migration8To9Test` checks the result against
+         * `app/schemas/.../9.json`.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `trashpedia_items` ADD COLUMN `parts` TEXT")
+                db.execSQL("ALTER TABLE `trashpedia_items` ADD COLUMN `step_actions` TEXT")
+            }
+        }
+
         @Volatile
         private var instance: EcoSortDatabase? = null
 
@@ -250,7 +267,7 @@ abstract class EcoSortDatabase : RoomDatabase() {
                 )
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-                        MIGRATION_7_8,
+                        MIGRATION_7_8, MIGRATION_8_9,
                     )
                     .build()
                     .also { instance = it }

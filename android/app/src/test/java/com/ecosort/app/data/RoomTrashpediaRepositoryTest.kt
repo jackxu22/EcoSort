@@ -2,6 +2,8 @@ package com.ecosort.app.data
 
 import com.ecosort.app.data.local.TrashpediaDao
 import com.ecosort.app.data.local.TrashpediaItemEntity
+import com.ecosort.app.model.PartDestination
+import com.ecosort.app.model.StepAction
 import com.ecosort.app.model.WasteCategory
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -11,8 +13,8 @@ import org.junit.Test
 
 /**
  * [RoomTrashpediaRepository] against a hand-written in-memory [TrashpediaDao]
- * -- no Room, no Android, since the logic under test (seed-once, exact match
- * before category fallback) doesn't touch SQL itself. The real DDL is
+ * -- no Room, no Android, since the logic under test (reseed once per
+ * process, exact match before category fallback) doesn't touch SQL itself. The real DDL is
  * [com.ecosort.app.data.local.Migration7To8Test]'s job.
  */
 class RoomTrashpediaRepositoryTest {
@@ -28,18 +30,34 @@ class RoomTrashpediaRepositoryTest {
         val seededCount = dao.rows.size
         assertEquals(RoomTrashpediaRepository.SEED_ITEMS.size, seededCount)
 
-        // A second call must not insert again -- IGNORE would silently no-op
-        // anyway, but ensureSeeded's own flag should skip the count() query
-        // entirely once seeded.
+        // A second call in the same process does not write again.
         repository.findForDetection("aluminum_can", WasteCategory.METAL)
+        assertEquals(1, dao.upserts)
         assertEquals(seededCount, dao.rows.size)
+    }
+
+    @Test
+    fun aTableSeededByAnOlderBuildIsBroughtUpToDate() = runTest {
+        // What a phone seeded before the glass rename holds: the old id and
+        // name, plus a row the seed has since dropped.
+        val current = RoomTrashpediaRepository.SEED_ITEMS.first { it.id == "glass_bottle" }
+        dao.rows += current.copy(id = "glass_container", name = "Glass container")
+        dao.rows += current.copy(id = "retired_item", modelLabel = null)
+
+        val glass = repository.findForDetection("glass_bottle", WasteCategory.GLASS)
+
+        assertEquals("glass_bottle", glass?.id)
+        assertEquals("Glass bottle", glass?.name)
+        assertNull(repository.findById("glass_container"))
+        assertNull(repository.findById("retired_item"))
+        assertEquals(RoomTrashpediaRepository.SEED_ITEMS.size, dao.rows.size)
     }
 
     @Test
     fun anExactModelLabelMatchWinsOverTheCategoryFallback() = runTest {
         val result = repository.findForDetection("glass_bottle", WasteCategory.GLASS)
 
-        assertEquals("glass_container", result?.id)
+        assertEquals("glass_bottle", result?.id)
     }
 
     @Test
@@ -62,9 +80,38 @@ class RoomTrashpediaRepositoryTest {
 
     @Test
     fun findByIdReturnsTheMatchingEntrySeedingIfNeeded() = runTest {
-        val result = repository.findById("glass_container")
+        val result = repository.findById("glass_bottle")
 
-        assertEquals("Glass container", result?.name)
+        assertEquals("Glass bottle", result?.name)
+    }
+
+    @Test
+    fun theVisualGuideSurvivesTheTrip() = runTest {
+        val bottle = repository.findById("plastic_bottled_water")!!
+
+        assertEquals(listOf(5, 1, 3), bottle.parts.map { it.resinCode })
+        assertEquals(
+            listOf(PartDestination.PLASTIC_BIN, PartDestination.PLASTIC_BIN, PartDestination.GENERAL_WASTE),
+            bottle.parts.map { it.destination },
+        )
+        assertEquals(StepAction.RECYCLING_BIN, bottle.disposalSteps.last().action)
+        assertEquals(bottle.steps, bottle.disposalSteps.map { it.text })
+    }
+
+    @Test
+    fun anUncuratedEntryHasNoGuideAndPlainSteps() = runTest {
+        val magazine = repository.findById("magazine")!!
+
+        assertTrue(magazine.parts.isEmpty())
+        assertTrue(magazine.disposalSteps.all { it.action == null })
+    }
+
+    @Test
+    fun aMalformedPartLineIsSkippedNotFatal() {
+        val decoded = RoomTrashpediaRepository.decodeParts(
+            "Cap|PP|5|PLASTIC_BIN\nbroken line\nLid|Steel||NOWHERE\nBag|PLA|9|GENERAL_WASTE",
+        )
+        assertEquals(listOf("Cap"), decoded.map { it.name })
     }
 
     @Test
@@ -96,10 +143,16 @@ private class InMemoryTrashpediaDao : TrashpediaDao {
     override suspend fun findAllDetectable(): List<TrashpediaItemEntity> =
         rows.filter { it.modelLabel != null }.sortedBy { it.name }
 
-    override suspend fun count(): Int = rows.size
+    var upserts = 0
 
-    override suspend fun insertAll(items: List<TrashpediaItemEntity>) {
-        val existingIds = rows.map { it.id }.toSet()
-        rows += items.filter { it.id !in existingIds }
+    override suspend fun upsertAll(items: List<TrashpediaItemEntity>) {
+        upserts++
+        val incoming = items.map { it.id }.toSet()
+        rows.removeAll { it.id in incoming }
+        rows += items
+    }
+
+    override suspend fun deleteAllExcept(ids: List<String>) {
+        rows.removeAll { it.id !in ids }
     }
 }
