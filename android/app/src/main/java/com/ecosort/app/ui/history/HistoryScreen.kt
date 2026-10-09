@@ -316,7 +316,7 @@ private fun dayLabel(day: LocalDate, zone: ZoneId): String {
 }
 
 private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-private val dayFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM")
+private val dayFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.ENGLISH)
 
 /** Formats a 0f..1f fraction as a whole percent string, e.g. "92". */
 private fun formatPercent(fraction: Float): String =
