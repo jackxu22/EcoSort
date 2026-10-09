@@ -20,7 +20,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.automirrored.filled.Rule
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +42,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.model.PartDestination
 import com.ecosort.app.model.Recyclability
+import com.ecosort.app.model.RecyclePointPolicy
 import com.ecosort.app.model.TrashpediaItem
+import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.common.DisposalBin
 import com.ecosort.app.ui.common.disposalBin
 import com.ecosort.app.ui.common.icon
@@ -67,11 +71,17 @@ import com.ecosort.app.ui.theme.Spacing
  * colour that answers it at once (bin and recyclability as coloured badges,
  * the description as its lead), then the disposal steps as a numbered
  * timeline -- the part someone standing at the bins needs -- then any
- * caveat, then the background, each kind of content in its own card.
+ * caveat and the way to the nearest recycling point, then the background,
+ * each kind of content in its own card.
+ *
+ * [onFindWhereToRecycle] carries the item's stream to the Map tab, closing
+ * the loop from "what is this" through "how do I prepare it" to "where do I
+ * take it".
  */
 @Composable
 fun TrashpediaDetailScreen(
     itemId: String,
+    onFindWhereToRecycle: (WasteCategory) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: TrashpediaDetailViewModel = viewModel(factory = TrashpediaDetailViewModel.factory(itemId)),
 ) {
@@ -80,7 +90,11 @@ fun TrashpediaDetailScreen(
     when (val state = uiState) {
         is TrashpediaDetailUiState.Loading -> LoadingState(modifier)
         is TrashpediaDetailUiState.NotFound -> NotFoundState(modifier)
-        is TrashpediaDetailUiState.Loaded -> TrashpediaDetailContent(item = state.item, modifier = modifier)
+        is TrashpediaDetailUiState.Loaded -> TrashpediaDetailContent(
+            item = state.item,
+            onFindWhereToRecycle = onFindWhereToRecycle,
+            modifier = modifier,
+        )
     }
 }
 
@@ -103,7 +117,11 @@ private fun NotFoundState(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TrashpediaDetailContent(item: TrashpediaItem, modifier: Modifier = Modifier) {
+private fun TrashpediaDetailContent(
+    item: TrashpediaItem,
+    onFindWhereToRecycle: (WasteCategory) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -138,6 +156,11 @@ private fun TrashpediaDetailContent(item: TrashpediaItem, modifier: Modifier = M
                 containerColor = EcoSortTheme.colors.rewardContainer,
                 contentColor = EcoSortTheme.colors.onRewardContainer,
             )
+        }
+
+        // The step after the last step: somewhere to take it.
+        item.recyclePointCategory()?.let { category ->
+            FindWhereToRecycleButton(onClick = { onFindWhereToRecycle(category) })
         }
 
         if (item.impactFact != null) {
@@ -287,6 +310,17 @@ private fun SectionTitle(icon: ImageVector, text: String) {
     }
 }
 
+@Composable
+private fun FindWhereToRecycleButton(onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(
+            text = stringResource(R.string.trashpedia_find_where_to_recycle),
+            modifier = Modifier.padding(start = Spacing.xs),
+        )
+    }
+}
+
 /** A titled card with a leading glyph: the caveat, the fact, the tip. */
 @Composable
 private fun Callout(
@@ -315,6 +349,15 @@ private fun Callout(
         }
     }
 }
+
+/**
+ * The Map tab filter "Find where to recycle" opens with, or null when no
+ * recycling point applies: a NOT_RECYCLABLE item only ever goes in general
+ * waste. CONDITIONAL items keep the button, because their steps often end at
+ * a drop-off point rather than a kerbside bin (foil-lined snack film, for one).
+ */
+internal fun TrashpediaItem.recyclePointCategory(): WasteCategory? =
+    category.takeIf { recyclability != Recyclability.NOT_RECYCLABLE && it in RecyclePointPolicy.selectableCategories }
 
 private fun Recyclability.labelRes(): Int = when (this) {
     Recyclability.RECYCLABLE -> R.string.trashpedia_recyclable_yes

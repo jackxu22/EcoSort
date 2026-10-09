@@ -174,6 +174,28 @@ class RecycleMapViewModelTest {
     }
 
     @Test
+    fun arrivingFromAGuideFiltersToItsStreamAndDropsAnEarlierSelection() {
+        location.location = campus
+        repository.points += point("plastic", 3.065, 101.601, setOf(WasteCategory.PLASTIC, WasteCategory.PAPER))
+        repository.points += point("paper", 3.066, 101.601, setOf(WasteCategory.PAPER))
+        val vm = viewModel()
+        vm.onLocationPermissionResult(true)
+        vm.selectPoint("plastic")
+
+        vm.showPointsFor(WasteCategory.PLASTIC)
+
+        val state = vm.uiState.value
+        assertEquals(WasteCategory.PLASTIC, state.categoryFilter)
+        assertEquals(listOf("plastic"), state.visiblePoints.map { it.point.id })
+        // Even a selection that passes the filter goes: the panel should offer
+        // "Go to nearest" for the item, not a card left over from earlier.
+        assertNull(state.selectedPointId)
+
+        vm.selectNearest()
+        assertEquals("plastic", vm.uiState.value.selectedPointId)
+    }
+
+    @Test
     fun selectNearestPicksTheClosestVisiblePointAndMovesTheCamera() {
         location.location = campus
         repository.points += point("near-paper", 3.0645, 101.6010, setOf(WasteCategory.PAPER))

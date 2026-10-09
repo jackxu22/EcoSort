@@ -203,6 +203,15 @@ class RecycleMapViewModel(
         }
     }
 
+    /**
+     * Arriving from a Trashpedia guide's "Find where to recycle": filter to
+     * that item's stream and drop any earlier selection, so the panel offers
+     * "Go to nearest" for exactly the thing in the user's hand.
+     */
+    fun showPointsFor(category: WasteCategory) {
+        _uiState.update { it.copy(categoryFilter = category, selectedPointId = null) }
+    }
+
     fun selectPoint(pointId: String?) {
         _uiState.update { it.copy(selectedPointId = pointId) }
         val point = _uiState.value.selectedPoint ?: return

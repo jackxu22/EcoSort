@@ -1,12 +1,17 @@
 package com.ecosort.app.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.ecosort.app.model.WasteCategory
 import com.ecosort.app.ui.auth.LoginScreen
 import com.ecosort.app.ui.auth.RegisterScreen
 import com.ecosort.app.ui.dailyquiz.DailyQuizLeaderboardScreen
@@ -61,6 +66,31 @@ object TrashpediaDestinations {
     fun detailRoute(itemId: String) = "$BASE/$itemId"
 }
 
+/**
+ * Handing a request to the Map tab. The tab's route takes no arguments --
+ * one would change the route string the bottom bar matches its tabs on -- so
+ * a request travels through the map entry's SavedStateHandle instead, and the
+ * screen clears it once applied.
+ */
+object MapDestinations {
+    /** A [com.ecosort.app.model.WasteCategory] to open the map filtered to. */
+    const val CATEGORY_REQUEST_KEY = "map/categoryRequest"
+}
+
+/**
+ * Switches to a tab exactly as tapping it in the bottom bar does: each tab
+ * keeps its own back stack, and re-selecting one does not stack a copy.
+ */
+fun NavController.navigateToTopLevel(destination: TopLevelDestination) {
+    navigate(destination.route) {
+        popUpTo(graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 @Composable
 fun EcoSortNavHost(
     navController: NavHostController,
@@ -87,9 +117,15 @@ fun EcoSortNavHost(
                 },
             )
         }
-        composable(TopLevelDestination.MAP.route) {
+        composable(TopLevelDestination.MAP.route) { backStackEntry ->
+            val savedState = backStackEntry.savedStateHandle
+            val requestedCategory by savedState
+                .getStateFlow<WasteCategory?>(MapDestinations.CATEGORY_REQUEST_KEY, null)
+                .collectAsStateWithLifecycle()
             RecycleMapScreen(
                 onNavigateToLogin = { navController.navigate(AuthDestinations.LOGIN) },
+                requestedCategory = requestedCategory,
+                onCategoryRequestHandled = { savedState[MapDestinations.CATEGORY_REQUEST_KEY] = null },
             )
         }
         composable(TopLevelDestination.HISTORY.route) { HistoryScreen() }
@@ -116,7 +152,16 @@ fun EcoSortNavHost(
         ) { backStackEntry ->
             val itemId = backStackEntry.arguments?.getString(TrashpediaDestinations.ITEM_ID_ARG)
             if (itemId != null) {
-                TrashpediaDetailScreen(itemId = itemId)
+                TrashpediaDetailScreen(
+                    itemId = itemId,
+                    // A tab switch, not a push: the map the user lands on is
+                    // the Map tab itself, highlighted in the bottom bar.
+                    onFindWhereToRecycle = { category ->
+                        navController.navigateToTopLevel(TopLevelDestination.MAP)
+                        navController.getBackStackEntry(TopLevelDestination.MAP.route)
+                            .savedStateHandle[MapDestinations.CATEGORY_REQUEST_KEY] = category
+                    },
+                )
             }
         }
         composable(TopLevelDestination.IMPACT.route) {

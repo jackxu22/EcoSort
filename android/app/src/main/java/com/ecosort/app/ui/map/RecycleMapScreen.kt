@@ -88,11 +88,18 @@ import kotlin.math.roundToInt
  * Malaysia, so adding points is not an extra -- it is how the map becomes
  * useful. Submissions stay pending (visible to their author only) until
  * approved; see FIRESTORE.md.
+ *
+ * [requestedCategory] is a Trashpedia guide's "Find where to recycle": the
+ * tab opens filtered to that item's stream. It is applied once and then
+ * reported through [onCategoryRequestHandled], so returning to the tab later
+ * keeps whatever filter the user has picked since.
  */
 @Composable
 fun RecycleMapScreen(
     onNavigateToLogin: () -> Unit,
     modifier: Modifier = Modifier,
+    requestedCategory: WasteCategory? = null,
+    onCategoryRequestHandled: () -> Unit = {},
     viewModel: RecycleMapViewModel = viewModel(factory = RecycleMapViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -115,6 +122,12 @@ fun RecycleMapScreen(
             viewModel.onLocationPermissionResult(true)
         } else if (state.locationStatus == LocationStatus.UNKNOWN) {
             permissionLauncher.launch(LOCATION_PERMISSIONS)
+        }
+    }
+    LaunchedEffect(requestedCategory) {
+        if (requestedCategory != null) {
+            viewModel.showPointsFor(requestedCategory)
+            onCategoryRequestHandled()
         }
     }
     // Catches a grant made in the system Settings page while the app was away.
