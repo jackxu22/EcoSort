@@ -1169,6 +1169,46 @@ class ScanViewModelTest {
     }
 
     /**
+     * Regression test for the bug where freezing Sort/Quick Mode's scene only
+     * froze what was drawn on screen: the analyzer keeps running underneath
+     * by design (SCRUM-54, see ScanScreen's CameraPreview comment), but
+     * before this guard existed that meant a confident object walking past
+     * the camera while the still was showing got auto-saved and awarded XP
+     * for a scan the user never saw happen -- the award overlay flashed over
+     * what looked like a paused screen. A frozen Sort scene must be exactly
+     * as undisturbed as a frozen Quiz one.
+     */
+    @Test
+    fun freezeSortScene_isNotAutoSavedOrAwardedByLaterFrames() = runTest {
+        val viewModel = viewModel()
+        val awards = mutableListOf<ScanAward>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.scanAwards.toList(awards)
+        }
+
+        viewModel.onDetections(listOf(detection("plastic", confidence = 0.9f)))
+        viewModel.freezeSortScene(null)
+        assertEquals(1, repository.records.first().size)
+        assertEquals(1, awards.size)
+
+        // A different, equally confident object passes by while frozen.
+        viewModel.onDetections(listOf(detection("metal", confidence = 0.9f, box = elsewhere)))
+
+        assertEquals(1, repository.records.first().size)
+        assertEquals(1, awards.size)
+
+        // Unfreezing restores the normal auto-save behaviour.
+        viewModel.unfreezeSortScene()
+        viewModel.onDetections(listOf(detection("metal", confidence = 0.9f, box = elsewhere)))
+
+        assertEquals(2, repository.records.first().size)
+        assertEquals(2, awards.size)
+    }
+
+    /**
      * A correct guess persists a ScanRecord with correctness = true, which is
      * what makes UserState.afterScan's bonus apply -- no XP math is
      * special-cased in the ViewModel.

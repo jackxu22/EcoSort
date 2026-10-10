@@ -37,9 +37,14 @@ service cloud.firestore {
 
     match /daily_quiz_leaderboard/{docId} {
       allow get: if signedIn();
+      // 350 covers the Weekly leaderboard's own query (android/app/.../
+      // FirestoreDailyQuizRepository.kt's WEEKLY_QUERY_ROW_LIMIT): it has to
+      // fetch every row across the week's 7 days before it can sum and rank
+      // per player, not just the top N, so its cap is well above the
+      // Daily ranking's own DEFAULT_LIMIT of 50.
       allow list: if signedIn()
                   && request.query.limit != null
-                  && request.query.limit <= 50;
+                  && request.query.limit <= 350;
 
       function validDailyQuizScore() {
         let row = request.resource.data;

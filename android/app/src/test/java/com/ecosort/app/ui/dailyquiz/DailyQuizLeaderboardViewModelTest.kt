@@ -6,6 +6,7 @@ import com.ecosort.app.data.DailyQuizLoadException
 import com.ecosort.app.data.FakeDailyQuizRepository
 import com.ecosort.app.data.FakeUserRepository
 import com.ecosort.app.model.DailyQuizLeaderboardEntry
+import com.ecosort.app.model.DailyQuizPeriod
 import java.io.IOException
 import java.time.Clock
 import java.time.Instant
@@ -159,6 +160,43 @@ class DailyQuizLeaderboardViewModelTest {
         assertFalse(viewModel.uiState.value.isError)
         assertFalse(viewModel.uiState.value.isLoading)
         assertEquals(listOf("Ada"), viewModel.uiState.value.entries.map { it.displayName })
+    }
+
+    @Test
+    fun selectingWeeklySumsThisWeeksEntriesSeparatelyFromTheDailyTab() = runTest {
+        // Yesterday and today, same week (clock is 2026-09-29T10:00:00Z, a Tuesday).
+        dailyQuizRepository.seed(
+            DailyQuizLeaderboardEntry("uid-1", "Ada", 40, 2, 5, clock.millis() - 86_400_000L),
+            clock.millis() - 86_400_000L,
+        )
+        dailyQuizRepository.seed(
+            DailyQuizLeaderboardEntry("uid-1", "Ada", 70, 4, 5, clock.millis()),
+            clock.millis(),
+        )
+        val viewModel = viewModel()
+        assertEquals(DailyQuizPeriod.DAILY, viewModel.uiState.value.period)
+        assertEquals(listOf(70), viewModel.uiState.value.entries.map { it.score })
+
+        viewModel.selectPeriod(DailyQuizPeriod.WEEKLY)
+
+        val state = viewModel.uiState.value
+        assertEquals(DailyQuizPeriod.WEEKLY, state.period)
+        assertEquals(listOf(110), state.entries.map { it.score })
+        assertFalse(state.isLoading)
+    }
+
+    @Test
+    fun selectingTheAlreadySelectedPeriodDoesNothing() = runTest {
+        dailyQuizRepository.seed(
+            DailyQuizLeaderboardEntry("uid-1", "Ada", 100, 5, 5, clock.millis()),
+            clock.millis(),
+        )
+        val viewModel = viewModel()
+        val attemptsBeforeReselecting = dailyQuizRepository.leaderboardFetchAttempts
+
+        viewModel.selectPeriod(DailyQuizPeriod.DAILY)
+
+        assertEquals(attemptsBeforeReselecting, dailyQuizRepository.leaderboardFetchAttempts)
     }
 
     @Test

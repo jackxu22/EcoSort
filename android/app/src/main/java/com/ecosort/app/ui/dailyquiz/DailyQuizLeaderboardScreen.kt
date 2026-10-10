@@ -23,7 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -42,16 +44,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.ecosort.app.R
 import com.ecosort.app.data.DailyQuizFailure
 import com.ecosort.app.model.DailyQuizLeaderboardEntry
+import com.ecosort.app.model.DailyQuizPeriod
 import com.ecosort.app.ui.common.EmptyState
 import com.ecosort.app.ui.common.TrophyIllustration
 import com.ecosort.app.ui.theme.EcoSortTheme
 import com.ecosort.app.ui.theme.Spacing
 
 /**
- * Today's Daily Quiz leaderboard (WBS 2.4.4, SCRUM-60), adapted from the
- * retired Multi-Sort Challenge leaderboard minus its period tabs -- there is
- * one ranking here, today's, so switching between Daily/Weekly/All-time has
- * nothing left to mean.
+ * The Daily Quiz leaderboard (WBS 2.4.4, SCRUM-60): Daily and Weekly tabs,
+ * adapted from the retired Multi-Sort Challenge leaderboard minus its
+ * All-time tab -- see [DailyQuizPeriod].
  */
 @Composable
 fun DailyQuizLeaderboardScreen(
@@ -61,6 +63,8 @@ fun DailyQuizLeaderboardScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     Column(modifier = modifier.fillMaxSize()) {
+        PeriodTabs(selected = uiState.period, onSelect = viewModel::selectPeriod)
+
         when {
             uiState.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
@@ -88,15 +92,43 @@ fun DailyQuizLeaderboardScreen(
                 illustration = { TrophyIllustration() },
                 modifier = Modifier.fillMaxSize(),
             )
-            else -> DailyQuizLeaderboardList(entries = uiState.entries, currentUserId = uiState.currentUserId)
+            else -> DailyQuizLeaderboardList(
+                entries = uiState.entries,
+                currentUserId = uiState.currentUserId,
+                period = uiState.period,
+            )
         }
     }
+}
+
+@Composable
+private fun PeriodTabs(
+    selected: DailyQuizPeriod,
+    onSelect: (DailyQuizPeriod) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val periods = DailyQuizPeriod.entries
+    SecondaryTabRow(selectedTabIndex = periods.indexOf(selected), modifier = modifier) {
+        periods.forEach { period ->
+            Tab(
+                selected = period == selected,
+                onClick = { onSelect(period) },
+                text = { Text(stringResource(period.labelRes())) },
+            )
+        }
+    }
+}
+
+private fun DailyQuizPeriod.labelRes(): Int = when (this) {
+    DailyQuizPeriod.DAILY -> R.string.dailyquiz_leaderboard_period_daily
+    DailyQuizPeriod.WEEKLY -> R.string.dailyquiz_leaderboard_period_weekly
 }
 
 @Composable
 internal fun DailyQuizLeaderboardList(
     entries: List<DailyQuizLeaderboardEntry>,
     currentUserId: String?,
+    period: DailyQuizPeriod = DailyQuizPeriod.DAILY,
 ) {
     val listState = rememberLazyListState()
 
@@ -123,11 +155,21 @@ internal fun DailyQuizLeaderboardList(
             item(key = "heading") {
                 Column(modifier = Modifier.padding(bottom = Spacing.xs)) {
                     Text(
-                        text = stringResource(R.string.dailyquiz_leaderboard_list_title),
+                        text = stringResource(
+                            when (period) {
+                                DailyQuizPeriod.DAILY -> R.string.dailyquiz_leaderboard_list_title
+                                DailyQuizPeriod.WEEKLY -> R.string.dailyquiz_leaderboard_list_title_weekly
+                            },
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = stringResource(R.string.dailyquiz_leaderboard_list_subtitle),
+                        text = stringResource(
+                            when (period) {
+                                DailyQuizPeriod.DAILY -> R.string.dailyquiz_leaderboard_list_subtitle
+                                DailyQuizPeriod.WEEKLY -> R.string.dailyquiz_leaderboard_list_subtitle_weekly
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

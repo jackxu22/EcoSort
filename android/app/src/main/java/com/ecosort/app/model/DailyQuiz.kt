@@ -34,11 +34,24 @@ data class DailyQuizPayload(
 )
 
 /**
- * One row of the Daily Quiz's own leaderboard.
+ * Which window a Daily Quiz leaderboard ranking covers.
  *
- * Unlike the retired [LeaderboardEntry], there is no [LeaderboardPeriod] to
- * pick: the collection this is read from is inherently scoped to one UTC day,
- * so "today" is the only leaderboard that exists.
+ * Unlike the retired [LeaderboardPeriod] this has no ALL_TIME option: the
+ * Daily Quiz only exists as of its own launch, and an all-time ranking over
+ * that would just restate WEEKLY for most of this feature's life.
+ */
+enum class DailyQuizPeriod { DAILY, WEEKLY }
+
+/**
+ * One row of a Daily Quiz leaderboard.
+ *
+ * For [DailyQuizPeriod.DAILY] this is exactly one UTC day's score, matching
+ * the one-row-per-player-per-day document it is read from. For
+ * [DailyQuizPeriod.WEEKLY] [score], [correctCount] and [totalQuestions] are
+ * each summed across every day the player completed within the current
+ * ISO-8601 week (UTC, Monday-Sunday), and [achievedAtMs] is their most recent
+ * contributing attempt -- rewarding playing every day, not just playing well
+ * once.
  */
 data class DailyQuizLeaderboardEntry(
     val userId: String,

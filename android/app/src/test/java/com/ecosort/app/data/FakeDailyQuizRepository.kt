@@ -1,8 +1,10 @@
 package com.ecosort.app.data
 
 import com.ecosort.app.data.remote.dailyQuizDateKey
+import com.ecosort.app.data.remote.dailyQuizWeekDateKeys
 import com.ecosort.app.model.DailyQuizLeaderboardEntry
 import com.ecosort.app.model.DailyQuizPayload
+import com.ecosort.app.model.DailyQuizPeriod
 import kotlinx.coroutines.CompletableDeferred
 
 /**
@@ -86,17 +88,43 @@ class FakeDailyQuizRepository : DailyQuizRepository {
         )
     }
 
-    override suspend fun fetchLeaderboard(nowEpochMs: Long, limit: Int): List<DailyQuizLeaderboardEntry> {
+    override suspend fun fetchLeaderboard(
+        nowEpochMs: Long,
+        limit: Int,
+        period: DailyQuizPeriod,
+    ): List<DailyQuizLeaderboardEntry> {
         leaderboardFetchAttempts++
         leaderboardFetchGate?.await()
         throwIfErrored()
         persistentLeaderboardError?.let { throw it }
-        val dateKey = dailyQuizDateKey(nowEpochMs)
-        return leaderboardByDateAndUser
-            .filterKeys { it.startsWith("${dateKey}_") }
+        val dateKeys = when (period) {
+            DailyQuizPeriod.DAILY -> listOf(dailyQuizDateKey(nowEpochMs))
+            DailyQuizPeriod.WEEKLY -> dailyQuizWeekDateKeys(nowEpochMs)
+        }
+        val rows = leaderboardByDateAndUser
+            .filterKeys { key -> dateKeys.any { key.startsWith("${it}_") } }
             .values
-            .sortedByDescending { it.score }
-            .take(limit)
+        return when (period) {
+            DailyQuizPeriod.DAILY -> rows.sortedByDescending { it.score }.take(limit)
+            DailyQuizPeriod.WEEKLY -> rows
+                .groupBy { it.userId }
+                .values
+                .map { it.toWeeklyTotal() }
+                .sortedByDescending { it.score }
+                .take(limit)
+        }
+    }
+
+    private fun Collection<DailyQuizLeaderboardEntry>.toWeeklyTotal(): DailyQuizLeaderboardEntry {
+        val mostRecent = maxBy { it.achievedAtMs }
+        return DailyQuizLeaderboardEntry(
+            userId = mostRecent.userId,
+            displayName = mostRecent.displayName,
+            score = sumOf { it.score },
+            correctCount = sumOf { it.correctCount },
+            totalQuestions = sumOf { it.totalQuestions },
+            achievedAtMs = mostRecent.achievedAtMs,
+        )
     }
 
     /** Seeds a row directly, bypassing [submitScore] -- for test setup. */

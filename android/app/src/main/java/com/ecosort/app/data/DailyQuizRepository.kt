@@ -2,6 +2,7 @@ package com.ecosort.app.data
 
 import com.ecosort.app.model.DailyQuizLeaderboardEntry
 import com.ecosort.app.model.DailyQuizPayload
+import com.ecosort.app.model.DailyQuizPeriod
 
 /**
  * The cloud-synced Daily Quiz (WBS 2.4.4, SCRUM-60), replacing the
@@ -43,8 +44,10 @@ interface DailyQuizRepository {
     )
 
     /**
-     * The top [limit] rows of today's Daily Quiz leaderboard, highest score
-     * first.
+     * The top [limit] rows of the [period] Daily Quiz leaderboard, highest
+     * score first -- today's ranking for [DailyQuizPeriod.DAILY], or the
+     * current ISO-8601 week's (UTC) summed ranking for
+     * [DailyQuizPeriod.WEEKLY].
      *
      * Backed by Firestore's persistent disk cache the same way the retired
      * [LeaderboardRepository.fetchLeaderboard] was: an offline query is served
@@ -53,6 +56,7 @@ interface DailyQuizRepository {
     suspend fun fetchLeaderboard(
         nowEpochMs: Long,
         limit: Int = DEFAULT_LIMIT,
+        period: DailyQuizPeriod = DailyQuizPeriod.DAILY,
     ): List<DailyQuizLeaderboardEntry>
 
     companion object {
