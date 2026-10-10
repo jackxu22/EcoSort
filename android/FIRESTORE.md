@@ -156,6 +156,58 @@ A source image can carry more than one annotated box; a Daily Quiz question
 needs exactly one, so pick the largest box (or re-pick a cleaner image with
 only one annotated object) rather than including more than one.
 
+## Daily Quiz question pool
+
+`daily_quiz_pool/{id}` is the curated bank the daily draw samples 5-10
+questions from each day into `daily_quiz/{dateKey}`, replacing hand-inserted
+questions. `firestore.rules` denies all client access to it, same as
+`daily_quiz` denies client writes -- it's seeded and re-seeded with the
+Admin SDK only.
+
+**Seeding.** `android/firestore-seed/seed-daily-quiz-pool.cjs` reads
+`daily_quiz_pool_manifest.json` (built by a one-off selection script against
+two Roboflow exports -- see `public/daily_quiz_images/README.md` for what
+each image is and its licence) and upserts one document per entry:
+
+```sh
+cd firestore-seed
+npm install
+node seed-daily-quiz-pool.cjs            # dry run, prints a per-category summary
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json \
+  node seed-daily-quiz-pool.cjs --write  # upsert into ecosort-386b1
+```
+
+Deploy the images to Hosting first (`firebase deploy --only hosting`, from
+`android/`) so each `image_url` the script writes already resolves. Re-running
+is safe: ids are stable (`metal_01`, `e_waste_07`, ...) and each run overwrites
+exactly the rows its manifest describes.
+
+**Daily draw.** `android/firestore-seed/draw-daily-quiz.cjs` samples 5-10
+questions at random from `daily_quiz_pool` and overwrites
+`daily_quiz/{dateKey}` for a given UTC date (default: today):
+
+```sh
+cd firestore-seed
+node draw-daily-quiz.cjs                 # dry run, prints the chosen questions
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json \
+  node draw-daily-quiz.cjs --write       # overwrite today's daily_quiz doc
+node draw-daily-quiz.cjs --write --date 2026-10-15   # draw for a specific date
+COUNT=8 node draw-daily-quiz.cjs --write             # fixed count instead of random 5-10
+```
+
+Re-running for the same date is safe -- it replaces that day's draw with a
+fresh random sample, it does not append to it.
+
+This runs automatically every day via the `Daily Quiz draw` GitHub Actions
+workflow (`.github/workflows/daily-quiz-draw.yml`), scheduled for 00:05 UTC
+so it lands just after the UTC day the next `dateKey` is keyed to. The
+workflow needs a repo secret, `FIREBASE_SERVICE_ACCOUNT_KEY`, holding a
+base64-encoded service-account JSON key for `ecosort-386b1` (the same kind of
+key used to run these scripts locally) -- it isn't set yet, so until someone
+adds it the scheduled runs will fail; `draw-daily-quiz.cjs --write` run
+locally works regardless. It can also be triggered manually from the
+Actions tab (`workflow_dispatch`).
+
 ## Recycle map points
 
 **Seeding.** `firestore-seed/seed-recycle-points.cjs` imports every

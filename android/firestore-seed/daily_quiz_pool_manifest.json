@@ -1,0 +1,1202 @@
+[
+  {
+    "id": "e_waste_01",
+    "filename": "e_waste_01.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.440146,
+      "top": 0.213294,
+      "right": 0.617394,
+      "bottom": 0.528522
+    },
+    "source_file": "IMG_3993_jpg.rf.3a783c0450328dfcfeb86905d817995f.jpg"
+  },
+  {
+    "id": "e_waste_02",
+    "filename": "e_waste_02.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.531746,
+      "top": 0.097718,
+      "right": 0.687169,
+      "bottom": 0.581349
+    },
+    "source_file": "IMG_3918_jpg.rf.d47db74ce67e3f002086824045432124.jpg"
+  },
+  {
+    "id": "e_waste_03",
+    "filename": "e_waste_03.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.12004,
+      "top": 0.47495,
+      "right": 0.623347,
+      "bottom": 0.87252
+    },
+    "source_file": "IMG_3916_jpg.rf.53ba30928162e5b859536cbbf7f30c1c.jpg"
+  },
+  {
+    "id": "e_waste_04",
+    "filename": "e_waste_04.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.316932,
+      "top": 0.390249,
+      "right": 0.657922,
+      "bottom": 0.700581
+    },
+    "source_file": "20240612_100202_jpg.rf.424dad28525a65d13ef68459445612c1.jpg"
+  },
+  {
+    "id": "e_waste_05",
+    "filename": "e_waste_05.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.135135,
+      "top": 0.226804,
+      "right": 0.857143,
+      "bottom": 0.798969
+    },
+    "source_file": "battery832_jpg.rf.7f5ac9210f3de5f0ae692e8254e4fa27.jpg"
+  },
+  {
+    "id": "e_waste_06",
+    "filename": "e_waste_06.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.369709,
+      "top": 0.043899,
+      "right": 0.831019,
+      "bottom": 0.538194
+    },
+    "source_file": "IMG_3908_jpg.rf.89021b3454a382ec4c5f1cb901831554.jpg"
+  },
+  {
+    "id": "e_waste_07",
+    "filename": "e_waste_07.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.006667,
+      "top": 0.154762,
+      "right": 0.986667,
+      "bottom": 0.839286
+    },
+    "source_file": "battery79_jpg.rf.68c9a8b28a374a2e7c5dae5784962e7b.jpg"
+  },
+  {
+    "id": "e_waste_08",
+    "filename": "e_waste_08.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.200397,
+      "top": 0.000248,
+      "right": 0.982804,
+      "bottom": 0.767857
+    },
+    "source_file": "IMG_3894_jpg.rf.67700a057cc4c9e8646cfdc422c1072a.jpg"
+  },
+  {
+    "id": "e_waste_09",
+    "filename": "e_waste_09.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.345098,
+      "top": 0.131313,
+      "right": 0.647059,
+      "bottom": 0.863636
+    },
+    "source_file": "battery207_jpg.rf.e547e89a7511883733ae04b6f9c12d05.jpg"
+  },
+  {
+    "id": "e_waste_10",
+    "filename": "e_waste_10.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.550251,
+      "top": 0.117,
+      "right": 0.773529,
+      "bottom": 0.500667
+    },
+    "source_file": "20240612_100037_jpg.rf.4550090b5e1ef50a0d52a2ef65eca93d.jpg"
+  },
+  {
+    "id": "e_waste_11",
+    "filename": "e_waste_11.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.299934,
+      "top": 0.221974,
+      "right": 0.980159,
+      "bottom": 0.461062
+    },
+    "source_file": "IMG_3875_jpg.rf.4316ec6679a642e3da3de5e3232536ba.jpg"
+  },
+  {
+    "id": "e_waste_12",
+    "filename": "e_waste_12.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.28,
+      "top": 0.084444,
+      "right": 0.72,
+      "bottom": 0.911111
+    },
+    "source_file": "battery121_jpg.rf.b5c4fcc6f42b1a814a6681b6d04b6af7.jpg"
+  },
+  {
+    "id": "e_waste_13",
+    "filename": "e_waste_13.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.269511,
+      "top": 0.428571,
+      "right": 0.754299,
+      "bottom": 0.62624
+    },
+    "source_file": "IMG_3901_jpg.rf.33f4c9aebaffe801faf1e6b6870e21c1.jpg"
+  },
+  {
+    "id": "e_waste_14",
+    "filename": "e_waste_14.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.3046,
+      "top": 0.0,
+      "right": 0.695311,
+      "bottom": 0.985511
+    },
+    "source_file": "102_jpg.rf.e0c9c2ef24ffcabffc85f6381c324e6f.jpg"
+  },
+  {
+    "id": "e_waste_15",
+    "filename": "e_waste_15.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.324324,
+      "top": 0.061856,
+      "right": 0.65251,
+      "bottom": 0.907216
+    },
+    "source_file": "battery35_jpg.rf.b66f721a3753f2b17a39254374b86d1d.jpg"
+  },
+  {
+    "id": "e_waste_16",
+    "filename": "e_waste_16.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.015489,
+      "top": 0.013598,
+      "right": 0.986128,
+      "bottom": 0.988832
+    },
+    "source_file": "121_jpg.rf.93155838e5728dc7c40cc5ec581e22b5.jpg"
+  },
+  {
+    "id": "e_waste_17",
+    "filename": "e_waste_17.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.315556,
+      "right": 0.995556,
+      "bottom": 0.746667
+    },
+    "source_file": "battery174_jpg.rf.ed6eac3f64d12959c248dc8024892501.jpg"
+  },
+  {
+    "id": "e_waste_18",
+    "filename": "e_waste_18.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.246875,
+      "top": 0.479687,
+      "right": 0.834375,
+      "bottom": 0.790625
+    },
+    "source_file": "images37_jpg.rf.6a569b46b666daafa5684a65875b6aad.jpg"
+  },
+  {
+    "id": "e_waste_19",
+    "filename": "e_waste_19.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.171289,
+      "top": 0.2294,
+      "right": 0.862933,
+      "bottom": 0.752911
+    },
+    "source_file": "57_jpg.rf.f707eeddee9ce92db968c203a3285e93.jpg"
+  },
+  {
+    "id": "e_waste_20",
+    "filename": "e_waste_20.jpg",
+    "category": "e_waste",
+    "bounding_box": {
+      "left": 0.126323,
+      "top": 0.187748,
+      "right": 0.706019,
+      "bottom": 0.691964
+    },
+    "source_file": "IMG_4025_jpg.rf.39b7c5d198f21e46aa555d5172bec629.jpg"
+  },
+  {
+    "id": "glass_01",
+    "filename": "glass_01.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.099609,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 0.950521
+    },
+    "source_file": "glass200_jpg.rf.aa203f9eb618107849b8235bf86a0449.jpg"
+  },
+  {
+    "id": "glass_02",
+    "filename": "glass_02.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.393229,
+      "right": 0.751953,
+      "bottom": 0.684896
+    },
+    "source_file": "glass500_jpg.rf.7a833a3af62865acf9291d252e37abf1.jpg"
+  },
+  {
+    "id": "glass_03",
+    "filename": "glass_03.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.160156,
+      "top": 0.359375,
+      "right": 0.736328,
+      "bottom": 0.611979
+    },
+    "source_file": "glass161_jpg.rf.808bb6df06b3a8e627534b44499d9393.jpg"
+  },
+  {
+    "id": "glass_04",
+    "filename": "glass_04.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 0.638672,
+      "bottom": 1.0
+    },
+    "source_file": "glass280_jpg.rf.3d3638fac36c5baac0aaff57b338a69b.jpg"
+  },
+  {
+    "id": "glass_05",
+    "filename": "glass_05.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.255859,
+      "top": 0.013021,
+      "right": 0.876953,
+      "bottom": 1.0
+    },
+    "source_file": "glass20_jpg.rf.c8a00c4d6c6eb2743ee80e8087a3d246.jpg"
+  },
+  {
+    "id": "glass_06",
+    "filename": "glass_06.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.058594,
+      "top": 0.333333,
+      "right": 1.0,
+      "bottom": 0.859375
+    },
+    "source_file": "glass311_jpg.rf.5641b7c3178c29dd39616be16040e7e0.jpg"
+  },
+  {
+    "id": "glass_07",
+    "filename": "glass_07.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.140625,
+      "top": 0.221354,
+      "right": 0.587891,
+      "bottom": 0.770833
+    },
+    "source_file": "glass13_jpg.rf.f77f7136b3a6c739daceb61c88b877d1.jpg"
+  },
+  {
+    "id": "glass_08",
+    "filename": "glass_08.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.3125,
+      "top": 0.273438,
+      "right": 0.554688,
+      "bottom": 0.59375
+    },
+    "source_file": "glass182_jpg.rf.6b2ce7a754e5f1131568d4cf0469bb7f.jpg"
+  },
+  {
+    "id": "glass_09",
+    "filename": "glass_09.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.216146,
+      "right": 1.0,
+      "bottom": 0.838542
+    },
+    "source_file": "glass408_jpg.rf.f628f92fcb36396b9dd9a18959b5ac18.jpg"
+  },
+  {
+    "id": "glass_10",
+    "filename": "glass_10.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.195312,
+      "top": 0.356771,
+      "right": 0.837891,
+      "bottom": 1.0
+    },
+    "source_file": "glass441_jpg.rf.7631657e405cf0e79b687eaa09b909be.jpg"
+  },
+  {
+    "id": "glass_11",
+    "filename": "glass_11.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.197266,
+      "top": 0.364583,
+      "right": 1.0,
+      "bottom": 0.919271
+    },
+    "source_file": "glass465_jpg.rf.30ad5c36500ed7d210c213f9ef686f05.jpg"
+  },
+  {
+    "id": "glass_12",
+    "filename": "glass_12.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.283203,
+      "top": 0.40625,
+      "right": 0.619141,
+      "bottom": 0.729167
+    },
+    "source_file": "glass212_jpg.rf.68e8583b1476e196b011ee6ffce7920b.jpg"
+  },
+  {
+    "id": "glass_13",
+    "filename": "glass_13.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.054688,
+      "top": 0.333333,
+      "right": 0.929688,
+      "bottom": 0.648438
+    },
+    "source_file": "glass37_jpg.rf.9a5fc219cd298c7c5830ad50f783145e.jpg"
+  },
+  {
+    "id": "glass_14",
+    "filename": "glass_14.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.378906,
+      "top": 0.0,
+      "right": 0.785156,
+      "bottom": 0.851562
+    },
+    "source_file": "glass82_jpg.rf.c4eed4842ee60b98bbb7c2f910b33319.jpg"
+  },
+  {
+    "id": "glass_15",
+    "filename": "glass_15.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.162109,
+      "top": 0.145833,
+      "right": 1.0,
+      "bottom": 0.544271
+    },
+    "source_file": "glass299_jpg.rf.af2889771ce1c9881f6bde8afd9b16e0.jpg"
+  },
+  {
+    "id": "glass_16",
+    "filename": "glass_16.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.171875,
+      "top": 0.341146,
+      "right": 0.828125,
+      "bottom": 0.575521
+    },
+    "source_file": "glass415_jpg.rf.f14f77c5c496be170325f1d56e45b54e.jpg"
+  },
+  {
+    "id": "glass_17",
+    "filename": "glass_17.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.238281,
+      "top": 0.502604,
+      "right": 0.554688,
+      "bottom": 1.0
+    },
+    "source_file": "glass241_jpg.rf.e61c61b41dde4a228a8a44e3239e69bc.jpg"
+  },
+  {
+    "id": "glass_18",
+    "filename": "glass_18.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.082031,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 1.0
+    },
+    "source_file": "glass316_jpg.rf.4f124c989865c09e97a2b608b92e689f.jpg"
+  },
+  {
+    "id": "glass_19",
+    "filename": "glass_19.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.349609,
+      "top": 0.346354,
+      "right": 0.648438,
+      "bottom": 0.638021
+    },
+    "source_file": "glass14_jpg.rf.8577b781e6a2a317bcfd8ad59c636093.jpg"
+  },
+  {
+    "id": "glass_20",
+    "filename": "glass_20.jpg",
+    "category": "glass",
+    "bounding_box": {
+      "left": 0.111328,
+      "top": 0.375,
+      "right": 0.775391,
+      "bottom": 0.692708
+    },
+    "source_file": "glass95_jpg.rf.8a9caad5a9eabb2d2926c1361d9e521f.jpg"
+  },
+  {
+    "id": "metal_01",
+    "filename": "metal_01.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.251953,
+      "top": 0.135417,
+      "right": 1.0,
+      "bottom": 0.898438
+    },
+    "source_file": "metal310_jpg.rf.1b8939b5b316802df399c578b8cfb4f4.jpg"
+  },
+  {
+    "id": "metal_02",
+    "filename": "metal_02.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.130859,
+      "top": 0.104167,
+      "right": 0.744141,
+      "bottom": 0.90625
+    },
+    "source_file": "metal241_jpg.rf.beffdf2e7b102b37563ecbfd22c348e9.jpg"
+  },
+  {
+    "id": "metal_03",
+    "filename": "metal_03.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.21875,
+      "top": 0.263021,
+      "right": 0.773438,
+      "bottom": 1.0
+    },
+    "source_file": "metal146_jpg.rf.d8b7746d8aaf96f65bd107f9045e8caf.jpg"
+  },
+  {
+    "id": "metal_04",
+    "filename": "metal_04.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.066406,
+      "top": 0.109375,
+      "right": 0.777344,
+      "bottom": 0.695312
+    },
+    "source_file": "metal188_jpg.rf.27833105713fb4ddffa130e9976a0407.jpg"
+  },
+  {
+    "id": "metal_05",
+    "filename": "metal_05.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.029297,
+      "top": 0.333333,
+      "right": 0.867188,
+      "bottom": 1.0
+    },
+    "source_file": "metal230_jpg.rf.43ab20d7a98f00abc234be2718f541d3.jpg"
+  },
+  {
+    "id": "metal_06",
+    "filename": "metal_06.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.363281,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 0.864583
+    },
+    "source_file": "metal366_jpg.rf.2672384caffda60746cd41c54caacfb3.jpg"
+  },
+  {
+    "id": "metal_07",
+    "filename": "metal_07.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 0.773438,
+      "bottom": 0.921875
+    },
+    "source_file": "metal36_jpg.rf.57a39d4d3a9de1a7835423ee10771d9f.jpg"
+  },
+  {
+    "id": "metal_08",
+    "filename": "metal_08.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.285156,
+      "top": 0.151042,
+      "right": 0.837891,
+      "bottom": 0.817708
+    },
+    "source_file": "metal145_jpg.rf.428d7b516bc2dbbe8585ebcf1c2f03cf.jpg"
+  },
+  {
+    "id": "metal_09",
+    "filename": "metal_09.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.212891,
+      "top": 0.273438,
+      "right": 0.810547,
+      "bottom": 0.723958
+    },
+    "source_file": "metal344_jpg.rf.3b90e03e723531d24f8f4578ef32e59a.jpg"
+  },
+  {
+    "id": "metal_10",
+    "filename": "metal_10.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.351562,
+      "top": 0.289062,
+      "right": 0.601562,
+      "bottom": 0.679688
+    },
+    "source_file": "metal160_jpg.rf.2c39278d65223222e9a5ed0c348f0f65.jpg"
+  },
+  {
+    "id": "metal_11",
+    "filename": "metal_11.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.488281,
+      "top": 0.257812,
+      "right": 0.898438,
+      "bottom": 1.0
+    },
+    "source_file": "metal334_jpg.rf.b513d8ba8192d9af992e219fdd350e0d.jpg"
+  },
+  {
+    "id": "metal_12",
+    "filename": "metal_12.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.355469,
+      "top": 0.229167,
+      "right": 0.777344,
+      "bottom": 0.786458
+    },
+    "source_file": "metal51_jpg.rf.e35f0aeb185d80bce5c184b3577db7cd.jpg"
+  },
+  {
+    "id": "metal_13",
+    "filename": "metal_13.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.304688,
+      "top": 0.190104,
+      "right": 0.710938,
+      "bottom": 0.726562
+    },
+    "source_file": "metal343_jpg.rf.fbd480993153c255f3604ba8fe7eaf7f.jpg"
+  },
+  {
+    "id": "metal_14",
+    "filename": "metal_14.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.096354,
+      "right": 0.742188,
+      "bottom": 0.934896
+    },
+    "source_file": "metal64_jpg.rf.843252f17e8d9217eee661174a6c575a.jpg"
+  },
+  {
+    "id": "metal_15",
+    "filename": "metal_15.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.380859,
+      "top": 0.109375,
+      "right": 1.0,
+      "bottom": 1.0
+    },
+    "source_file": "metal223_jpg.rf.a25394c6ff6b2f370f8660fe7fc60e44.jpg"
+  },
+  {
+    "id": "metal_16",
+    "filename": "metal_16.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.044922,
+      "top": 0.023438,
+      "right": 0.949219,
+      "bottom": 1.0
+    },
+    "source_file": "metal281_jpg.rf.ba911a4de8cb664559210823da9b72e6.jpg"
+  },
+  {
+    "id": "metal_17",
+    "filename": "metal_17.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.330078,
+      "top": 0.0,
+      "right": 0.904297,
+      "bottom": 1.0
+    },
+    "source_file": "metal273_jpg.rf.4ae902b2fb1a48da6252848c6e731a9d.jpg"
+  },
+  {
+    "id": "metal_18",
+    "filename": "metal_18.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.207031,
+      "top": 0.390625,
+      "right": 0.798828,
+      "bottom": 1.0
+    },
+    "source_file": "metal403_jpg.rf.6e81d10e1d26a06f67fa17c5acdb8da3.jpg"
+  },
+  {
+    "id": "metal_19",
+    "filename": "metal_19.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.042969,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 1.0
+    },
+    "source_file": "metal329_jpg.rf.ed0f7a600dd4792e4a756001f6325d8a.jpg"
+  },
+  {
+    "id": "metal_20",
+    "filename": "metal_20.jpg",
+    "category": "metal",
+    "bounding_box": {
+      "left": 0.039062,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 1.0
+    },
+    "source_file": "metal11_jpg.rf.6c2d3fd30fb5256356aaa8dfab825947.jpg"
+  },
+  {
+    "id": "paper_01",
+    "filename": "paper_01.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 0.827728,
+      "bottom": 1.0
+    },
+    "source_file": "cardboard166_jpg.rf.f72dcbe1c119b1d784b2fb3ba647f409.jpg"
+  },
+  {
+    "id": "paper_02",
+    "filename": "paper_02.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.060547,
+      "top": 0.059896,
+      "right": 0.904297,
+      "bottom": 0.973958
+    },
+    "source_file": "cardboard190_jpg.rf.0ab34973376da2cc047a7156f4128581.jpg"
+  },
+  {
+    "id": "paper_03",
+    "filename": "paper_03.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 0.966797,
+      "bottom": 1.0
+    },
+    "source_file": "cardboard97_jpg.rf.5f4831979574b394f10d5537287d36ec.jpg"
+  },
+  {
+    "id": "paper_04",
+    "filename": "paper_04.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 0.925781,
+      "bottom": 1.0
+    },
+    "source_file": "cardboard257_jpg.rf.1a7d82b3e13ead29636a4455bc3cb313.jpg"
+  },
+  {
+    "id": "paper_05",
+    "filename": "paper_05.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.167969,
+      "top": 0.299479,
+      "right": 0.740234,
+      "bottom": 0.903646
+    },
+    "source_file": "cardboard144_jpg.rf.d1c81264931868201375907f555e26aa.jpg"
+  },
+  {
+    "id": "paper_06",
+    "filename": "paper_06.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.003906,
+      "top": 0.09375,
+      "right": 0.892578,
+      "bottom": 0.822917
+    },
+    "source_file": "cardboard199_jpg.rf.c8d4add28bb840361b496d3ab190c938.jpg"
+  },
+  {
+    "id": "paper_07",
+    "filename": "paper_07.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.408854,
+      "right": 1.0,
+      "bottom": 1.0
+    },
+    "source_file": "cardboard28_jpg.rf.79e1096b855bf37c50c26f101166425e.jpg"
+  },
+  {
+    "id": "paper_08",
+    "filename": "paper_08.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.142578,
+      "top": 0.122396,
+      "right": 0.894531,
+      "bottom": 0.867188
+    },
+    "source_file": "cardboard238_jpg.rf.2e33a66a03881dd3d766da300fde4cd2.jpg"
+  },
+  {
+    "id": "paper_09",
+    "filename": "paper_09.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.162109,
+      "top": 0.0,
+      "right": 0.789062,
+      "bottom": 1.0
+    },
+    "source_file": "cardboard188_jpg.rf.3174a3316ab05d8316c5233fd6c0c79d.jpg"
+  },
+  {
+    "id": "paper_10",
+    "filename": "paper_10.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0625,
+      "right": 0.953125,
+      "bottom": 1.0
+    },
+    "source_file": "cardboard209_jpg.rf.7cfec00319569f28945c1311e15917a1.jpg"
+  },
+  {
+    "id": "paper_11",
+    "filename": "paper_11.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.173828,
+      "top": 0.195312,
+      "right": 0.804688,
+      "bottom": 0.747396
+    },
+    "source_file": "paper530_jpg.rf.8c3f97ba7c6772ca00dde0bbf0cf425a.jpg"
+  },
+  {
+    "id": "paper_12",
+    "filename": "paper_12.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 0.805804,
+      "bottom": 0.979167
+    },
+    "source_file": "paper277_jpg.rf.5bc6e06edee7585fb73f742afe5e5c2c.jpg"
+  },
+  {
+    "id": "paper_13",
+    "filename": "paper_13.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.097656,
+      "top": 0.0,
+      "right": 0.960938,
+      "bottom": 1.0
+    },
+    "source_file": "paper340_jpg.rf.080e8a9a23a693e2a7f3acfc219fa269.jpg"
+  },
+  {
+    "id": "paper_14",
+    "filename": "paper_14.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.091797,
+      "top": 0.145833,
+      "right": 0.835938,
+      "bottom": 0.934896
+    },
+    "source_file": "paper337_jpg.rf.c3247426ed33578978d741d479c0bd72.jpg"
+  },
+  {
+    "id": "paper_15",
+    "filename": "paper_15.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.123047,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 0.945312
+    },
+    "source_file": "paper580_jpg.rf.5430326c99c7deef2d0a749a181c2680.jpg"
+  },
+  {
+    "id": "paper_16",
+    "filename": "paper_16.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.0,
+      "right": 0.792969,
+      "bottom": 1.0
+    },
+    "source_file": "paper365_jpg.rf.9a91f4e08da61cf7719b1186de4e21e0.jpg"
+  },
+  {
+    "id": "paper_17",
+    "filename": "paper_17.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.181641,
+      "top": 0.101562,
+      "right": 0.949219,
+      "bottom": 1.0
+    },
+    "source_file": "paper69_jpg.rf.7652b905cd68328e4c6359ef9e6fc779.jpg"
+  },
+  {
+    "id": "paper_18",
+    "filename": "paper_18.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.119141,
+      "top": 0.0,
+      "right": 0.875,
+      "bottom": 0.979167
+    },
+    "source_file": "paper534_jpg.rf.b5ec73d39ee0e3a223aaffdcc78adb8f.jpg"
+  },
+  {
+    "id": "paper_19",
+    "filename": "paper_19.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.109375,
+      "top": 0.03125,
+      "right": 0.837891,
+      "bottom": 0.976562
+    },
+    "source_file": "paper447_jpg.rf.e31b4c0cde3d1a798f7df202649fbf9d.jpg"
+  },
+  {
+    "id": "paper_20",
+    "filename": "paper_20.jpg",
+    "category": "paper",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.208333,
+      "right": 0.943359,
+      "bottom": 1.0
+    },
+    "source_file": "paper205_jpg.rf.7775e0980541888600282e33d8827ac1.jpg"
+  },
+  {
+    "id": "plastic_01",
+    "filename": "plastic_01.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.222656,
+      "top": 0.0,
+      "right": 0.941406,
+      "bottom": 1.0
+    },
+    "source_file": "plastic263_jpg.rf.a5035d9bab7d98f986d2a959ebfc5f66.jpg"
+  },
+  {
+    "id": "plastic_02",
+    "filename": "plastic_02.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.220703,
+      "top": 0.234375,
+      "right": 0.732422,
+      "bottom": 0.888021
+    },
+    "source_file": "plastic17_jpg.rf.1d70b8efad42e10ad90c404e9fc24903.jpg"
+  },
+  {
+    "id": "plastic_03",
+    "filename": "plastic_03.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.283203,
+      "top": 0.0,
+      "right": 0.701172,
+      "bottom": 1.0
+    },
+    "source_file": "plastic289_jpg.rf.25461a7bd4e6f267d790ff0888290ed1.jpg"
+  },
+  {
+    "id": "plastic_04",
+    "filename": "plastic_04.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.345703,
+      "top": 0.018229,
+      "right": 0.701172,
+      "bottom": 0.559896
+    },
+    "source_file": "plastic467_jpg.rf.35688c5ecdb60fcc8c6cdcb9f2f76bc7.jpg"
+  },
+  {
+    "id": "plastic_05",
+    "filename": "plastic_05.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.371094,
+      "top": 0.0,
+      "right": 1.0,
+      "bottom": 0.598958
+    },
+    "source_file": "plastic362_jpg.rf.664b1dbad32278ea2c3adc96addef9f9.jpg"
+  },
+  {
+    "id": "plastic_06",
+    "filename": "plastic_06.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.287109,
+      "top": 0.044271,
+      "right": 0.835938,
+      "bottom": 0.927083
+    },
+    "source_file": "plastic44_jpg.rf.70682ba5f2934225cb4c37c9bb58c8c8.jpg"
+  },
+  {
+    "id": "plastic_07",
+    "filename": "plastic_07.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.066406,
+      "top": 0.341146,
+      "right": 0.849609,
+      "bottom": 0.773438
+    },
+    "source_file": "plastic450_jpg.rf.1e2ae3172eaa1eea476f46e7185d9087.jpg"
+  },
+  {
+    "id": "plastic_08",
+    "filename": "plastic_08.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.306641,
+      "top": 0.0,
+      "right": 0.720703,
+      "bottom": 0.877604
+    },
+    "source_file": "plastic356_jpg.rf.a716abe921be80f3c6ad3a7608888c52.jpg"
+  },
+  {
+    "id": "plastic_09",
+    "filename": "plastic_09.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.009766,
+      "top": 0.359375,
+      "right": 0.876953,
+      "bottom": 0.838542
+    },
+    "source_file": "plastic109_jpg.rf.db8cc4904bba8fa960fb409d41713bed.jpg"
+  },
+  {
+    "id": "plastic_10",
+    "filename": "plastic_10.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.103516,
+      "top": 0.135417,
+      "right": 0.871094,
+      "bottom": 0.820312
+    },
+    "source_file": "plastic326_jpg.rf.fdcc35520a33b872bd8451ecaec7950c.jpg"
+  },
+  {
+    "id": "plastic_11",
+    "filename": "plastic_11.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.018229,
+      "right": 0.90625,
+      "bottom": 0.914062
+    },
+    "source_file": "plastic207_jpg.rf.82f272e1b3b3795749bc13f4a644ce80.jpg"
+  },
+  {
+    "id": "plastic_12",
+    "filename": "plastic_12.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.191406,
+      "top": 0.338542,
+      "right": 0.576172,
+      "bottom": 0.763021
+    },
+    "source_file": "plastic183_jpg.rf.0b42484b93636ccb037eea70c3e65dd1.jpg"
+  },
+  {
+    "id": "plastic_13",
+    "filename": "plastic_13.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.0,
+      "top": 0.408854,
+      "right": 0.853516,
+      "bottom": 1.0
+    },
+    "source_file": "plastic70_jpg.rf.b16f734d4618329d9b31bd30544292d2.jpg"
+  },
+  {
+    "id": "plastic_14",
+    "filename": "plastic_14.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.289062,
+      "top": 0.065104,
+      "right": 0.876953,
+      "bottom": 0.841146
+    },
+    "source_file": "plastic77_jpg.rf.35fbb8c0f4c412a194b39d3b2457f94b.jpg"
+  },
+  {
+    "id": "plastic_15",
+    "filename": "plastic_15.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.097656,
+      "top": 0.0,
+      "right": 0.941406,
+      "bottom": 0.8125
+    },
+    "source_file": "plastic305_jpg.rf.769080c90a284fc567ab50b5c80f2123.jpg"
+  },
+  {
+    "id": "plastic_16",
+    "filename": "plastic_16.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.263672,
+      "top": 0.15625,
+      "right": 0.720703,
+      "bottom": 0.757812
+    },
+    "source_file": "plastic98_jpg.rf.843cc20488e31d454a5cc25941472874.jpg"
+  },
+  {
+    "id": "plastic_17",
+    "filename": "plastic_17.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.416016,
+      "top": 0.393229,
+      "right": 0.941406,
+      "bottom": 1.0
+    },
+    "source_file": "plastic290_jpg.rf.c220524fd2898bfd3b3dd13e6d1f88de.jpg"
+  },
+  {
+    "id": "plastic_18",
+    "filename": "plastic_18.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.441406,
+      "top": 0.476562,
+      "right": 0.673828,
+      "bottom": 0.632812
+    },
+    "source_file": "plastic481_jpg.rf.c877d63e79421249db8068d58eacda44.jpg"
+  },
+  {
+    "id": "plastic_19",
+    "filename": "plastic_19.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.46875,
+      "top": 0.299479,
+      "right": 0.777344,
+      "bottom": 0.734375
+    },
+    "source_file": "plastic43_jpg.rf.7c024cebf83b74bf2a22f6ed2966ab74.jpg"
+  },
+  {
+    "id": "plastic_20",
+    "filename": "plastic_20.jpg",
+    "category": "plastic",
+    "bounding_box": {
+      "left": 0.216797,
+      "top": 0.026042,
+      "right": 1.0,
+      "bottom": 0.893229
+    },
+    "source_file": "plastic42_jpg.rf.3b55124d3edf3b4420b75e55230c6033.jpg"
+  }
+]

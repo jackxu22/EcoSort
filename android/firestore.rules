@@ -25,6 +25,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // The Daily Quiz's question bank (WBS 2.4.4, SCRUM-60 follow-up): the
+    // pool the daily draw samples 5-10 questions from each day into
+    // daily_quiz/{dateKey}, above. Never read by the app directly and never
+    // written by it either -- seeded and re-seeded with the Admin SDK only
+    // (android/firestore-seed/seed-daily-quiz-pool.cjs), same as
+    // recycle_points' OSM rows below.
+    match /daily_quiz_pool/{id} {
+      allow read, write: if false;
+    }
+
     match /daily_quiz_leaderboard/{docId} {
       allow get: if signedIn();
       allow list: if signedIn()

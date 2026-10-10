@@ -2,10 +2,13 @@
   "name": "ecosort-firestore-seed",
   "private": true,
   "scripts": {
-    "seed:recycle-points": "node seed-recycle-points.cjs"
+    "seed:recycle-points": "node seed-recycle-points.cjs",
+    "seed:daily-quiz-pool": "node seed-daily-quiz-pool.cjs",
+    "draw:daily-quiz": "node draw-daily-quiz.cjs"
   },
   "dependencies": {
     "firebase-admin": "14.5.0",
+    "@google-cloud/firestore": "^9.1.0",
     "geofire-common": "6.0.0"
   }
 }
