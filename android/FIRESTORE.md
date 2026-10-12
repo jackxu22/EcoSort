@@ -20,9 +20,10 @@ existed at the time. Retries and indexes cannot fix this rejection.
   not -- a guest can play the quiz, so they can see the board; list queries
   must specify a limit of at most 350 (the Weekly ranking's own query).
   Writing needs a session: a player can only create or update their own row,
-  and the document id must match its own `date_key` and `user_id` -- there is
-  no personal-best gate, since there's exactly one attempt worth showing per
-  day and every completed run overwrites it.
+  and the document id must match its own `date_key` and `user_id`. An update
+  also needs a strictly higher `score` than the stored one, so a replayed day
+  keeps that day's best instead of its latest attempt, and the Weekly ranking
+  sums those per-day bests.
 - `recycle_points/{id}` (the Map tab, `ui/map/`): an `approved` point is
   readable by anyone, like the Daily Quiz. A `pending` point is readable only
   by its author (`created_by`). List queries must filter on one of those two
@@ -35,8 +36,9 @@ existed at the time. Retries and indexes cannot fix this rejection.
 - Each user can read and write only their own `users/{uid}` subtree. Other
   collections are denied.
 
-Scores are client-submitted; ownership/type validation is not server-side
-anti-cheat validation. Signed-out users can play and can read the leaderboard,
+Scores are client-submitted; ownership, type and personal-best validation is
+not server-side anti-cheat validation -- a client is still free to post any
+score it likes, so long as it beats its own previous one. Signed-out users can play and can read the leaderboard,
 but must sign in or choose Continue as Guest to appear on it.
 
 The Multi-Sort Challenge's `leaderboard/{uid}` collection and its rules have

@@ -69,10 +69,16 @@ service cloud.firestore {
           && row.date_key is string;
       }
 
-      // One document per player per day, always fully overwritten (no
-      // personal-best gate to enforce -- see DailyQuizRepository), so create
-      // and update share the same validation.
-      allow create, update: if signedIn() && validDailyQuizScore();
+      // One document per player per day. A replayed day may only raise the
+      // row: an update needs a strictly higher score than the one stored, so
+      // the row keeps that day's best instead of its latest attempt (see
+      // DailyQuizRepository). A create has nothing to beat. This is the gate
+      // FirestoreDailyQuizRepository.submitScore only anticipates with its own
+      // read; evaluated here, against the stored row, it also holds when two
+      // devices submit at once.
+      allow create: if signedIn() && validDailyQuizScore();
+      allow update: if signedIn() && validDailyQuizScore()
+                    && request.resource.data.score > resource.data.score;
     }
 
     // The recycle map (ui/map/). Approved points are public, like the Daily

@@ -94,9 +94,12 @@ test('other users cannot read or write private data', async () => {
 test('players can only submit their own row, keyed by date and uid', async () => {
   const bob = env.authenticatedContext('bob').firestore();
   await assertSucceeds(setDoc(doc(bob, 'daily_quiz_leaderboard/2026-09-29_bob'), dailyQuizScore('bob', 60)));
-  // Overwriting the same day's row (a re-played run) is allowed -- there is
-  // no personal-best gate, unlike the retired Challenge leaderboard.
-  await assertSucceeds(setDoc(doc(bob, 'daily_quiz_leaderboard/2026-09-29_bob'), dailyQuizScore('bob', 20)));
+  // A re-played run may only raise the day's row. The gate is enforced here,
+  // not just in the client that anticipates it: a lower score is denied, and
+  // so is an equal one, which keeps the earlier achieved_at_ms.
+  await assertFails(setDoc(doc(bob, 'daily_quiz_leaderboard/2026-09-29_bob'), dailyQuizScore('bob', 20)));
+  await assertFails(setDoc(doc(bob, 'daily_quiz_leaderboard/2026-09-29_bob'), dailyQuizScore('bob', 60)));
+  await assertSucceeds(setDoc(doc(bob, 'daily_quiz_leaderboard/2026-09-29_bob'), dailyQuizScore('bob', 80)));
 });
 test('clients cannot write another players score', async () => {
   const bob = env.authenticatedContext('bob').firestore();

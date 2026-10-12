@@ -10,10 +10,11 @@ import kotlinx.coroutines.CompletableDeferred
 /**
  * In-memory [DailyQuizRepository] for ViewModel unit tests.
  *
- * Unlike the retired [FakeLeaderboardRepository], [submitScore] is
- * unconditional -- there is no personal-best gate to model, matching
- * [FirestoreDailyQuizRepository][com.ecosort.app.data.remote.FirestoreDailyQuizRepository]'s
- * one-row-per-player-per-day upsert.
+ * [submitScore] models the same personal-best gate as
+ * [FirestoreDailyQuizRepository][com.ecosort.app.data.remote.FirestoreDailyQuizRepository]:
+ * one row per player per day, raised only by a run that beats it.
+ * [submittedScores] still records every attempt, gated or not, so a caller can
+ * assert what the ViewModel tried to submit separately from what stuck.
  */
 class FakeDailyQuizRepository : DailyQuizRepository {
 
@@ -78,7 +79,10 @@ class FakeDailyQuizRepository : DailyQuizRepository {
         throwIfErrored()
         submittedScores += score
         val dateKey = dailyQuizDateKey(nowEpochMs)
-        leaderboardByDateAndUser["${dateKey}_$userId"] = DailyQuizLeaderboardEntry(
+        val key = "${dateKey}_$userId"
+        val previousBest = leaderboardByDateAndUser[key]
+        if (previousBest != null && score <= previousBest.score) return
+        leaderboardByDateAndUser[key] = DailyQuizLeaderboardEntry(
             userId = userId,
             displayName = displayName,
             score = score,

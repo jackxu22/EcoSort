@@ -30,6 +30,7 @@ import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockConstruction
 import org.mockito.Mockito.mockStatic
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 
 class FirestoreDailyQuizRepositoryTest {
@@ -100,6 +101,9 @@ class FirestoreDailyQuizRepositoryTest {
     @Test fun submitScoreWritesOneDocumentKeyedByDateAndUser() = runTest {
         val document = mock(DocumentReference::class.java)
         `when`(firestore.document("daily_quiz_leaderboard/2026-09-29_uid-1")).thenReturn(document)
+        val noRowYet = mock(DocumentSnapshot::class.java)
+        `when`(noRowYet.exists()).thenReturn(false)
+        `when`(document.get()).thenReturn(Tasks.forResult(noRowYet))
         `when`(document.set(anyMap<String, Any>())).thenReturn(Tasks.forResult(null))
 
         repository.submitScore(
@@ -110,6 +114,44 @@ class FirestoreDailyQuizRepositoryTest {
             totalQuestions = 5,
             nowEpochMs = now,
         )
+
+        verify(document).set(
+            mapOf(
+                "user_id" to "uid-1",
+                "display_name" to "Ada",
+                "score" to 80,
+                "correct_count" to 4,
+                "total_questions" to 5,
+                "achieved_at_ms" to now,
+                "date_key" to "2026-09-29",
+            ),
+        )
+    }
+
+    @Test fun submitScoreKeepsTheDaysBestWhenALaterRunScoresLowerOrEqual() = runTest {
+        val document = mock(DocumentReference::class.java)
+        `when`(firestore.document("daily_quiz_leaderboard/2026-09-29_uid-1")).thenReturn(document)
+        val existing = mock(DocumentSnapshot::class.java)
+        `when`(existing.exists()).thenReturn(true)
+        `when`(existing.get("score")).thenReturn(80)
+        `when`(document.get()).thenReturn(Tasks.forResult(existing))
+
+        repository.submitScore("uid-1", "Ada", 40, 2, 5, now)
+        repository.submitScore("uid-1", "Ada", 80, 4, 5, now)
+
+        verify(document, never()).set(anyMap<String, Any>())
+    }
+
+    @Test fun submitScoreRaisesTheDaysRowWhenALaterRunScoresHigher() = runTest {
+        val document = mock(DocumentReference::class.java)
+        `when`(firestore.document("daily_quiz_leaderboard/2026-09-29_uid-1")).thenReturn(document)
+        val existing = mock(DocumentSnapshot::class.java)
+        `when`(existing.exists()).thenReturn(true)
+        `when`(existing.get("score")).thenReturn(40)
+        `when`(document.get()).thenReturn(Tasks.forResult(existing))
+        `when`(document.set(anyMap<String, Any>())).thenReturn(Tasks.forResult(null))
+
+        repository.submitScore("uid-1", "Ada", 80, 4, 5, now)
 
         verify(document).set(
             mapOf(

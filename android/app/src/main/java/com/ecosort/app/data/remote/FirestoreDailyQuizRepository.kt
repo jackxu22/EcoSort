@@ -29,8 +29,8 @@ import kotlinx.coroutines.tasks.await
  * quiz" and "today's leaderboard" are two lookups keyed the same way, with no
  * range query -- and so no composite index -- needed to answer "what is
  * today". The leaderboard document id embeds both the day and the player so a
- * player can have at most one row per day, overwritten on every completed
- * attempt.
+ * player can have at most one row per day, raised only by an attempt that
+ * beats the score already in it.
  *
  * `daily_quiz` is populated by whatever curates the question set (an admin
  * tool or a scheduled function), not by this app -- [firestore.rules] denies
@@ -67,8 +67,16 @@ class FirestoreDailyQuizRepository(
         nowEpochMs: Long,
     ) {
         val dateKey = dailyQuizDateKey(nowEpochMs)
+        val document = firestore.document("$COLLECTION_DAILY_QUIZ_LEADERBOARD/${dateKey}_$userId")
         try {
-            firestore.document("$COLLECTION_DAILY_QUIZ_LEADERBOARD/${dateKey}_$userId").set(
+            // The gate that actually holds is in firestore.rules, which compares
+            // the incoming score with the stored one server-side, so two devices
+            // submitting at once cannot lower the day's best between them. This
+            // read only spares us a write the rules would reject -- and with it
+            // the rejection the caller would have to swallow.
+            val existing = document.get().await()
+            if (existing.exists() && score <= existing.int(FIELD_SCORE)) return
+            document.set(
                 mapOf(
                     FIELD_USER_ID to userId,
                     FIELD_DISPLAY_NAME to displayName,
