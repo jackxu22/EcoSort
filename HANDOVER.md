@@ -17,7 +17,8 @@ gone from `WasteCategory`, `battery` maps to a new E_WASTE category, and Room
 went to schema v6 for an `e_waste_count` column. The stale 0.7.0 labels
 (`plastic_cup` and three more) came out of the mapping too -- they had kept
 `WasteCategoryTest` red on main since 2026-09-21. 322 unit tests pass;
-`Migration5To6Test` compiles and has never run on a device.
+`Migration5To6Test` compiles and has never run on a device. (It ran, and
+passed, on the emulator on 2026-10-12; see "On-device" below.)
 
 The rest of this header is from 2026-09-23 and still true.
 
@@ -1372,14 +1373,24 @@ fetched, with that number in hand.
 
 `docs/hardware-requirements.md` names the reference device (POCO F6, Snapdragon
 8s Gen 3) and records inference at ~15 FPS against NFR2 — met, with no margin.
-Still open there: the preview rate, a sustained run to expose thermal
-throttling, and a latency figure for *this* model. ADR 0004's 7.32 → 8.38 ms is
-a desktop CPU through XNNPACK.
 
-`connectedDebugAndroidTest` has never run. It is the cheapest route to a real
-number, since it already loads the shipped model, and with three weeks left it
-is the one thing that could still surprise the final demo. The Android side is
-the teammates' now, but the model it would measure is this one.
+**This model now has a latency figure from that device** (2026-10-12): one
+`detect()` call takes 36 ms at the median and 43 ms at p99, a little over half
+of the 66.7 ms that 15 FPS allows; loading the model and the first call cost
+245 ms together. `docs/benchmarks/on-device-latency.md` has the record and how
+to repeat it (`InferenceLatencyBenchmark`, an instrumented test run through
+`adb shell am instrument`). ADR 0004's 7.32 → 8.38 ms is a desktop CPU through
+XNNPACK and is not comparable.
+
+Read it as a clean-room number: one 12-second run, debug build, CPU with four
+threads, no camera running beside it. Still open: the preview rate, a
+sustained run to expose thermal throttling, a release build, and the GPU
+delegate.
+
+The instrumented data tests (DAOs, the scan ledger, every Room migration) also
+ran for the first time that day, on the `Pixel_9` emulator. The camera and
+anything that needs a signed-in account still have only unit tests behind
+them.
 
 ### 7. `fruit` and `food_waste` — closed 2026-09-26: set aside
 

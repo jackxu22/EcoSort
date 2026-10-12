@@ -33,8 +33,8 @@ not to produce numbers.
 | ID | Requirement | Status |
 |----|-------------|--------|
 | NFR1 | Accuracy: ≥0.85 mAP@50 on the held-out test set | **0.880** by ultralytics' standard protocol, **0.811** as the app runs the shipped model — all 10 classes. Clears the bar by the first, misses it by the second, on a test set that is not the one the bar was written against; read NFR1 below before quoting either |
-| NFR2 | Performance: ≥30 FPS camera preview with ≥15 FPS inference (frame-skip) on the reference device | inference **~15 FPS, met**; preview rate not measured |
-| NFR3 | Responsiveness: ≤3 s from app launch to first inference | not measured |
+| NFR2 | Performance: ≥30 FPS camera preview with ≥15 FPS inference (frame-skip) on the reference device | inference **~15 FPS, met**; one `detect()` call measured at **36 ms** median against the 66.7 ms that allows; preview rate not measured |
+| NFR3 | Responsiveness: ≤3 s from app launch to first inference | not measured end to end; the detector's share is **245 ms** |
 
 NFR2 and NFR3 are carried over unchanged as a **floor**. The reference device is
 faster than the one originally named, so these thresholds are provisional: once
@@ -70,6 +70,41 @@ the team because `WasteImageAnalyzer` is not this ticket's code:
 Still outstanding here: a **sustained** run. Thermal throttling appears after
 minutes, not seconds, so a short look cannot show it. Hold the camera open for
 several minutes and record whether ~15 survives.
+
+### NFR2, per-frame latency — 36 ms median, 43 ms p99
+
+Measured 2026-10-12 on the reference device with the current model
+(`yolo26n_320-9`), by `InferenceLatencyBenchmark`. Full record, conditions and
+what it leaves out: [benchmarks/on-device-latency.md](benchmarks/on-device-latency.md).
+
+| | ms |
+|---|---|
+| one `detect()` call, median | 35.91 |
+| p90 / p99 | 39.48 / 42.58 |
+| min / max of 300 | 32.27 / 48.22 |
+| budget at 15 FPS | 66.7 |
+| budget at 30 FPS | 33.3 |
+
+This is the headroom the ~15 FPS readout above could not show. The detector
+uses a little over half of the 15 FPS budget, so under these conditions the
+phone is not what holds the rate at 15 — the sampler is.
+
+It also bears on the sampling question: **analysing every frame does not fit
+as measured.** A call takes longer than the 33.3 ms between frames at 30 FPS,
+so `analyseEveryNthFrame = 1` would land near 27 FPS at best, not 30. The miss
+is under 3 ms at the median; a release build or the GPU delegate might close
+it, and neither has been measured.
+
+Read it as a floor on latency, not as the in-app figure. It is one 12-second
+run on a debug build with no camera pipeline running beside it, on the CPU with
+four threads.
+
+### NFR3, the detector's share — 245 ms
+
+From the same run: loading the model takes 33 ms and the first call after
+loading 212 ms, against a 3 s budget from launch to first inference. Process
+start, the camera opening and the first frame arriving are not in that figure
+and are still unmeasured.
 
 ### NFR2, preview rate — not measured
 
@@ -157,10 +192,14 @@ NNAPI is deprecated as of Android 15, and this device does not advertise
 3. Measure the preview frame rate (NFR2's other half) in
    `WasteImageAnalyzer.analyze()`. The inference readout is in place.
 4. Run a sustained (multi-minute) NFR2 measurement to expose thermal throttling.
-5. Decide the sampling rate: keep the ceiling at 15, or lift it to 30.
-6. Instrument launch-to-first-inference for NFR3.
-7. Re-measure latency on device. The only figure on record (ADR 0004: 7.32 →
-   8.38 ms) is a desktop CPU through XNNPACK and is not a budget.
+5. Decide the sampling rate: keep the ceiling at 15, or analyse every frame.
+   As measured above a call takes 36 ms, so every frame would reach about 27
+   FPS at best rather than 30.
+6. Instrument launch-to-first-inference for NFR3. The detector's 245 ms is
+   known; the rest is not.
+7. ~~Re-measure latency on device.~~ Done 2026-10-12, see "per-frame latency"
+   above. Still to do on the same instrument: a release build, and the GPU
+   delegate the note above says to target.
 
 ## Reproducing the device inventory
 
