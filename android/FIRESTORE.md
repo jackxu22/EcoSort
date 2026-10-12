@@ -16,11 +16,13 @@ existed at the time. Retries and indexes cannot fix this rejection.
   device-local guest identity (which has no Firebase session at all). No
   client can write it -- it's populated out of band by whatever curates the
   question set, never by the app.
-- `daily_quiz_leaderboard/{dateKey_uid}` requires sign-in to read; list
-  queries must specify a limit of at most 50. A player can only create or
-  update their own row, and the document id must match its own `date_key` and
-  `user_id` -- there is no personal-best gate, since there's exactly one
-  attempt worth showing per day and every completed run overwrites it.
+- `daily_quiz_leaderboard/{dateKey_uid}` is readable by anyone, signed in or
+  not -- a guest can play the quiz, so they can see the board; list queries
+  must specify a limit of at most 350 (the Weekly ranking's own query).
+  Writing needs a session: a player can only create or update their own row,
+  and the document id must match its own `date_key` and `user_id` -- there is
+  no personal-best gate, since there's exactly one attempt worth showing per
+  day and every completed run overwrites it.
 - `recycle_points/{id}` (the Map tab, `ui/map/`): an `approved` point is
   readable by anyone, like the Daily Quiz. A `pending` point is readable only
   by its author (`created_by`). List queries must filter on one of those two
@@ -34,8 +36,8 @@ existed at the time. Retries and indexes cannot fix this rejection.
   collections are denied.
 
 Scores are client-submitted; ownership/type validation is not server-side
-anti-cheat validation. Signed-out users must sign in or choose Continue as
-Guest to appear on the leaderboard, though they can still play.
+anti-cheat validation. Signed-out users can play and can read the leaderboard,
+but must sign in or choose Continue as Guest to appear on it.
 
 The Multi-Sort Challenge's `leaderboard/{uid}` collection and its rules have
 been retired along with the feature; nothing in the current `firestore.rules`

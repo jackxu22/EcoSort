@@ -51,14 +51,20 @@ test('signed-in players can read todays leaderboard', async () => {
   await assertSucceeds(getDocs(query(collection(bob, 'daily_quiz_leaderboard'),
     where('date_key', '==', '2026-09-29'), orderBy('score', 'desc'), limit(50))));
 });
-test('signed-out clients cannot read the leaderboard', async () => {
+test('signed-out guests can read the leaderboard but cannot post to it', async () => {
   const db = env.unauthenticatedContext().firestore();
-  await assertFails(getDocs(query(collection(db, 'daily_quiz_leaderboard'), limit(50))));
+  await assertSucceeds(getDoc(doc(db, 'daily_quiz_leaderboard/2026-09-29_alice')));
+  await assertSucceeds(getDocs(query(collection(db, 'daily_quiz_leaderboard'),
+    where('date_key', '==', '2026-09-29'), orderBy('score', 'desc'), limit(50))));
+  await assertFails(getDocs(collection(db, 'daily_quiz_leaderboard')));
+  await assertFails(setDoc(doc(db, 'daily_quiz_leaderboard/2026-09-29_guest'), dailyQuizScore('guest')));
 });
 test('unbounded and oversized leaderboard queries are denied', async () => {
   const bob = env.authenticatedContext('bob').firestore();
   await assertFails(getDocs(collection(bob, 'daily_quiz_leaderboard')));
-  await assertFails(getDocs(query(collection(bob, 'daily_quiz_leaderboard'), limit(51))));
+  // 350 is the Weekly ranking's own query, the largest the app sends.
+  await assertSucceeds(getDocs(query(collection(bob, 'daily_quiz_leaderboard'), limit(350))));
+  await assertFails(getDocs(query(collection(bob, 'daily_quiz_leaderboard'), limit(351))));
 });
 test('owners can read and write all current private sync paths', async () => {
   const db = env.authenticatedContext('alice').firestore();
@@ -125,13 +131,13 @@ test('a recycle point query that could return pending rows, or is unbounded, is 
   await assertFails(getDocs(query(collection(bob, 'recycle_points'),
     where('status', '==', 'approved'), limit(201))));
 });
+// A point a moderator set back to 'pending' in the console to hide it.
 test('a pending point is visible to its author and nobody else', async () => {
   const alice = env.authenticatedContext('alice', password).firestore();
   await assertSucceeds(getDoc(doc(alice, 'recycle_points/alice_pending')));
   await assertSucceeds(getDocs(query(collection(alice, 'recycle_points'),
     where('created_by', '==', 'alice'), limit(200))));
   const bob = env.authenticatedContext('bob', password).firestore();
-// A point a moderator set back to 'pending' in the console to hide it.
   await assertFails(getDoc(doc(bob, 'recycle_points/alice_pending')));
   await assertFails(getDocs(query(collection(bob, 'recycle_points'),
     where('created_by', '==', 'alice'), limit(200))));
@@ -140,13 +146,13 @@ test('a pending point is visible to its author and nobody else', async () => {
 test('a signed-in account can submit a community point that everyone sees at once', async () => {
   const bob = env.authenticatedContext('bob', password).firestore();
   await assertSucceeds(setDoc(doc(bob, 'recycle_points/bob_new'), submission('bob')));
+  await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), 'recycle_points/bob_new')));
 });
 test('guests, anonymous sessions and impersonators cannot submit points', async () => {
   await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), 'recycle_points/x1'), submission('nobody')));
   const anon = env.authenticatedContext('anon', anonymous).firestore();
   await assertFails(setDoc(doc(anon, 'recycle_points/x2'), submission('anon')));
   const bob = env.authenticatedContext('bob', password).firestore();
-  await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), 'recycle_points/bob_new')));
   await assertFails(setDoc(doc(bob, 'recycle_points/x3'), submission('alice')));
 });
 test('a submission cannot be filed hidden or break the field contract', async () => {
