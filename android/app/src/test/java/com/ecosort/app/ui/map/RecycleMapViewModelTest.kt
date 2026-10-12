@@ -338,4 +338,19 @@ class RecycleMapViewModelTest {
             Locale.setDefault(original)
         }
     }
+
+    /** However many times the map has been panned round the world, either way. */
+    @Test
+    fun wrapLongitudeAlwaysLandsInsideTheValidRange() {
+        assertEquals(101.6, 101.6.wrapLongitude(), 1e-9)
+        assertEquals(-170.0, 190.0.wrapLongitude(), 1e-9)
+        assertEquals(170.0, (-190.0).wrapLongitude(), 1e-9)
+        assertEquals(20.0, (-700.0).wrapLongitude(), 1e-9)
+        assertEquals(-20.0, 700.0.wrapLongitude(), 1e-9)
+        assertEquals(-180.0, 180.0.wrapLongitude(), 1e-9)
+        for (longitude in -2000..2000 step 37) {
+            // Constructing it is the assertion: GeoCoordinate rejects anything out of range.
+            GeoCoordinate(0.0, longitude.toDouble().wrapLongitude())
+        }
+    }
 }

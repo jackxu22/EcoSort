@@ -112,7 +112,9 @@ fun RecycleMapView(
                 mapLibreMap.addOnCameraIdleListener {
                     val target = mapLibreMap.cameraPosition.target ?: return@addOnCameraIdleListener
                     val corner = mapLibreMap.projection.visibleRegion.farRight ?: return@addOnCameraIdleListener
-                    val center = GeoCoordinate(target.latitude, target.longitude.wrapLongitude())
+                    // A throw in here is a crash: this runs on the map's own callback.
+                    if (!target.latitude.isFinite() || !target.longitude.isFinite()) return@addOnCameraIdleListener
+                    val center = GeoCoordinate(target.latitude.coerceIn(-90.0, 90.0), target.longitude.wrapLongitude())
                     currentOnCameraIdle(center, target.distanceTo(corner))
                 }
                 map = mapLibreMap
@@ -181,7 +183,15 @@ fun RecycleMapView(
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-private fun Double.wrapLongitude(): Double = ((this + 540.0) % 360.0) - 180.0
+/**
+ * Folds a longitude into `[-180, 180)`. MapLibre does not wrap the camera's
+ * own: panning on past the antimeridian keeps counting, so after enough laps
+ * of a zoomed-out map it can be any multiple of 360 away. The inner `%` is
+ * what makes that safe in both directions -- Kotlin's keeps the sign of the
+ * dividend, so without it anything below -540 came out below -180, which
+ * [GeoCoordinate] rejects.
+ */
+internal fun Double.wrapLongitude(): Double = ((this % 360.0) + 540.0) % 360.0 - 180.0
 
 private fun pointsLayer() = CircleLayer(POINTS_LAYER, POINTS_SOURCE).withProperties(
     circleColor(
