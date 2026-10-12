@@ -30,6 +30,7 @@ import com.ecosort.app.data.remote.FirestoreSyncApi
 import com.ecosort.app.data.remote.GuestIdentityStore
 import com.ecosort.app.data.sync.DefaultSyncEngine
 import com.ecosort.app.data.sync.NoOpSyncScheduler
+import com.ecosort.app.data.sync.SharedPreferencesRestoreLog
 import com.ecosort.app.data.sync.SyncApi
 import com.ecosort.app.data.sync.SyncEngine
 import com.ecosort.app.data.sync.SyncScheduler
@@ -141,6 +142,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             ledger = scanLedger,
             syncScheduler = syncScheduler,
             identityProvider = userIdentityProvider,
+            syncApi = syncApi,
         )
     }
 
@@ -189,6 +191,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             scanRecordDao = database.scanRecordDao(),
             dailyStatsDao = database.dailyStatsDao(),
             userStateDao = database.userStateDao(),
+            restoreLog = SharedPreferencesRestoreLog(appContext),
         )
     }
 

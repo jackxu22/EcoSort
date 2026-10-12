@@ -102,6 +102,24 @@ downstream-then-upstream. That order is what makes two devices converge instead
 of ping-pong: pulling folds the other device's totals into the local rows, and
 pushing afterwards sends the *merged* numbers up.
 
+**The first sync on an install is a restore.** Every later run reconciles the
+profile and the last thirty days; the first one for an account on an install
+(`RestoreLog`, kept in preferences so an uninstall resets it) also pulls every
+stored day and the newest 500 scans, so a reinstall or a second phone shows the
+History its totals describe. Restored scans are inserted directly and flagged
+synced: they were counted when they were made, and the XP and day totals they
+earned arrive with the profile and the day rows, so they never go through the
+ledger.
+
+**A scan's cloud document is keyed by the scan, not by its row.**
+`ScanRecord.syncKey` is its capture time, label and confidence -- the fields
+that survive the round trip -- so an upload, the restore of it elsewhere and
+its deletion all name the same document. The local row id was the key before,
+and it restarts at 1 on every install, which let a reinstall overwrite the
+history it had just lost. Deleting or undoing a scan asks the cloud to drop its
+copy too (`SyncApi.requestScanDeletion`, not awaited; Firestore queues it
+offline), or the next restore would bring it back.
+
 **Conflict resolution is a per-field maximum**, on both `UserState` and
 `DailyStats`. Every stored number is a lifetime or per-day cumulative total, so
 the larger value is the copy that had seen more; summing would double-count the

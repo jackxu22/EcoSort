@@ -17,8 +17,19 @@ interface ScanRecordDao {
     @Insert
     suspend fun insert(record: ScanRecordEntity): Long
 
+    /** For rows restored from the cloud, which arrive a few hundred at a time. */
+    @Insert
+    suspend fun insertAll(records: List<ScanRecordEntity>)
+
+    @Query("SELECT * FROM scan_records WHERE id = :id")
+    suspend fun getById(id: Long): ScanRecordEntity?
+
     @Query("SELECT * FROM scan_records WHERE user_id = :userId ORDER BY captured_at DESC")
     fun observeAll(userId: String): Flow<List<ScanRecordEntity>>
+
+    /** One-shot counterpart of [observeAll], for callers already off the main thread. */
+    @Query("SELECT * FROM scan_records WHERE user_id = :userId ORDER BY captured_at DESC")
+    suspend fun getAll(userId: String): List<ScanRecordEntity>
 
     /**
      * [userId]'s scans captured at or after [fromEpochMs], newest first

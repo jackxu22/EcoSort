@@ -1,7 +1,9 @@
 package com.ecosort.app.data
 
 import com.ecosort.app.data.local.ScanRecordDao
+import com.ecosort.app.data.sync.SyncApi
 import com.ecosort.app.data.sync.SyncScheduler
+import com.ecosort.app.data.sync.UserIdentity
 import com.ecosort.app.data.sync.UserIdentityProvider
 import com.ecosort.app.model.ScanRecord
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +30,7 @@ class RoomScanHistoryRepository(
     private val ledger: ScanLedger,
     private val syncScheduler: SyncScheduler,
     private val identityProvider: UserIdentityProvider,
+    private val syncApi: SyncApi,
 ) : ScanHistoryRepository {
 
     override val records: Flow<List<ScanRecord>> =
@@ -66,19 +69,34 @@ class RoomScanHistoryRepository(
      * delegates to [ScanLedger.unrecordScanTransaction] so the row, the day's
      * counters and the profile are folded back out together, the same way
      * [record] folds them in.
+     *
+     * The upload [record] asked for may already have run inside those five
+     * seconds, so the cloud copy is withdrawn too.
      */
-    override suspend fun undo(scan: ScanRecord) = ledger.unrecordScanTransaction(scan)
+    override suspend fun undo(scan: ScanRecord) {
+        ledger.unrecordScanTransaction(scan)
+        forgetInCloud(scan)
+    }
 
     /**
-     * Local-only delete.
+     * Deletes the row here and asks for its cloud copy to go with it.
      *
-     * The cloud copy is deliberately left in place: propagating a deletion needs
-     * a tombstone (a `deleted` flag kept in sync and honoured on the way back
-     * down), and without one a "delete" that removed the document remotely would
-     * be undone by the next device that still had the row. Nothing in the
-     * downstream path pulls scan history, so the row does not reappear here.
+     * Both halves are needed now that an install's first sync restores scan
+     * history: a document left behind would bring the scan back on the next
+     * reinstall, or on a second phone. The local delete does not wait for the
+     * cloud one, which is queued and sent whenever there is a connection.
      */
-    override suspend fun delete(id: Long) = dao.deleteById(id)
+    override suspend fun delete(id: Long) {
+        val row = dao.getById(id) ?: return
+        dao.deleteById(id)
+        forgetInCloud(row.toModel())
+    }
+
+    /** A guest's scans were never uploaded, so there is nothing to withdraw. */
+    private suspend fun forgetInCloud(scan: ScanRecord) {
+        val identity = identityProvider.currentIdentity()
+        if (identity is UserIdentity.Firebase) syncApi.requestScanDeletion(identity.id, scan)
+    }
 
     /** The current user's history only; anyone else's rows on this device stay. */
     override suspend fun deleteAll() = dao.deleteAll(identityProvider.currentIdentity().id)

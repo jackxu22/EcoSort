@@ -248,6 +248,47 @@ class ScanRecordDaoTest {
         assertEquals(2, dao.observeCount(OTHER_UID).first())
     }
 
+    // --- restoring history from the cloud -------------------------------------
+
+    /**
+     * Restored rows arrive without an id and already flagged as uploaded: they
+     * get ids of their own, and the sync engine must not send them back.
+     */
+    @Test
+    fun insertAll_assignsIdsAndKeepsTheSyncFlagItWasGiven() = runTest {
+        val existing = dao.insert(entity("paper", capturedAt = 5_000))
+
+        dao.insertAll(
+            listOf(
+                entity("plastic", capturedAt = 1_000, isSynced = true),
+                entity("glass", capturedAt = 2_000, isSynced = true),
+            )
+        )
+
+        val rows = dao.getAll(UID)
+        assertEquals(listOf("paper", "glass", "plastic"), rows.map { it.label })
+        assertEquals(3, rows.map { it.id }.toSet().size)
+        assertTrue(rows.all { it.id >= existing })
+        assertEquals(listOf("paper"), dao.getUnsyncedRecords(UID, 50).map { it.label })
+    }
+
+    @Test
+    fun getAll_returnsOneOwnersRowsNewestFirst() = runTest {
+        dao.insert(entity("oldest", capturedAt = 1_000))
+        dao.insert(entity("newest", capturedAt = 3_000))
+        dao.insert(entity("other", capturedAt = 2_000, userId = OTHER_UID))
+
+        assertEquals(listOf("newest", "oldest"), dao.getAll(UID).map { it.label })
+    }
+
+    @Test
+    fun getById_findsTheRowOrNothing() = runTest {
+        val id = dao.insert(entity("plastic", capturedAt = 1_000))
+
+        assertEquals("plastic", dao.getById(id)!!.label)
+        assertEquals(null, dao.getById(id + 1))
+    }
+
     @Test
     fun deleteAll_removesOnlyTheOwnersRows() = runTest {
         dao.insert(entity("plastic", capturedAt = 1_000))

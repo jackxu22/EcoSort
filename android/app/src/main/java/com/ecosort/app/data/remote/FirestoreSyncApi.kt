@@ -1,9 +1,12 @@
 package com.ecosort.app.data.remote
 
+import android.util.Log
 import com.ecosort.app.data.sync.SyncApi
 import com.ecosort.app.data.sync.SyncApiException
 import com.ecosort.app.data.sync.UploadBatch
+import com.ecosort.app.data.sync.syncKey
 import com.ecosort.app.model.DailyStats
+import com.ecosort.app.model.ScanMode
 import com.ecosort.app.model.ScanRecord
 import com.ecosort.app.model.UserState
 import com.google.android.gms.tasks.Task
@@ -13,13 +16,14 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.WriteBatch
+import java.time.Instant
 import kotlinx.coroutines.tasks.await
 
 /**
  * The Firestore document layout behind [SyncApi].
  *
  * ```
- * users/{uid}/scan_history/{localRowId}   one document per saved scan
+ * users/{uid}/scan_history/{syncKey}      one document per saved scan
  * users/{uid}/profile/state               the single gamification profile
  * users/{uid}/daily_stats/{YYYY-MM-DD}    one document per local day
  * ```
@@ -32,14 +36,16 @@ import kotlinx.coroutines.tasks.await
  *   equal without a conversion step deciding what a sub-second difference
  *   means. The console shows a number instead of a date; the field name says
  *   `_ms` so that is not a surprise.
- * - **Scan documents are keyed by the local auto-increment row id.** It is the
- *   id the app already has, and it makes an upload idempotent: resending a row
- *   whose `is_synced` flag never got set overwrites the same document instead
- *   of adding a second copy. The trade-off is that two *different* devices can
- *   both have a row 42, so their histories collide in this collection. That is
- *   acceptable while the cloud copy is a profile-recovery mirror and scan
- *   history is never pulled back down; giving each scan a UUID of its own is
- *   the fix if downstream history sync is ever added.
+ * - **Scan documents are keyed by [syncKey]**, which is built from the scan
+ *   itself. An upload stays idempotent -- resending a row whose `is_synced`
+ *   flag never got set overwrites the same document instead of adding a second
+ *   copy -- and two installs can no longer collide. They were keyed by the
+ *   local auto-increment row id until scan history started being restored;
+ *   that id restarts at 1 with every install, so each reinstall overwrote the
+ *   oldest documents of the history before it. Documents written that way are
+ *   still in the collection under their numeric ids. Nothing rewrites them:
+ *   [fetchScans] reads the fields, not the id, and [requestScanDeletion] looks
+ *   them up by timestamp.
  *
  * Every write goes through [SetOptions.merge] so a partial document can never
  * erase a field this client did not send.
@@ -51,7 +57,7 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
 
         val writes: WriteBatch = firestore.batch()
         batch.scans.forEach { record ->
-            writes.set(scanDocument(userId, record.id), record.toDocument(), SetOptions.merge())
+            writes.set(scanDocument(userId, record), record.toDocument(), SetOptions.merge())
         }
         batch.userState?.let { state ->
             writes.set(profileDocument(userId), state.toDocument(), SetOptions.merge())
@@ -84,10 +90,50 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
         return snapshot.documents.mapNotNull { it.toDailyStats() }
     }
 
+    override suspend fun fetchScans(userId: String, limit: Int): List<ScanRecord> {
+        val snapshot = firestore.collection(scanHistoryPath(userId))
+            // One field, so the automatic single-field index serves it.
+            .orderBy(FIELD_CAPTURED_AT_MS, Query.Direction.DESCENDING)
+            .limit(limit.toLong())
+            .get()
+            .awaitSafely()
+        return snapshot.documents.mapNotNull { scanRecordFromFields(it.data.orEmpty()) }
+    }
+
+    /**
+     * Not awaited, on purpose: [SyncApi.requestScanDeletion] promises to return
+     * at once. Firestore keeps the delete in its own persistent write queue, so
+     * it survives being offline and the process dying before it is sent.
+     *
+     * The second half is for documents from before [syncKey], which sit under
+     * a numeric id nobody can derive any more. They are found by their
+     * timestamp instead, which needs a round trip, so that part only happens
+     * when the query can be answered.
+     */
+    override fun requestScanDeletion(userId: String, scan: ScanRecord) {
+        val keyed = scanDocument(userId, scan)
+        keyed.delete().addOnFailureListener { error ->
+            Log.w(TAG, "Could not delete the cloud copy of scan ${scan.syncKey}", error)
+        }
+        firestore.collection(scanHistoryPath(userId))
+            .whereEqualTo(FIELD_CAPTURED_AT_MS, scan.capturedAt.toEpochMilli())
+            .get()
+            .addOnSuccessListener { snapshot ->
+                snapshot.documents
+                    .filter { it.id != keyed.id && scanRecordFromFields(it.data.orEmpty())?.syncKey == scan.syncKey }
+                    .forEach { it.reference.delete() }
+            }
+            .addOnFailureListener { error ->
+                Log.w(TAG, "Could not look for an older cloud copy of scan ${scan.syncKey}", error)
+            }
+    }
+
     private fun userPath(userId: String) = "$COLLECTION_USERS/$userId"
 
-    private fun scanDocument(userId: String, recordId: Long) =
-        firestore.document("${userPath(userId)}/$COLLECTION_SCAN_HISTORY/$recordId")
+    private fun scanHistoryPath(userId: String) = "${userPath(userId)}/$COLLECTION_SCAN_HISTORY"
+
+    private fun scanDocument(userId: String, record: ScanRecord) =
+        firestore.document("${scanHistoryPath(userId)}/${scanDocumentId(record)}")
 
     private fun profileDocument(userId: String) =
         firestore.document("${userPath(userId)}/$COLLECTION_PROFILE/$DOCUMENT_STATE")
@@ -100,11 +146,14 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
     // --- document shapes -----------------------------------------------------
 
     private fun ScanRecord.toDocument(): Map<String, Any> = buildMap {
+        // The row id on the device that uploaded it. Kept for reading the
+        // console next to a phone; it identifies nothing anywhere else.
         put(FIELD_LOCAL_ID, id)
         put(FIELD_LABEL, label)
         put(FIELD_CONFIDENCE, confidence)
         put(FIELD_CAPTURED_AT_MS, capturedAt.toEpochMilli())
         put(FIELD_MODEL_VERSION, modelVersion)
+        put(FIELD_MODE, mode.name)
         // Absent rather than null for Quick Mode: a missing key and an explicit
         // null read back the same way here, but "never answered" stays visibly
         // different from "answered" in the console and in any future query.
@@ -192,7 +241,9 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
         )
     }
 
-    private companion object {
+    internal companion object {
+        private const val TAG = "EcoSort"
+
         const val COLLECTION_USERS = "users"
         const val COLLECTION_SCAN_HISTORY = "scan_history"
         const val COLLECTION_PROFILE = "profile"
@@ -205,6 +256,7 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
         const val FIELD_CAPTURED_AT_MS = "captured_at_ms"
         const val FIELD_MODEL_VERSION = "model_version"
         const val FIELD_CORRECTNESS = "correctness"
+        const val FIELD_MODE = "mode"
 
         const val FIELD_USER_ID = "user_id"
         const val FIELD_CURRENT_STREAK = "current_streak"
@@ -242,4 +294,37 @@ class FirestoreSyncApi(private val firestore: FirebaseFirestore) : SyncApi {
             FirebaseFirestoreException.Code.INTERNAL,
         )
     }
+}
+
+/**
+ * [syncKey] as a document id. A `/` would be read as a path separator;
+ * no label the model emits has one, but an id is the wrong place to
+ * find that out.
+ */
+internal fun scanDocumentId(record: ScanRecord): String = record.syncKey.replace('/', '_')
+
+/**
+ * Parses one scan document, or null when it lacks what a History row
+ * needs. Reads only the fields, so it serves documents under either
+ * id scheme.
+ *
+ * `mode` was not uploaded before scans were restored. Where it is
+ * missing, an answered quiz is the one thing that tells the two modes
+ * apart: only Learn Mode ever records a correctness.
+ */
+internal fun scanRecordFromFields(fields: Map<String, Any?>): ScanRecord? {
+    val label = (fields[FirestoreSyncApi.FIELD_LABEL] as? String)?.takeIf { it.isNotBlank() } ?: return null
+    val capturedAtMs = (fields[FirestoreSyncApi.FIELD_CAPTURED_AT_MS] as? Number)?.toLong() ?: return null
+    val correctness = fields[FirestoreSyncApi.FIELD_CORRECTNESS] as? Boolean
+    val mode = (fields[FirestoreSyncApi.FIELD_MODE] as? String)
+        ?.let { name -> ScanMode.entries.firstOrNull { it.name == name } }
+        ?: if (correctness != null) ScanMode.LEARN else ScanMode.QUICK
+    return ScanRecord(
+        label = label,
+        confidence = (fields[FirestoreSyncApi.FIELD_CONFIDENCE] as? Number)?.toFloat() ?: 0f,
+        capturedAt = Instant.ofEpochMilli(capturedAtMs),
+        modelVersion = fields[FirestoreSyncApi.FIELD_MODEL_VERSION] as? String ?: "",
+        mode = mode,
+        correctness = correctness,
+    )
 }

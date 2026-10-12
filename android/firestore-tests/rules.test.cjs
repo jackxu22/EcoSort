@@ -73,6 +73,19 @@ test('owners can read and write all current private sync paths', async () => {
     await assertSucceeds(getDoc(doc(db, `users/alice/${path}`)));
   }
 });
+// The three requests a History restore and a deleted scan make (FirestoreSyncApi).
+test('owners can list their newest scans, find one by timestamp, and delete it', async () => {
+  const db = env.authenticatedContext('alice').firestore();
+  const scans = collection(db, 'users/alice/scan_history');
+  await assertSucceeds(setDoc(doc(scans, '1773115200000-plastic_bottle-3f69d4fe'),
+    { label: 'plastic_bottle', captured_at_ms: 1773115200000, confidence: 0.9134 }));
+  await assertSucceeds(getDocs(query(scans, orderBy('captured_at_ms', 'desc'), limit(500))));
+  await assertSucceeds(getDocs(query(scans, where('captured_at_ms', '==', 1773115200000))));
+  await assertSucceeds(deleteDoc(doc(scans, '1773115200000-plastic_bottle-3f69d4fe')));
+  const bob = env.authenticatedContext('bob').firestore();
+  await assertFails(getDocs(query(collection(bob, 'users/alice/scan_history'),
+    orderBy('captured_at_ms', 'desc'), limit(500))));
+});
 test('other users cannot read or write private data', async () => {
   const db = env.authenticatedContext('bob').firestore();
   await assertFails(getDoc(doc(db, 'users/alice/profile/state')));

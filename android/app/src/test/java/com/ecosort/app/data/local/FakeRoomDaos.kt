@@ -35,8 +35,17 @@ class FakeScanRecordDao : ScanRecordDao {
         return id
     }
 
+    override suspend fun insertAll(records: List<ScanRecordEntity>) {
+        records.forEach { insert(it) }
+    }
+
+    override suspend fun getById(id: Long): ScanRecordEntity? = rows.value.firstOrNull { it.id == id }
+
     override fun observeAll(userId: String): Flow<List<ScanRecordEntity>> =
         rows.map { records -> records.ownedBy(userId).sortedByDescending { it.capturedAtEpochMs } }
+
+    override suspend fun getAll(userId: String): List<ScanRecordEntity> =
+        rows.value.ownedBy(userId).sortedByDescending { it.capturedAtEpochMs }
 
     override fun observeScansAfter(userId: String, fromEpochMs: Long?): Flow<List<ScanRecordEntity>> =
         rows.map { records ->
