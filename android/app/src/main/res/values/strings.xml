@@ -369,9 +369,9 @@
     <string name="recycle_map_directions">Directions</string>
     <!-- OpenStreetMap data is ODbL: this credit is required wherever the points are shown. -->
     <string name="recycle_map_attribution">Points © OpenStreetMap contributors (ODbL) and EcoSort users</string>
-    <string name="recycle_map_submitted">Thanks! Your point is pending review. Only you can see it until it\'s approved.</string>
+    <string name="recycle_map_submitted">Thanks! Your point is on the map for everyone now.</string>
     <string name="recycle_map_sign_in_title">Sign in to add points</string>
-    <string name="recycle_map_sign_in_body">New points are checked before everyone can see them, so they need an account behind them. Guest accounts can\'t add points.</string>
+    <string name="recycle_map_sign_in_body">New points show up on everyone\'s map straight away, so they need an account behind them. Guest accounts can\'t add points.</string>
     <string name="recycle_map_sign_in_action">Sign in</string>
     <string name="recycle_map_add_title">Add a recycling point</string>
     <string name="recycle_map_add_name">Name</string>
@@ -379,7 +379,7 @@
     <string name="recycle_map_add_accepts">What does it accept?</string>
     <string name="recycle_map_add_note">Note (optional)</string>
     <string name="recycle_map_add_note_hint">Where exactly, opening hours…</string>
-    <string name="recycle_map_add_review_notice">Your point stays pending until it\'s reviewed. Until then only you can see it.</string>
+    <string name="recycle_map_add_review_notice">Everyone will see this point as soon as you submit it, so check the details first.</string>
     <string name="recycle_map_add_submit">Submit</string>
     <string name="recycle_map_error_network">Couldn\'t reach the server. Check your connection.</string>
     <string name="recycle_map_error_denied">The server refused this request.</string>

@@ -100,7 +100,8 @@ class FirestoreRecyclePointRepository(
             location = draft.location,
             type = draft.type,
             acceptedCategories = draft.acceptedCategories - WasteCategory.UNKNOWN,
-            status = RecyclePointStatus.PENDING,
+            // Live at once; see RecyclePointStatus for how one is taken down.
+            status = RecyclePointStatus.APPROVED,
             source = RecyclePointSource.COMMUNITY,
             note = draft.note.trim(),
             createdBy = userId,

@@ -25,9 +25,10 @@ existed at the time. Retries and indexes cannot fix this rejection.
   readable by anyone, like the Daily Quiz. A `pending` point is readable only
   by its author (`created_by`). List queries must filter on one of those two
   and carry a limit of at most 200. Only a permanent account (not a guest,
-  not an anonymous session) can create a point, and only as `pending` /
+  not an anonymous session) can create a point, and only as `approved` /
   `community` with exactly the fields `FirestoreRecyclePointRepository`
-  writes. No client can update or delete a point -- approving one is a
+  writes -- a submission is on everyone's map at once, with no review step.
+  No client can update or delete a point -- hiding or removing one is a
   console edit (see below).
 - Each user can read and write only their own `users/{uid}` subtree. Other
   collections are denied.
@@ -231,9 +232,14 @@ community rows. OSM data is ODbL; the Map tab carries the attribution line
 under the map, and the base map's own attribution sits behind its (i)
 button.
 
-**Approving a community point.** In the console, open
-`recycle_points/<id>` and change `status` from `pending` to `approved`.
-To reject one, delete the document. There is no in-app moderation screen.
+**Moderating a community point.** Submissions are written as `approved` and
+need no action to appear. To take one down, open `recycle_points/<id>` in the
+console and either change `status` to `pending` -- it disappears for everyone
+but its author, who sees it marked "Pending review", and changing it back
+restores it -- or delete the document. There is no in-app moderation screen.
+
+Points submitted before 2026-10-12, when new points still waited for a manual
+approval, are `pending` until someone changes them to `approved` the same way.
 
 **Base map.** Tiles come from OpenFreeMap's `liberty` style: no API key, no
 account, no billing. Google Maps would have needed a billing account, which

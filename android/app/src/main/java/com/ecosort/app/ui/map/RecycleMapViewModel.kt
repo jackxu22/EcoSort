@@ -92,8 +92,9 @@ data class RecycleMapUiState(
 }
 
 /**
- * The recycle map (2D): approved points around the user, their own pending
- * submissions, a category filter, "go to nearest", and submitting a new point.
+ * The recycle map (2D): approved points around the user, any of their own
+ * that are hidden, a category filter, "go to nearest", and submitting a new
+ * point.
  *
  * Turn-by-turn directions are not built here -- the screen hands the chosen
  * point to Google Maps (or a browser), which already does routing well.

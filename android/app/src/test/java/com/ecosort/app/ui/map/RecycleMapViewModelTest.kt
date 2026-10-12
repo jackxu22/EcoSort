@@ -275,7 +275,7 @@ class RecycleMapViewModelTest {
     }
 
     @Test
-    fun aSubmittedPointAppearsSelectedAndPendingAtOnce() {
+    fun aSubmittedPointAppearsSelectedAndApprovedAtOnce() {
         auth.setAuthenticated(alice)
         location.location = campus
         val vm = viewModel()
@@ -287,7 +287,7 @@ class RecycleMapViewModelTest {
         val state = vm.uiState.value
         val submitted = state.selectedPoint!!.point
         assertEquals(SubmissionState.Submitted(submitted.id), state.submission)
-        assertEquals(RecyclePointStatus.PENDING, submitted.status)
+        assertEquals(RecyclePointStatus.APPROVED, submitted.status)
         assertEquals("alice", repository.submissions.single().first)
         assertEquals(campus, state.cameraFocus?.target)
     }

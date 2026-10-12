@@ -128,7 +128,6 @@ class FirestoreRecyclePointRepositoryTest {
 
     @Test fun submissionFieldsAreExactlyTheKeysTheRulesAllow() {
         val point = FirestoreRecyclePointRepository.recyclePointFromFields("p", fields())!!.copy(
-            status = RecyclePointStatus.PENDING,
             source = RecyclePointSource.COMMUNITY,
             createdBy = "alice",
         )
@@ -143,7 +142,7 @@ class FirestoreRecyclePointRepositoryTest {
             ),
             written.keys,
         )
-        assertEquals("pending", written["status"])
+        assertEquals("approved", written["status"])
         assertEquals("community", written["source"])
         assertEquals(listOf("metal", "paper"), written["categories"])
         assertEquals(FieldValue.serverTimestamp(), written["created_at"])
@@ -198,7 +197,7 @@ class FirestoreRecyclePointRepositoryTest {
         }
     }
 
-    @Test fun submitWritesAPendingCommunityPointAndReturnsIt() = runTest {
+    @Test fun submitWritesAnApprovedCommunityPointAndReturnsIt() = runTest {
         val collection = mock(CollectionReference::class.java, RETURNS_SELF)
         `when`(firestore.collection("recycle_points")).thenReturn(collection)
         val newDocument = mock(DocumentReference::class.java)
@@ -220,7 +219,7 @@ class FirestoreRecyclePointRepositoryTest {
         assertEquals("auto-id", point.id)
         assertEquals("Block B bins", point.name)
         assertEquals("lobby", point.note)
-        assertEquals(RecyclePointStatus.PENDING, point.status)
+        assertEquals(RecyclePointStatus.APPROVED, point.status)
         assertEquals("alice", point.createdBy)
         @Suppress("UNCHECKED_CAST")
         val captor = ArgumentCaptor.forClass(Map::class.java) as ArgumentCaptor<Map<String, Any?>>
@@ -228,5 +227,7 @@ class FirestoreRecyclePointRepositoryTest {
         assertEquals("alice", captor.value["created_by"])
         assertEquals("Block B bins", captor.value["name"])
         assertEquals(listOf("glass"), captor.value["categories"])
+        // What the rules require of a create: no client can file a hidden point.
+        assertEquals("approved", captor.value["status"])
     }
 }

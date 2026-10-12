@@ -22,13 +22,12 @@ interface RecyclePointRepository {
      */
     suspend fun fetchNearby(center: GeoCoordinate, radiusMeters: Double): List<RecyclePoint>
 
-    /** Every point [userId] submitted, approved or still pending. */
+    /** Every point [userId] submitted, including any a moderator has hidden. */
     suspend fun fetchSubmittedBy(userId: String): List<RecyclePoint>
 
     /**
-     * Files [draft] as a pending community point attributed to [userId] and
-     * returns it as stored. It is visible to its author at once and to
-     * everyone else once approved.
+     * Files [draft] as a community point attributed to [userId] and returns
+     * it as stored. It is approved on arrival, so everyone sees it at once.
      */
     suspend fun submit(userId: String, draft: RecyclePointDraft): RecyclePoint
 }

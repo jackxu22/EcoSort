@@ -86,8 +86,8 @@ import kotlin.math.roundToInt
  *
  * OpenStreetMap lists only a few hundred recycling points for all of
  * Malaysia, so adding points is not an extra -- it is how the map becomes
- * useful. Submissions stay pending (visible to their author only) until
- * approved; see FIRESTORE.md.
+ * useful. A submission is on everyone's map as soon as it is sent; taking
+ * one down is a console edit, see FIRESTORE.md.
  *
  * [requestedCategory] is a Trashpedia guide's "Find where to recycle": the
  * tab opens filtered to that item's stream. It is applied once and then

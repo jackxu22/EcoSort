@@ -57,9 +57,11 @@ enum class RecyclePointType(val label: String) {
 }
 
 /**
- * Moderation state. A community submission starts [PENDING] and only its
- * author sees it until someone approves it in the Firebase console; that is
- * what keeps one user's typo -- or spam -- off everyone else's map.
+ * Moderation state. A community submission is [APPROVED] the moment it is
+ * written, so it is on everyone's map without anyone reviewing it first.
+ * [PENDING] is the way back out: setting a point to it in the Firebase console
+ * hides a typo -- or spam -- from everyone but its author. Rows submitted
+ * while new points still waited for review are [PENDING] too.
  */
 enum class RecyclePointStatus(val label: String) {
     APPROVED("approved"),

@@ -105,7 +105,7 @@ const { serverTimestamp, updateDoc, deleteDoc } = require('firebase/firestore');
 
 const submission = (uid, overrides = {}) => ({
   name: 'Block B lobby bins', latitude: 3.0640, longitude: 101.6007, geohash: 'w281rvzxyz',
-  type: 'bin', categories: ['paper', 'plastic'], status: 'pending', source: 'community',
+  type: 'bin', categories: ['paper', 'plastic'], status: 'approved', source: 'community',
   note: '', created_by: uid, created_at: serverTimestamp(), ...overrides,
 });
 const password = { firebase: { sign_in_provider: 'password' } };
@@ -131,12 +131,13 @@ test('a pending point is visible to its author and nobody else', async () => {
   await assertSucceeds(getDocs(query(collection(alice, 'recycle_points'),
     where('created_by', '==', 'alice'), limit(200))));
   const bob = env.authenticatedContext('bob', password).firestore();
+// A point a moderator set back to 'pending' in the console to hide it.
   await assertFails(getDoc(doc(bob, 'recycle_points/alice_pending')));
   await assertFails(getDocs(query(collection(bob, 'recycle_points'),
     where('created_by', '==', 'alice'), limit(200))));
   await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'recycle_points/alice_pending')));
 });
-test('a signed-in account can submit a pending community point', async () => {
+test('a signed-in account can submit a community point that everyone sees at once', async () => {
   const bob = env.authenticatedContext('bob', password).firestore();
   await assertSucceeds(setDoc(doc(bob, 'recycle_points/bob_new'), submission('bob')));
 });
@@ -145,12 +146,13 @@ test('guests, anonymous sessions and impersonators cannot submit points', async 
   const anon = env.authenticatedContext('anon', anonymous).firestore();
   await assertFails(setDoc(doc(anon, 'recycle_points/x2'), submission('anon')));
   const bob = env.authenticatedContext('bob', password).firestore();
+  await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), 'recycle_points/bob_new')));
   await assertFails(setDoc(doc(bob, 'recycle_points/x3'), submission('alice')));
 });
-test('a submission cannot approve itself or break the field contract', async () => {
+test('a submission cannot be filed hidden or break the field contract', async () => {
   const bob = env.authenticatedContext('bob', password).firestore();
   const bad = [
-    { status: 'approved' },
+    { status: 'pending' },
     { source: 'osm' },
     { type: 'landfill' },
     { categories: [] },
@@ -169,7 +171,7 @@ test('a submission cannot approve itself or break the field contract', async () 
   const { geohash, ...withoutGeohash } = submission('bob');
   await assertFails(setDoc(doc(bob, 'recycle_points/bad_missing'), withoutGeohash));
 });
-test('clients cannot edit, approve or delete any recycle point', async () => {
+test('clients cannot edit, unhide or delete any recycle point', async () => {
   const alice = env.authenticatedContext('alice', password).firestore();
   await assertFails(updateDoc(doc(alice, 'recycle_points/alice_pending'), { status: 'approved' }));
   await assertFails(deleteDoc(doc(alice, 'recycle_points/alice_pending')));

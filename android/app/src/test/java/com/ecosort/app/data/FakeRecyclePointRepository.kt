@@ -55,7 +55,7 @@ class FakeRecyclePointRepository : RecyclePointRepository {
             location = draft.location,
             type = draft.type,
             acceptedCategories = draft.acceptedCategories,
-            status = RecyclePointStatus.PENDING,
+            status = RecyclePointStatus.APPROVED,
             source = RecyclePointSource.COMMUNITY,
             note = draft.note.trim(),
             createdBy = userId,
