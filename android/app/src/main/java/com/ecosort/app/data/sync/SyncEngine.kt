@@ -93,6 +93,10 @@ class DefaultSyncEngine(
         val identity = identityProvider.currentIdentity()
         if (identity !is UserIdentity.Firebase) return SyncOutcome.SkippedSignedOut
 
+        // From here on only this user's rows are read or written. The device
+        // may hold another account's scans, some of them never uploaded; they
+        // are that account's to sync, the next time it is the one signed in.
+
         return try {
             val download = download(identity.id)
             val upload = upload(identity.id, batchLimit, download)
@@ -162,7 +166,7 @@ class DefaultSyncEngine(
         val endDate = DailyStats.todayKey(zone, clock)
         val startDate = DailyStats.keyDaysBefore(endDate, SyncEngine.DOWNLOAD_WINDOW_DAYS - 1)
         val remoteDays = syncApi.fetchDailyStats(userId, startDate, endDate).associateBy { it.date }
-        val localDays = dailyStatsDao.getRange(startDate, endDate).associateBy { it.date }
+        val localDays = dailyStatsDao.getRange(userId, startDate, endDate).associateBy { it.date }
 
         // Every day either side knows about, joined. A day only one side has is
         // the interesting case: the cloud missing it means this device is the
@@ -178,7 +182,7 @@ class DefaultSyncEngine(
                 else -> local.mergedWith(remote)
             }
             if (merged != remote) aheadDates += date
-            if (merged != local) dailyStatsDao.upsert(merged.toEntity())
+            if (merged != local) dailyStatsDao.upsert(merged.toEntity(userId))
         }
 
         return Download(
@@ -199,7 +203,7 @@ class DefaultSyncEngine(
      * without touching `scan_records` at all.
      */
     private suspend fun upload(userId: String, batchLimit: Int, download: Download): Upload {
-        val pending = scanRecordDao.getUnsyncedRecords(batchLimit)
+        val pending = scanRecordDao.getUnsyncedRecords(userId, batchLimit)
         // Worth a round trip only when the cloud is missing something: scans in
         // the backlog, a profile that disagrees with the copy up there, or a day
         // this device just merged ahead of it.
@@ -211,7 +215,7 @@ class DefaultSyncEngine(
         // goes up rather than the stale local one.
         val state = userStateDao.getUserState(userId)?.toModel()
         val dates = (touchedDates(pending) + download.aheadDates).distinct()
-        val days = dates.mapNotNull { date -> dailyStatsDao.getByDate(date)?.toModel() }
+        val days = dates.mapNotNull { date -> dailyStatsDao.getByDate(userId, date)?.toModel() }
         val batch = UploadBatch(
             scans = pending.map { it.toModel() },
             userState = state,

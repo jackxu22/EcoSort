@@ -2,8 +2,11 @@ package com.ecosort.app.data
 
 import com.ecosort.app.data.local.ScanRecordDao
 import com.ecosort.app.data.sync.SyncScheduler
+import com.ecosort.app.data.sync.UserIdentityProvider
 import com.ecosort.app.model.ScanRecord
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 /**
@@ -15,23 +18,38 @@ import kotlinx.coroutines.flow.map
  * durable on the device. Uploading is a *request* to WorkManager made after
  * that, never part of the write path, so a scan saved in a basement with no
  * signal is exactly as saved as one made on wifi.
+ *
+ * Every read is the current user's history and follows the session: signing
+ * out or switching account swaps the rows on screen instead of leaving the
+ * previous account's scans under the new one's name.
  */
 class RoomScanHistoryRepository(
     private val dao: ScanRecordDao,
     private val ledger: ScanLedger,
     private val syncScheduler: SyncScheduler,
+    private val identityProvider: UserIdentityProvider,
 ) : ScanHistoryRepository {
 
     override val records: Flow<List<ScanRecord>> =
-        dao.observeAll().map { entities -> entities.map { it.toModel() } }
+        forCurrentUser { userId -> dao.observeAll(userId) }.map { entities -> entities.map { it.toModel() } }
 
     override fun observeRecords(fromEpochMs: Long?): Flow<List<ScanRecord>> =
-        dao.observeScansAfter(fromEpochMs).map { entities -> entities.map { it.toModel() } }
+        forCurrentUser { userId -> dao.observeScansAfter(userId, fromEpochMs) }
+            .map { entities -> entities.map { it.toModel() } }
 
-    override val totalRecordCount: Flow<Int> = dao.observeCount()
+    override val totalRecordCount: Flow<Int> = forCurrentUser { userId -> dao.observeCount(userId) }
 
     override val labelCounts: Flow<Map<String, Int>> =
-        dao.observeLabelCounts().map { rows -> rows.associate { it.label to it.count } }
+        forCurrentUser { userId -> dao.observeLabelCounts(userId) }
+            .map { rows -> rows.associate { it.label to it.count } }
+
+    /**
+     * Follows the identity, then the query behind it; `flatMapLatest` cancels
+     * the previous user's query the moment the session changes.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> forCurrentUser(query: (userId: String) -> Flow<T>): Flow<T> =
+        identityProvider.observeIdentity().flatMapLatest { identity -> query(identity.id) }
 
     override suspend fun record(scan: ScanRecord): Long {
         val id = ledger.recordScanTransaction(scan)
@@ -62,5 +80,6 @@ class RoomScanHistoryRepository(
      */
     override suspend fun delete(id: Long) = dao.deleteById(id)
 
-    override suspend fun deleteAll() = dao.deleteAll()
+    /** The current user's history only; anyone else's rows on this device stay. */
+    override suspend fun deleteAll() = dao.deleteAll(identityProvider.currentIdentity().id)
 }

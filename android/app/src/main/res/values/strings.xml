@@ -278,7 +278,7 @@
          confirmation exists because signing out is not undoable from the
          screen that offers it. -->
     <string name="auth_sign_out_confirm_title">Sign out?</string>
-    <string name="auth_sign_out_confirm_body">Your scans stay on this device. Sign in again to keep backing them up.</string>
+    <string name="auth_sign_out_confirm_body">Your scans and progress stay saved with this account and come back when you sign in again. Until then this device starts fresh as a guest.</string>
     <string name="auth_sign_out_confirm">Sign Out</string>
     <string name="auth_sign_out_cancel">Cancel</string>
     <string name="auth_guest_tag">Guest Account</string>

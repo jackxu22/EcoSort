@@ -73,8 +73,8 @@ class RoomScanLedger(
 
         return database.withTransaction {
             // isSynced defaults to false, so the sync engine picks the row up.
-            val rowId = scanRecordDao.insert(scan.toEntity())
-            accumulateDay(date, category, scan.correctness)
+            val rowId = scanRecordDao.insert(scan.toEntity(userId))
+            accumulateDay(userId, date, category, scan.correctness)
             val previousProfile = accumulateProfile(userId, category, scan.correctness, capturedAtEpochMs)
             synchronized(pendingReceipts) { pendingReceipts[rowId] = previousProfile }
             rowId
@@ -94,7 +94,7 @@ class RoomScanLedger(
 
         database.withTransaction {
             scanRecordDao.deleteById(scan.id)
-            reverseDay(date, category, scan.correctness)
+            reverseDay(userId, date, category, scan.correctness)
             if (previousProfile != null) {
                 reverseProfile(userId, category, scan.correctness, capturedAtEpochMs, previousProfile)
             }
@@ -117,12 +117,14 @@ class RoomScanLedger(
      * truth for what a scan contributes, whether the day is new or not.
      */
     private suspend fun accumulateDay(
+        userId: String,
         date: String,
         category: WasteCategory,
         correctness: Boolean?,
     ) {
         val delta = DailyStats.empty(date).afterScan(category, correctness)
         val updatedRows = dailyStatsDao.incrementFor(
+            userId = userId,
             date = date,
             plasticDelta = delta.plasticCount,
             paperDelta = delta.paperCount,
@@ -133,7 +135,7 @@ class RoomScanLedger(
             correctDelta = delta.correctCount,
             incorrectDelta = delta.incorrectCount,
         )
-        if (updatedRows == 0) dailyStatsDao.upsert(delta.toEntity())
+        if (updatedRows == 0) dailyStatsDao.upsert(delta.toEntity(userId))
     }
 
     /**
@@ -174,12 +176,14 @@ class RoomScanLedger(
      * either way, no longer credits this scan.
      */
     private suspend fun reverseDay(
+        userId: String,
         date: String,
         category: WasteCategory,
         correctness: Boolean?,
     ) {
         val delta = DailyStats.empty(date).afterScan(category, correctness)
         dailyStatsDao.incrementFor(
+            userId = userId,
             date = date,
             plasticDelta = -delta.plasticCount,
             paperDelta = -delta.paperCount,

@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         UserStateEntity::class,
         TrashpediaItemEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class EcoSortDatabase : RoomDatabase() {
@@ -254,6 +254,78 @@ abstract class EcoSortDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Schema v10: every scan and every day gets an owner.
+         *
+         * Until now `scan_records` and `daily_stats` were the device's, while
+         * `user_state` was already one row per user. Signing out therefore
+         * swapped the level and the streak but left History and the totals
+         * showing the account that had just left, and the next account to sign
+         * in had the previous one's days merged into its own cloud copy. With a
+         * `user_id` on both tables every read can ask for one user's rows.
+         *
+         * - `scan_records.user_id` is an additive `NOT NULL DEFAULT ''`. The
+         *   `captured_at` index is replaced by `(user_id, captured_at)`, the
+         *   shape every History query now has.
+         * - `daily_stats` has to be rebuilt, not altered: its primary key grows
+         *   from `date` to `(user_id, date)` so two users can each have a row
+         *   for the same day, and SQLite cannot change a primary key in place.
+         *   The rows are copied across, `organic_count` included.
+         *
+         * Existing rows get `''` ([ScanRecordEntity.UNCLAIMED]) rather than an
+         * id: a migration cannot ask who is signed in. The first identity
+         * resolved after the upgrade claims them
+         * ([com.ecosort.app.data.LocalDataOwnership]), so nobody's History is
+         * empty after the update.
+         *
+         * As ever the DDL must match what Room generates for a fresh v10
+         * install, validated against `app/schemas/.../10.json`;
+         * `Migration9To10Test` fails first if the two drift apart.
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `scan_records` ADD COLUMN `user_id` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("DROP INDEX IF EXISTS `index_scan_records_captured_at`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_scan_records_user_id_captured_at` " +
+                        "ON `scan_records` (`user_id`, `captured_at`)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_stats_v10` (
+                        `user_id` TEXT NOT NULL,
+                        `date` TEXT NOT NULL,
+                        `plastic_count` INTEGER NOT NULL,
+                        `paper_count` INTEGER NOT NULL,
+                        `metal_count` INTEGER NOT NULL,
+                        `glass_count` INTEGER NOT NULL,
+                        `organic_count` INTEGER NOT NULL,
+                        `total_scans` INTEGER NOT NULL,
+                        `correct_count` INTEGER NOT NULL,
+                        `incorrect_count` INTEGER NOT NULL,
+                        `e_waste_count` INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(`user_id`, `date`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `daily_stats_v10` (
+                        `user_id`, `date`, `plastic_count`, `paper_count`, `metal_count`, `glass_count`,
+                        `organic_count`, `total_scans`, `correct_count`, `incorrect_count`, `e_waste_count`
+                    )
+                    SELECT
+                        '', `date`, `plastic_count`, `paper_count`, `metal_count`, `glass_count`,
+                        `organic_count`, `total_scans`, `correct_count`, `incorrect_count`, `e_waste_count`
+                    FROM `daily_stats`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `daily_stats`")
+                db.execSQL("ALTER TABLE `daily_stats_v10` RENAME TO `daily_stats`")
+            }
+        }
+
         @Volatile
         private var instance: EcoSortDatabase? = null
 
@@ -267,7 +339,7 @@ abstract class EcoSortDatabase : RoomDatabase() {
                 )
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
-                        MIGRATION_7_8, MIGRATION_8_9,
+                        MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
                     )
                     .build()
                     .also { instance = it }

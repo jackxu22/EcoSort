@@ -20,6 +20,11 @@ import java.time.Instant
  * [ScanRecord] carries no sync flag -- whether a row has reached the cloud is
  * plumbing the UI has no business branching on, so [ScanRecordEntity.isSynced]
  * stays on this side of the boundary and is only ever read by the sync engine.
+ *
+ * Nor do [ScanRecord] and [DailyStats] say whose they are: a screen is always
+ * handed the current user's rows and nobody else's, so the owner is a column
+ * on the entity and an argument on the way in -- `toEntity(userId)` cannot be
+ * called without deciding it.
  */
 
 internal fun ScanRecordEntity.toModel() = ScanRecord(
@@ -36,7 +41,7 @@ internal fun ScanRecordEntity.toModel() = ScanRecord(
     correctness = correctness,
 )
 
-internal fun ScanRecord.toEntity() = ScanRecordEntity(
+internal fun ScanRecord.toEntity(userId: String) = ScanRecordEntity(
     id = id,
     label = label,
     confidence = confidence,
@@ -44,6 +49,7 @@ internal fun ScanRecord.toEntity() = ScanRecordEntity(
     modelVersion = modelVersion,
     mode = mode.name,
     correctness = correctness,
+    userId = userId,
 )
 
 internal fun DailyStatsEntity.toModel() = DailyStats(
@@ -58,7 +64,8 @@ internal fun DailyStatsEntity.toModel() = DailyStats(
     incorrectCount = incorrectCount,
 )
 
-internal fun DailyStats.toEntity() = DailyStatsEntity(
+internal fun DailyStats.toEntity(userId: String) = DailyStatsEntity(
+    userId = userId,
     date = date,
     plasticCount = plasticCount,
     paperCount = paperCount,

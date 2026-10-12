@@ -120,8 +120,25 @@ between resends them — a duplicate document keyed by the same id, never a gap.
 
 **Identity.** `UserIdentity` is sealed: only `Firebase` may reach the cloud, so
 the guest short-circuit is enforced by a type check rather than by remembering
-to compare a boolean. Both key the same `user_state` table, so a device holds a
-guest profile and any signed-in profiles side by side.
+to compare a boolean.
+
+**Every user row has an owner.** `scan_records`, `daily_stats` and `user_state`
+are all keyed by the id of whoever made the row (schema v10; before that only
+`user_state` was), and every DAO read names the owner it wants. The
+repositories follow `UserIdentityProvider.observeIdentity()`, so a sign-out
+swaps History, the totals and the level together, and the sync engine reads and
+uploads only the signed-in user's rows -- one account's backlog never goes up
+under the next. Nothing is deleted on sign-out; an account's rows wait for it.
+
+`LocalDataOwnership` is the `UserIdentityProvider` the container hands out. It
+wraps the Firebase-backed one and, before it reports an identity, moves the
+rows that should follow it there: rows from before v10 (owner `''`) go to
+whoever holds the device at the upgrade, the device guest's rows go to the
+account that signs in, and an anonymous session's rows go to whoever replaces
+it. Those are sums, not maxima -- unlike two copies of one profile, a guest and
+an account share no scans (`UserState.absorbing`). A guest's or an anonymous
+session's row is flagged unsynced again on the way, so it is uploaded under its
+new owner; rows claimed at the upgrade keep the flag they had.
 
 **Scheduling.** One-off work uses `ExistingWorkPolicy.APPEND_OR_REPLACE` (`KEEP`
 would drop a request made during a run, `REPLACE` would cancel that run

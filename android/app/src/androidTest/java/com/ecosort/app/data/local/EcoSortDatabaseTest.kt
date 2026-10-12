@@ -49,6 +49,7 @@ class EcoSortDatabaseTest {
         modelVersion = "stub-v0",
         mode = mode,
         correctness = correctness,
+        userId = UID,
     )
 
     @Test
@@ -65,7 +66,7 @@ class EcoSortDatabaseTest {
         val record = entity("paper", capturedAt = 1_700_000_000_000, correctness = null)
 
         dao.insert(record)
-        val saved = dao.observeAll().first().single()
+        val saved = dao.observeAll(UID).first().single()
 
         assertNull(saved.correctness)
         assertEquals("paper", saved.label)
@@ -78,7 +79,7 @@ class EcoSortDatabaseTest {
     fun learnModeRecord_persistsCorrectGuess() = runTest {
         dao.insert(entity("metal", capturedAt = 1_000, correctness = true))
 
-        val saved = dao.observeAll().first().single()
+        val saved = dao.observeAll(UID).first().single()
 
         assertEquals(true, saved.correctness)
         assertEquals("metal", saved.label)
@@ -88,7 +89,7 @@ class EcoSortDatabaseTest {
     fun learnModeRecord_persistsIncorrectGuess() = runTest {
         dao.insert(entity("plastic", capturedAt = 1_000, correctness = false))
 
-        val saved = dao.observeAll().first().single()
+        val saved = dao.observeAll(UID).first().single()
 
         assertEquals(false, saved.correctness)
         assertEquals("plastic", saved.label)
@@ -100,7 +101,7 @@ class EcoSortDatabaseTest {
         dao.insert(entity("glass", capturedAt = 2_000, correctness = true))
         dao.insert(entity("metal", capturedAt = 1_000, correctness = false))
 
-        val records = dao.observeAll().first()
+        val records = dao.observeAll(UID).first()
 
         assertEquals(listOf(null, true, false), records.map { it.correctness })
         assertEquals(listOf("plastic", "glass", "metal"), records.map { it.label })
@@ -115,7 +116,7 @@ class EcoSortDatabaseTest {
         dao.insert(entity("plastic", capturedAt = 2_000, correctness = null, mode = "QUICK"))
         dao.insert(entity("glass", capturedAt = 1_000, correctness = true, mode = "LEARN"))
 
-        val records = dao.observeAll().first().associateBy { it.label }
+        val records = dao.observeAll(UID).first().associateBy { it.label }
 
         assertEquals("QUICK", records.getValue("plastic").mode)
         assertEquals("LEARN", records.getValue("glass").mode)
@@ -129,6 +130,10 @@ class EcoSortDatabaseTest {
     fun modeColumn_defaultsToQuick() = runTest {
         dao.insert(entity("paper", capturedAt = 1_000, correctness = null))
 
-        assertEquals("QUICK", dao.observeAll().first().single().mode)
+        assertEquals("QUICK", dao.observeAll(UID).first().single().mode)
+    }
+
+    private companion object {
+        const val UID = "uid-1"
     }
 }

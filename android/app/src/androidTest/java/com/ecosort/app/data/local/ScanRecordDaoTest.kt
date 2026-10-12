@@ -37,12 +37,14 @@ class ScanRecordDaoTest {
         label: String,
         capturedAt: Long,
         isSynced: Boolean = false,
+        userId: String = UID,
     ) = ScanRecordEntity(
         label = label,
         confidence = 0.8f,
         capturedAtEpochMs = capturedAt,
         modelVersion = "test",
         isSynced = isSynced,
+        userId = userId,
     )
 
     @Test
@@ -50,7 +52,7 @@ class ScanRecordDaoTest {
         dao.insert(entity("paper", capturedAt = 1_000))
         dao.insert(entity("glass", capturedAt = 2_000))
 
-        val records = dao.observeAll().first()
+        val records = dao.observeAll(UID).first()
 
         assertEquals(listOf("glass", "paper"), records.map { it.label })
     }
@@ -61,7 +63,7 @@ class ScanRecordDaoTest {
         dao.insert(entity("plastic", capturedAt = 2_000))
         dao.insert(entity("metal", capturedAt = 3_000))
 
-        val counts = dao.observeLabelCounts().first().associate { it.label to it.count }
+        val counts = dao.observeLabelCounts(UID).first().associate { it.label to it.count }
 
         assertEquals(mapOf("plastic" to 2, "metal" to 1), counts)
     }
@@ -78,7 +80,7 @@ class ScanRecordDaoTest {
         dao.insert(entity("newest", capturedAt = 3_000))
         dao.insert(entity("middle", capturedAt = 2_000))
 
-        val records = dao.observeScansAfter(null).first()
+        val records = dao.observeScansAfter(UID, null).first()
 
         assertEquals(listOf("newest", "middle", "oldest"), records.map { it.label })
     }
@@ -93,7 +95,7 @@ class ScanRecordDaoTest {
         dao.insert(entity("after", capturedAt = 5_000))
         dao.insert(entity("way_after", capturedAt = 9_000))
 
-        val records = dao.observeScansAfter(4_000).first()
+        val records = dao.observeScansAfter(UID, 4_000).first()
 
         assertEquals(listOf("way_after", "after"), records.map { it.label })
     }
@@ -104,18 +106,18 @@ class ScanRecordDaoTest {
         dao.insert(entity("edge", capturedAt = 4_000))
         dao.insert(entity("just_before", capturedAt = 3_999))
 
-        assertEquals(listOf("edge"), dao.observeScansAfter(4_000).first().map { it.label })
+        assertEquals(listOf("edge"), dao.observeScansAfter(UID, 4_000).first().map { it.label })
     }
 
     /** Backs the global-empty vs filtered-empty decision in the History UI. */
     @Test
     fun observeCount_reflectsTheNumberOfRows() = runTest {
-        assertEquals(0, dao.observeCount().first())
+        assertEquals(0, dao.observeCount(UID).first())
 
         dao.insert(entity("plastic", capturedAt = 1_000))
         dao.insert(entity("glass", capturedAt = 2_000))
 
-        assertEquals(2, dao.observeCount().first())
+        assertEquals(2, dao.observeCount(UID).first())
     }
 
     // --- the outbound sync ledger (SCRUM-98) ----------------------------------
@@ -128,7 +130,7 @@ class ScanRecordDaoTest {
     fun insert_defaultsANewRowToUnsynced() = runTest {
         dao.insert(entity("plastic", capturedAt = 1_000))
 
-        assertFalse(dao.observeAll().first().single().isSynced)
+        assertFalse(dao.observeAll(UID).first().single().isSynced)
     }
 
     @Test
@@ -137,7 +139,7 @@ class ScanRecordDaoTest {
         dao.insert(entity("glass", capturedAt = 2_000))
         dao.insert(entity("metal", capturedAt = 3_000, isSynced = true))
 
-        assertEquals(listOf("glass"), dao.getUnsyncedRecords(50).map { it.label })
+        assertEquals(listOf("glass"), dao.getUnsyncedRecords(UID, 50).map { it.label })
     }
 
     /**
@@ -153,7 +155,7 @@ class ScanRecordDaoTest {
 
         assertEquals(
             listOf("oldest", "middle", "newest"),
-            dao.getUnsyncedRecords(50).map { it.label },
+            dao.getUnsyncedRecords(UID, 50).map { it.label },
         )
     }
 
@@ -161,7 +163,7 @@ class ScanRecordDaoTest {
     fun getUnsyncedRecords_stopsAtTheLimit() = runTest {
         repeat(5) { dao.insert(entity("plastic", capturedAt = it.toLong())) }
 
-        assertEquals(2, dao.getUnsyncedRecords(2).size)
+        assertEquals(2, dao.getUnsyncedRecords(UID, 2).size)
     }
 
     @Test
@@ -171,10 +173,10 @@ class ScanRecordDaoTest {
 
         dao.markAsSynced(listOf(uploaded))
 
-        val rows = dao.observeAll().first().associateBy { it.id }
+        val rows = dao.observeAll(UID).first().associateBy { it.id }
         assertTrue(rows.getValue(uploaded).isSynced)
         assertFalse(rows.getValue(stillPending).isSynced)
-        assertEquals(emptyList<ScanRecordEntity>(), dao.getUnsyncedRecords(50).filter { it.id == uploaded })
+        assertEquals(emptyList<ScanRecordEntity>(), dao.getUnsyncedRecords(UID, 50).filter { it.id == uploaded })
     }
 
     /**
@@ -189,6 +191,76 @@ class ScanRecordDaoTest {
 
         dao.markAsSynced(listOf(uploaded, 999L))
 
-        assertEquals(emptyList<ScanRecordEntity>(), dao.getUnsyncedRecords(50))
+        assertEquals(emptyList<ScanRecordEntity>(), dao.getUnsyncedRecords(UID, 50))
+    }
+
+    // --- one table, several owners (schema v10) -------------------------------
+
+    /**
+     * Every read names its owner. Two people's scans share the table, and the
+     * one signed in must see their own History and counts, not the device's.
+     */
+    @Test
+    fun everyRead_returnsOnlyTheOwnersRows() = runTest {
+        dao.insert(entity("plastic", capturedAt = 1_000))
+        dao.insert(entity("glass", capturedAt = 2_000, userId = OTHER_UID))
+        dao.insert(entity("glass", capturedAt = 3_000, userId = OTHER_UID))
+
+        assertEquals(listOf("plastic"), dao.observeAll(UID).first().map { it.label })
+        assertEquals(listOf("plastic"), dao.observeScansAfter(UID, null).first().map { it.label })
+        assertEquals(1, dao.observeCount(UID).first())
+        assertEquals(mapOf("glass" to 2), dao.observeLabelCounts(OTHER_UID).first().associate { it.label to it.count })
+    }
+
+    /** What stops one account's backlog going up under the next one to sign in. */
+    @Test
+    fun getUnsyncedRecords_leavesAnotherUsersBacklogAlone() = runTest {
+        dao.insert(entity("plastic", capturedAt = 1_000))
+        dao.insert(entity("glass", capturedAt = 2_000, userId = OTHER_UID))
+
+        assertEquals(listOf("glass"), dao.getUnsyncedRecords(OTHER_UID, 50).map { it.label })
+    }
+
+    @Test
+    fun reassign_movesEveryRowOfOneOwnerAndQueuesItForUpload() = runTest {
+        dao.insert(entity("plastic", capturedAt = 1_000, isSynced = true))
+        dao.insert(entity("paper", capturedAt = 2_000))
+        dao.insert(entity("glass", capturedAt = 3_000, isSynced = true, userId = OTHER_UID))
+
+        val moved = dao.reassign(fromUserId = UID, toUserId = OTHER_UID, requeue = true)
+
+        assertEquals(2, moved)
+        assertEquals(0, dao.observeCount(UID).first())
+        assertEquals(3, dao.observeCount(OTHER_UID).first())
+        // The row that was already the new owner's keeps its flag; the two
+        // that arrived have never been uploaded under this owner.
+        assertEquals(listOf("plastic", "paper"), dao.getUnsyncedRecords(OTHER_UID, 50).map { it.label })
+    }
+
+    @Test
+    fun reassign_withoutRequeue_leavesEachRowsSyncFlagAsItWas() = runTest {
+        dao.insert(entity("plastic", capturedAt = 1_000, isSynced = true))
+        dao.insert(entity("paper", capturedAt = 2_000))
+
+        dao.reassign(fromUserId = UID, toUserId = OTHER_UID, requeue = false)
+
+        assertEquals(listOf("paper"), dao.getUnsyncedRecords(OTHER_UID, 50).map { it.label })
+        assertEquals(2, dao.observeCount(OTHER_UID).first())
+    }
+
+    @Test
+    fun deleteAll_removesOnlyTheOwnersRows() = runTest {
+        dao.insert(entity("plastic", capturedAt = 1_000))
+        dao.insert(entity("glass", capturedAt = 2_000, userId = OTHER_UID))
+
+        dao.deleteAll(UID)
+
+        assertEquals(0, dao.observeCount(UID).first())
+        assertEquals(1, dao.observeCount(OTHER_UID).first())
+    }
+
+    private companion object {
+        const val UID = "uid-1"
+        const val OTHER_UID = "uid-2"
     }
 }

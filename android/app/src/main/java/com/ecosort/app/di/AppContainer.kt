@@ -2,10 +2,12 @@ package com.ecosort.app.di
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import androidx.work.WorkManager
 import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.FirebaseAuthRepository
 import com.ecosort.app.data.DailyQuizRepository
+import com.ecosort.app.data.LocalDataOwnership
 import com.ecosort.app.data.RecyclePointRepository
 import com.ecosort.app.data.RoomScanHistoryRepository
 import com.ecosort.app.data.RoomScanLedger
@@ -102,12 +104,23 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     /**
      * One identity for the whole app: the ledger attributes writes with it, the
-     * repositories read the profile behind it, and the sync engine uses it to
+     * repositories read the rows behind it, and the sync engine uses it to
      * decide whether a cloud path exists at all. A fresh instance per caller
      * would risk two components disagreeing about who is signed in mid-session.
+     *
+     * Wrapped in [LocalDataOwnership], so nothing can learn the current id
+     * before the rows that should follow it there have been moved.
      */
     private val userIdentityProvider: UserIdentityProvider by lazy {
-        FirebaseUserIdentityProvider(FirebaseProvider.auth, GuestIdentityStore(appContext))
+        val guestIds = GuestIdentityStore(appContext)
+        LocalDataOwnership(
+            delegate = FirebaseUserIdentityProvider(FirebaseProvider.auth, guestIds),
+            guestId = guestIds::guestId,
+            scanRecordDao = database.scanRecordDao(),
+            dailyStatsDao = database.dailyStatsDao(),
+            userStateDao = database.userStateDao(),
+            inTransaction = { block -> database.withTransaction { block() } },
+        )
     }
 
     private val syncApi: SyncApi by lazy { FirestoreSyncApi(FirebaseProvider.firestore) }
@@ -127,11 +140,12 @@ class DefaultAppContainer(context: Context) : AppContainer {
             dao = database.scanRecordDao(),
             ledger = scanLedger,
             syncScheduler = syncScheduler,
+            identityProvider = userIdentityProvider,
         )
     }
 
     override val statsRepository: StatsRepository by lazy {
-        RoomStatsRepository(database.dailyStatsDao())
+        RoomStatsRepository(database.dailyStatsDao(), userIdentityProvider)
     }
 
     override val userRepository: UserRepository by lazy {

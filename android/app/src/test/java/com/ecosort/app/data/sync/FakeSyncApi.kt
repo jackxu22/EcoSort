@@ -32,6 +32,9 @@ class FakeSyncApi : SyncApi {
     /** Batches handed to [upload], in order -- the record tests assert against. */
     val uploads = mutableListOf<UploadBatch>()
 
+    /** The user id each of [uploads] was written under, in the same order. */
+    val uploadedAs = mutableListOf<String>()
+
     /** Inclusive `startDate to endDate` windows [fetchDailyStats] was asked for. */
     val requestedWindows = mutableListOf<Pair<String, String>>()
 
@@ -42,6 +45,7 @@ class FakeSyncApi : SyncApi {
     override suspend fun upload(userId: String, batch: UploadBatch) {
         uploadError?.let { throw it }
         uploads += batch
+        uploadedAs += userId
         batch.scans.forEach { remoteScans[it.id] = it }
         batch.userState?.let { remoteUserState = it }
         batch.dailyStats.forEach { remoteDailyStats[it.date] = it }
