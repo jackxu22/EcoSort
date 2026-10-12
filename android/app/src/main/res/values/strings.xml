@@ -79,7 +79,7 @@
     <!-- Screen-reader text for a resin code badge; %1$d the number, %2$s the plastic (PET, HDPE...). -->
     <string name="trashpedia_resin_cd">Plastic number %1$d, %2$s</string>
     <string name="trashpedia_plastic_codes_title">Check the number in the triangle</string>
-    <string name="trashpedia_plastic_codes_body">Green numbers (1, 2, 4, 5) go in the plastic bin; grey ones (3, 6, 7) go in general waste. That is what Klang Valley collectors take; elsewhere, check locally.</string>
+    <string name="trashpedia_plastic_codes_body">Green numbers (1, 2, 4, 5) go in the plastic bin; grey ones (3, 6, 7) go in general waste. That follows Zero Waste Malaysia\'s Trashpedia; collectors differ by area, so check locally.</string>
     <!-- Title of the caveat card right under the disposal steps. -->
     <string name="trashpedia_note_label">Good to know</string>
     <string name="trashpedia_not_found">No guidance found for this item.</string>

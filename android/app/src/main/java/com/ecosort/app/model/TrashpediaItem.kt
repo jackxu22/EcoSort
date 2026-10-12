@@ -101,11 +101,11 @@ data class ItemPart(
 }
 
 /**
- * The plastic resin codes and which ones Malaysian (Klang Valley) collectors
- * take, per Zero Waste Malaysia's Trashpedia: #1 PET, #2 HDPE, #4 LDPE and
- * #5 PP go in the plastic bin; #3 PVC, #6 PS and #7 "other" (including
- * "biodegradable" PLA) go in general waste. Collectors elsewhere differ,
- * which the screen says.
+ * The plastic resin codes and which ones Malaysian collectors take, per Zero
+ * Waste Malaysia's Trashpedia: #1 PET, #2 HDPE, #4 LDPE and #5 PP go in the
+ * plastic bin; #3 PVC, #6 PS and #7 "other" (including "biodegradable" PLA)
+ * go in general waste. Trashpedia names no region of its own; collectors
+ * differ by area, which the screen says.
  */
 object PlasticCodes {
     val names: Map<Int, String> = linkedMapOf(
