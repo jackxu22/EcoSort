@@ -186,6 +186,37 @@ data class UserState(
     }
 
     /**
+     * Takes over what [guest] earned on this device before its owner signed in
+     * to this account.
+     *
+     * The opposite arithmetic to [mergedWith], because it answers the opposite
+     * question. Two copies of *one* profile share most of their scans, so they
+     * are reconciled by maximum; a guest profile and an account profile share
+     * none -- every scan was filed under exactly one of them -- so XP and
+     * lifetime impact are **added**.
+     *
+     * The streak cannot be added: it counts calendar days, and the two runs may
+     * cover the same ones. The run that was touched last is the one still
+     * alive, so it is the one kept, together with its timestamp -- taking the
+     * longer run instead would let a streak that ended a month ago be shown as
+     * current because the guest scanned this morning. [longestStreak] is a
+     * record, so the higher of the two stands.
+     */
+    fun absorbing(guest: UserState): UserState {
+        val xp = accumulatedXp + guest.accumulatedXp
+        val latest = if (guest.lastActiveTimestamp > lastActiveTimestamp) guest else this
+        return copy(
+            currentStreak = latest.currentStreak,
+            longestStreak = maxOf(longestStreak, guest.longestStreak),
+            accumulatedXp = xp,
+            currentLevel = levelFor(xp),
+            totalCo2Saved = totalCo2Saved + guest.totalCo2Saved,
+            totalWaterSaved = totalWaterSaved + guest.totalWaterSaved,
+            lastActiveTimestamp = latest.lastActiveTimestamp,
+        )
+    }
+
+    /**
      * The streak as it should be shown *right now*, which is not always the
      * stored [currentStreak] (SCRUM-53).
      *

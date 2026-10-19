@@ -16,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.ecosort.app.R
@@ -25,6 +24,7 @@ import com.ecosort.app.ui.navigation.EcoSortNavHost
 import com.ecosort.app.ui.navigation.LearnDestinations
 import com.ecosort.app.ui.navigation.TrashpediaDestinations
 import com.ecosort.app.ui.navigation.TopLevelDestination
+import com.ecosort.app.ui.navigation.navigateToTopLevel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,7 +56,7 @@ fun EcoSortApp() {
     }
 
     // Only pushed screens get a top bar, and it is there for the back arrow.
-    // The four tabs draw their own title in the content (ScreenHeader): a bar
+    // The tabs draw their own title in the content (ScreenHeader): a bar
     // that repeated the name of the tab just tapped cost 64dp on every screen,
     // most of all on Scan, where the camera needs the room. With no top bar the
     // Scaffold's inner padding carries the status-bar inset instead.
@@ -87,15 +87,7 @@ fun EcoSortApp() {
                     TopLevelDestination.entries.forEach { destination ->
                         NavigationBarItem(
                             selected = destination == currentTopLevel,
-                            onClick = {
-                                navController.navigate(destination.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { navController.navigateToTopLevel(destination) },
                             icon = { Icon(destination.icon, contentDescription = null) },
                             label = { Text(stringResource(destination.labelRes)) },
                         )

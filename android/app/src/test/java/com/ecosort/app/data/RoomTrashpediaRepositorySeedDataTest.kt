@@ -91,6 +91,57 @@ class RoomTrashpediaRepositorySeedDataTest {
         }
     }
 
+    /**
+     * The visual guide (parts + step pictures) is curated for exactly the
+     * entries the detail screen opens, and each step has its picture.
+     */
+    @Test
+    fun everyModelLabelEntryHasPartsAndOneActionPerStep() {
+        seed.filter { it.modelLabel != null }.forEach { entity ->
+            val parts = RoomTrashpediaRepository.decodeParts(entity.parts)
+            val actions = RoomTrashpediaRepository.decodeStepActions(entity.stepActions)
+            assertTrue("no parts for id=${entity.id}", parts.isNotEmpty())
+            assertEquals(
+                "step actions out of step with steps for id=${entity.id}",
+                entity.steps.split("\n").size,
+                actions.size,
+            )
+        }
+    }
+
+    /** The column encoding survives a round trip, which it cannot if a field holds a separator. */
+    @Test
+    fun partsRoundTripThroughTheirColumn() {
+        seed.filter { it.parts != null }.forEach { entity ->
+            val decoded = RoomTrashpediaRepository.decodeParts(entity.parts)
+            assertEquals(entity.parts, RoomTrashpediaRepository.encodeParts(decoded))
+            decoded.forEach { part ->
+                listOf(part.name, part.material).forEach { field ->
+                    assertTrue(
+                        "separator in '$field' of id=${entity.id}",
+                        RoomTrashpediaRepository.PART_FIELD_SEPARATOR !in field && "\n" !in field,
+                    )
+                }
+            }
+        }
+    }
+
+    /** A resin code only ever describes a plastic part, and every plastic item names its codes. */
+    @Test
+    fun plasticItemsCarryTheirResinCodes() {
+        seed.filter { it.modelLabel != null && it.category == WasteCategory.PLASTIC.name }
+            .filter { it.id != "snack_packaging" } // fused plastic and foil: no single code applies
+            .forEach { entity ->
+                val parts = RoomTrashpediaRepository.decodeParts(entity.parts)
+                assertTrue("no resin code on any part of id=${entity.id}", parts.any { it.resinCode != null })
+            }
+        seed.filter { it.category != WasteCategory.PLASTIC.name && it.category != WasteCategory.GLASS.name }
+            .forEach { entity ->
+                val coded = RoomTrashpediaRepository.decodeParts(entity.parts).filter { it.resinCode != null }
+                assertTrue("resin code on a non-plastic item id=${entity.id}: $coded", coded.isEmpty())
+            }
+    }
+
     /** Every detectable category has at least one seed entry, or its fallback lookup finds nothing. */
     @Test
     fun everyDetectableCategoryHasAtLeastOneEntry() {

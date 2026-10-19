@@ -7,6 +7,7 @@ import com.ecosort.app.data.DailyQuizRepository
 import com.ecosort.app.model.DailyQuizLeaderboardEntry
 import com.ecosort.app.model.DailyQuizPayload
 import com.ecosort.app.model.DailyQuizQuestion
+import com.ecosort.app.model.DailyQuizPeriod
 import com.ecosort.app.model.NormalizedBox
 import com.ecosort.app.model.WasteCategory
 import com.google.firebase.firestore.DocumentSnapshot
@@ -28,8 +29,8 @@ import kotlinx.coroutines.tasks.await
  * quiz" and "today's leaderboard" are two lookups keyed the same way, with no
  * range query -- and so no composite index -- needed to answer "what is
  * today". The leaderboard document id embeds both the day and the player so a
- * player can have at most one row per day, overwritten on every completed
- * attempt.
+ * player can have at most one row per day, raised only by an attempt that
+ * beats the score already in it.
  *
  * `daily_quiz` is populated by whatever curates the question set (an admin
  * tool or a scheduled function), not by this app -- [firestore.rules] denies
@@ -66,8 +67,16 @@ class FirestoreDailyQuizRepository(
         nowEpochMs: Long,
     ) {
         val dateKey = dailyQuizDateKey(nowEpochMs)
+        val document = firestore.document("$COLLECTION_DAILY_QUIZ_LEADERBOARD/${dateKey}_$userId")
         try {
-            firestore.document("$COLLECTION_DAILY_QUIZ_LEADERBOARD/${dateKey}_$userId").set(
+            // The gate that actually holds is in firestore.rules, which compares
+            // the incoming score with the stored one server-side, so two devices
+            // submitting at once cannot lower the day's best between them. This
+            // read only spares us a write the rules would reject -- and with it
+            // the rejection the caller would have to swallow.
+            val existing = document.get().await()
+            if (existing.exists() && score <= existing.int(FIELD_SCORE)) return
+            document.set(
                 mapOf(
                     FIELD_USER_ID to userId,
                     FIELD_DISPLAY_NAME to displayName,
@@ -87,7 +96,13 @@ class FirestoreDailyQuizRepository(
     override suspend fun fetchLeaderboard(
         nowEpochMs: Long,
         limit: Int,
-    ): List<DailyQuizLeaderboardEntry> {
+        period: DailyQuizPeriod,
+    ): List<DailyQuizLeaderboardEntry> = when (period) {
+        DailyQuizPeriod.DAILY -> fetchDailyLeaderboard(nowEpochMs, limit)
+        DailyQuizPeriod.WEEKLY -> fetchWeeklyLeaderboard(nowEpochMs, limit)
+    }
+
+    private suspend fun fetchDailyLeaderboard(nowEpochMs: Long, limit: Int): List<DailyQuizLeaderboardEntry> {
         require(limit > 0) { "Daily Quiz leaderboard limit must be positive" }
         val dateKey = dailyQuizDateKey(nowEpochMs)
         try {
@@ -102,6 +117,54 @@ class FirestoreDailyQuizRepository(
             Log.w("EcoSort", "Daily Quiz leaderboard for $dateKey failed: ${error.code}", error)
             throw error.toDailyQuizException()
         }
+    }
+
+    /**
+     * Sums each player's [COLLECTION_DAILY_QUIZ_LEADERBOARD] rows across the
+     * current ISO-8601 week (UTC) and ranks the totals, rather than
+     * maintaining a separately-written weekly total: `daily_quiz_leaderboard`
+     * stays the single place [submitScore] ever writes, so a resubmitted
+     * attempt for a day already played can never double-count the way an
+     * incrementally-maintained running total would.
+     *
+     * `whereIn` on [FIELD_DATE_KEY] needs only Firestore's automatic
+     * single-field index -- no [Query.orderBy] here, so no composite index --
+     * which is why the row cap is [WEEKLY_QUERY_ROW_LIMIT] rather than
+     * [limit]: every row for the week has to be fetched before per-player
+     * sums (and so the ranking itself) can be computed, and only then is the
+     * result trimmed to [limit].
+     */
+    private suspend fun fetchWeeklyLeaderboard(nowEpochMs: Long, limit: Int): List<DailyQuizLeaderboardEntry> {
+        require(limit > 0) { "Daily Quiz leaderboard limit must be positive" }
+        val weekDateKeys = dailyQuizWeekDateKeys(nowEpochMs)
+        try {
+            val snapshot = firestore.collection(COLLECTION_DAILY_QUIZ_LEADERBOARD)
+                .whereIn(FIELD_DATE_KEY, weekDateKeys)
+                .limit(WEEKLY_QUERY_ROW_LIMIT.toLong())
+                .get()
+                .await()
+            return snapshot.documents.mapNotNull { it.toLeaderboardEntry() }
+                .groupBy { it.userId }
+                .values
+                .map { it.toWeeklyTotal() }
+                .sortedByDescending { it.score }
+                .take(limit)
+        } catch (error: FirebaseFirestoreException) {
+            Log.w("EcoSort", "Daily Quiz weekly leaderboard for $weekDateKeys failed: ${error.code}", error)
+            throw error.toDailyQuizException()
+        }
+    }
+
+    private fun List<DailyQuizLeaderboardEntry>.toWeeklyTotal(): DailyQuizLeaderboardEntry {
+        val mostRecent = maxBy { it.achievedAtMs }
+        return DailyQuizLeaderboardEntry(
+            userId = mostRecent.userId,
+            displayName = mostRecent.displayName,
+            score = sumOf { it.score },
+            correctCount = sumOf { it.correctCount },
+            totalQuestions = sumOf { it.totalQuestions },
+            achievedAtMs = mostRecent.achievedAtMs,
+        )
     }
 
     private fun FirebaseFirestoreException.toDailyQuizException(): DailyQuizLoadException {
@@ -170,6 +233,15 @@ class FirestoreDailyQuizRepository(
     private companion object {
         const val COLLECTION_DAILY_QUIZ = "daily_quiz"
         const val COLLECTION_DAILY_QUIZ_LEADERBOARD = "daily_quiz_leaderboard"
+
+        /**
+         * Upper bound on rows fetched for one Weekly ranking: up to 50
+         * players a day (this collection's existing per-query cap, enforced
+         * both by [DailyQuizRepository.DEFAULT_LIMIT] and by
+         * `firestore.rules`) across the week's 7 days. Raised only if the
+         * app ever shows more than 50 Daily rows.
+         */
+        const val WEEKLY_QUERY_ROW_LIMIT = 350
 
         const val FIELD_QUESTIONS = "questions"
         const val FIELD_QUESTION_ID = "id"

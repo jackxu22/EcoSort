@@ -319,9 +319,10 @@ either means re-exporting.
       `battery` class, 31 originals, left unmapped for now (see
       `label_map.yaml`).
 - [ ] **Android: E_WASTE replaced ORGANIC**, with a Room migration 5 -> 6 that
-      adds `daily_stats.e_waste_count`. `Migration5To6Test` compiles but, like
-      every instrumented test here, has never run on a device. The disposal
-      copy says "e-waste drop-off"; check it against the local rule.
+      adds `daily_stats.e_waste_count`. `Migration5To6Test` and the rest of the
+      instrumented data tests first ran on 2026-10-12, on the `Pixel_9`
+      emulator, and passed; the schema is at v10 now. The disposal copy says
+      "e-waste drop-off"; check it against the local rule.
 - [ ] **Open Images `Tin can` is not the material name it looks like.** 615 of
       the ~1,050 reviewed images under it are aluminium drink cans, 58% of the
       class, now corrected in `relabel.txt`. The corrections cover what is
@@ -356,14 +357,18 @@ either means re-exporting.
       instances), so feeding them buys confidence in the number as much as
       accuracy. The block's two larger entries — 209 bottle caps and 157 straws
       — died with the classes they fed in 0.7.0.
-- [ ] **On-device latency still has no number for this model.** ADR 0004's
-      7.32 → 8.38 ms is a desktop CPU through XNNPACK.
-      `docs/hardware-requirements.md` names the reference device (POCO F6,
-      Snapdragon 8s Gen 3) and records inference at ~15 FPS against NFR2 — met,
-      with no margin — but the preview rate is unmeasured, no sustained run has
-      been done, and that measurement predates this model.
-      `connectedDebugAndroidTest` has never run and is the cheapest way to a
-      real number, since it already loads the shipped model.
+- [x] **On-device latency has a number for this model: 36 ms median, 43 ms
+      p99** for one `detect()` call on the reference device (POCO F6,
+      Snapdragon 8s Gen 3), measured 2026-10-12 —
+      `docs/benchmarks/on-device-latency.md`. That is a little over half of
+      the 66.7 ms NFR2's 15 FPS allows. ADR 0004's 7.32 → 8.38 ms was a
+      desktop CPU through XNNPACK and is not comparable.
+- [ ] **The on-device figure is a short, clean-room one.** One 12-second run
+      on a debug build, CPU with four threads, no camera running beside it.
+      Still unmeasured: the preview rate, a sustained run that would expose
+      thermal throttling, a release build, and the GPU delegate. The ~15 FPS
+      in-app readout in `docs/hardware-requirements.md` also predates this
+      model.
 - [ ] **`output.format` in the model card is still human-supplied.** The export
       measures `coords` and `nms_required` with a probe forward pass; the
       column order is the one handoff field nothing verifies from this side.

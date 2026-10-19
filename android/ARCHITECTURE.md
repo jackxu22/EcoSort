@@ -31,10 +31,12 @@ di/AppContainer   ── hand-rolled DI, owned by EcoSortApplication
 | `data/local/` | Room: `ScanRecordEntity` / `DailyStatsEntity` / `UserStateEntity`, their three DAOs, and `EcoSortDatabase` with `MIGRATION_1_2` and `MIGRATION_2_3` |
 | `data/` | Repository interfaces (`ScanHistoryRepository`, `StatsRepository`, `UserRepository`) and their Room-backed impls, `ScanLedger` / `RoomScanLedger`, and `LocalMappings.kt`. Entity↔model mapping lives here; entities never leave this layer. |
 | `data/sync/` | The cloud sync engine, free of Android and Firebase imports: `SyncEngine` / `DefaultSyncEngine`, `SyncApi`, `UserIdentity`, `SyncScheduler` / `WorkManagerSyncScheduler`, `SyncWorker` |
-| `data/remote/` | `FirebaseProvider` (lazy `auth` / `firestore`), `FirestoreSyncApi` (the document layout), `FirebaseUserIdentityProvider` + `GuestIdentityStore` |
+| `data/remote/` | `FirebaseProvider` (lazy `auth` / `firestore`), `FirestoreSyncApi` (the document layout), `FirebaseUserIdentityProvider` + `GuestIdentityStore`, `FirestoreRecyclePointRepository` (geohash range queries over `recycle_points`) |
+| `data/location/` | `LocationProvider` + `FusedLocationProvider` (Play services fused location), the recycle map's "nearest" origin |
 | `di/` | `AppContainer` / `DefaultAppContainer`. No Hilt — with AGP 9's built-in Kotlin the KSP/Hilt version matrix is not worth it for one module. |
 | `ui/navigation/` | `TopLevelDestination` (route + label + icon) and `EcoSortNavHost` |
 | `ui/scan`, `ui/history`, `ui/stats`, `ui/impact`, `ui/learn` | One screen + one ViewModel per feature |
+| `ui/map/` | The Map tab: `RecycleMapScreen` + `RecycleMapViewModel`, and `RecycleMapView`, the MapLibre `MapView` wrapped for Compose. Recycle points are read straight from Firestore, not mirrored into Room: they are shared, curated content, and Firestore's cache covers no-signal. See `FIRESTORE.md` |
 | `ui/common/` | UI metadata for `WasteCategory` (display name, icon, marker color) and the shared `CategoryDisc` element |
 | `ui/theme/` | Hand-tuned Material 3 "forest" color schemes (light + dark), type scale, shapes. Dynamic color is off so demos look identical on every device. |
 
@@ -100,6 +102,24 @@ downstream-then-upstream. That order is what makes two devices converge instead
 of ping-pong: pulling folds the other device's totals into the local rows, and
 pushing afterwards sends the *merged* numbers up.
 
+**The first sync on an install is a restore.** Every later run reconciles the
+profile and the last thirty days; the first one for an account on an install
+(`RestoreLog`, kept in preferences so an uninstall resets it) also pulls every
+stored day and the newest 500 scans, so a reinstall or a second phone shows the
+History its totals describe. Restored scans are inserted directly and flagged
+synced: they were counted when they were made, and the XP and day totals they
+earned arrive with the profile and the day rows, so they never go through the
+ledger.
+
+**A scan's cloud document is keyed by the scan, not by its row.**
+`ScanRecord.syncKey` is its capture time, label and confidence -- the fields
+that survive the round trip -- so an upload, the restore of it elsewhere and
+its deletion all name the same document. The local row id was the key before,
+and it restarts at 1 on every install, which let a reinstall overwrite the
+history it had just lost. Deleting or undoing a scan asks the cloud to drop its
+copy too (`SyncApi.requestScanDeletion`, not awaited; Firestore queues it
+offline), or the next restore would bring it back.
+
 **Conflict resolution is a per-field maximum**, on both `UserState` and
 `DailyStats`. Every stored number is a lifetime or per-day cumulative total, so
 the larger value is the copy that had seen more; summing would double-count the
@@ -118,8 +138,25 @@ between resends them — a duplicate document keyed by the same id, never a gap.
 
 **Identity.** `UserIdentity` is sealed: only `Firebase` may reach the cloud, so
 the guest short-circuit is enforced by a type check rather than by remembering
-to compare a boolean. Both key the same `user_state` table, so a device holds a
-guest profile and any signed-in profiles side by side.
+to compare a boolean.
+
+**Every user row has an owner.** `scan_records`, `daily_stats` and `user_state`
+are all keyed by the id of whoever made the row (schema v10; before that only
+`user_state` was), and every DAO read names the owner it wants. The
+repositories follow `UserIdentityProvider.observeIdentity()`, so a sign-out
+swaps History, the totals and the level together, and the sync engine reads and
+uploads only the signed-in user's rows -- one account's backlog never goes up
+under the next. Nothing is deleted on sign-out; an account's rows wait for it.
+
+`LocalDataOwnership` is the `UserIdentityProvider` the container hands out. It
+wraps the Firebase-backed one and, before it reports an identity, moves the
+rows that should follow it there: rows from before v10 (owner `''`) go to
+whoever holds the device at the upgrade, the device guest's rows go to the
+account that signs in, and an anonymous session's rows go to whoever replaces
+it. Those are sums, not maxima -- unlike two copies of one profile, a guest and
+an account share no scans (`UserState.absorbing`). A guest's or an anonymous
+session's row is flagged unsynced again on the way, so it is uploaded under its
+new owner; rows claimed at the upgrade keep the flag they had.
 
 **Scheduling.** One-off work uses `ExistingWorkPolicy.APPEND_OR_REPLACE` (`KEEP`
 would drop a request made during a run, `REPLACE` would cancel that run

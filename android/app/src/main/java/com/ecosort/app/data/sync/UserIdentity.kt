@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.flow
  *
  * The app is offline-first and has no sign-in gate, so there is always an
  * identity: a Firebase UID when somebody is signed in, and a stable
- * device-local guest id otherwise. Both key the same `user_state` row, which is
- * what lets a guest keep their streak and then sign in without the numbers
- * moving underneath them.
+ * device-local guest id otherwise. Every scan, day and profile row is filed
+ * under one of them, and [com.ecosort.app.data.LocalDataOwnership] moves a
+ * guest's rows to the account that signs in, which is what lets a guest keep
+ * their streak and then sign in without the numbers moving underneath them.
  *
  * The distinction is not cosmetic. Only [Firebase] may reach the cloud: writing
  * a guest profile to `users/{guestId}` would create documents nobody can ever
@@ -24,8 +25,14 @@ sealed interface UserIdentity {
     /** Primary key used for `user_state` and, for [Firebase], the Firestore path. */
     val id: String
 
-    /** Signed in; [id] is the Firebase UID. */
-    data class Firebase(override val id: String) : UserIdentity
+    /**
+     * Signed in; [id] is the Firebase UID.
+     *
+     * @param isAnonymous a "Continue as Guest" session. It syncs like any other
+     *   account, but it can never be signed in to a second time, so once it is
+     *   replaced its rows are handed on rather than left behind.
+     */
+    data class Firebase(override val id: String, val isAnonymous: Boolean = false) : UserIdentity
 
     /** Not signed in; [id] is a UUID generated once per install and never uploaded. */
     data class Guest(override val id: String) : UserIdentity

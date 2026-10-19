@@ -2,10 +2,13 @@ package com.ecosort.app.di
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import androidx.work.WorkManager
 import com.ecosort.app.data.AuthRepository
 import com.ecosort.app.data.FirebaseAuthRepository
 import com.ecosort.app.data.DailyQuizRepository
+import com.ecosort.app.data.LocalDataOwnership
+import com.ecosort.app.data.RecyclePointRepository
 import com.ecosort.app.data.RoomScanHistoryRepository
 import com.ecosort.app.data.RoomScanLedger
 import com.ecosort.app.data.RoomStatsRepository
@@ -17,13 +20,17 @@ import com.ecosort.app.data.RoomTrashpediaRepository
 import com.ecosort.app.data.TrashpediaRepository
 import com.ecosort.app.data.UserRepository
 import com.ecosort.app.data.local.EcoSortDatabase
+import com.ecosort.app.data.location.FusedLocationProvider
+import com.ecosort.app.data.location.LocationProvider
 import com.ecosort.app.data.remote.FirebaseProvider
 import com.ecosort.app.data.remote.FirebaseUserIdentityProvider
 import com.ecosort.app.data.remote.FirestoreDailyQuizRepository
+import com.ecosort.app.data.remote.FirestoreRecyclePointRepository
 import com.ecosort.app.data.remote.FirestoreSyncApi
 import com.ecosort.app.data.remote.GuestIdentityStore
 import com.ecosort.app.data.sync.DefaultSyncEngine
 import com.ecosort.app.data.sync.NoOpSyncScheduler
+import com.ecosort.app.data.sync.SharedPreferencesRestoreLog
 import com.ecosort.app.data.sync.SyncApi
 import com.ecosort.app.data.sync.SyncEngine
 import com.ecosort.app.data.sync.SyncScheduler
@@ -56,6 +63,12 @@ interface AppContainer {
      * in airplane mode standing in front of the bins.
      */
     val trashpediaRepository: TrashpediaRepository
+
+    /** The recycle map's shared, cloud-only points and community submissions. */
+    val recyclePointRepository: RecyclePointRepository
+
+    /** The device's position, for the recycle map's "nearest" origin. */
+    val locationProvider: LocationProvider
 
     /**
      * Session management. The UI collects [AuthRepository.authState] to gate
@@ -92,12 +105,23 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     /**
      * One identity for the whole app: the ledger attributes writes with it, the
-     * repositories read the profile behind it, and the sync engine uses it to
+     * repositories read the rows behind it, and the sync engine uses it to
      * decide whether a cloud path exists at all. A fresh instance per caller
      * would risk two components disagreeing about who is signed in mid-session.
+     *
+     * Wrapped in [LocalDataOwnership], so nothing can learn the current id
+     * before the rows that should follow it there have been moved.
      */
     private val userIdentityProvider: UserIdentityProvider by lazy {
-        FirebaseUserIdentityProvider(FirebaseProvider.auth, GuestIdentityStore(appContext))
+        val guestIds = GuestIdentityStore(appContext)
+        LocalDataOwnership(
+            delegate = FirebaseUserIdentityProvider(FirebaseProvider.auth, guestIds),
+            guestId = guestIds::guestId,
+            scanRecordDao = database.scanRecordDao(),
+            dailyStatsDao = database.dailyStatsDao(),
+            userStateDao = database.userStateDao(),
+            inTransaction = { block -> database.withTransaction { block() } },
+        )
     }
 
     private val syncApi: SyncApi by lazy { FirestoreSyncApi(FirebaseProvider.firestore) }
@@ -117,11 +141,13 @@ class DefaultAppContainer(context: Context) : AppContainer {
             dao = database.scanRecordDao(),
             ledger = scanLedger,
             syncScheduler = syncScheduler,
+            identityProvider = userIdentityProvider,
+            syncApi = syncApi,
         )
     }
 
     override val statsRepository: StatsRepository by lazy {
-        RoomStatsRepository(database.dailyStatsDao())
+        RoomStatsRepository(database.dailyStatsDao(), userIdentityProvider)
     }
 
     override val userRepository: UserRepository by lazy {
@@ -135,6 +161,12 @@ class DefaultAppContainer(context: Context) : AppContainer {
     override val trashpediaRepository: TrashpediaRepository by lazy {
         RoomTrashpediaRepository(database.trashpediaDao())
     }
+
+    override val recyclePointRepository: RecyclePointRepository by lazy {
+        FirestoreRecyclePointRepository(FirebaseProvider.firestore)
+    }
+
+    override val locationProvider: LocationProvider by lazy { FusedLocationProvider(appContext) }
 
     /**
      * Created before [syncScheduler] is first read, because the repository
@@ -159,6 +191,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             scanRecordDao = database.scanRecordDao(),
             dailyStatsDao = database.dailyStatsDao(),
             userStateDao = database.userStateDao(),
+            restoreLog = SharedPreferencesRestoreLog(appContext),
         )
     }
 

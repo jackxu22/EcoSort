@@ -12,14 +12,16 @@ import androidx.room.PrimaryKey
  * `false` and only flipped once the Firestore batch carrying it has committed,
  * so a sync that dies halfway re-sends the same rows instead of losing them.
  *
- * `captured_at` is indexed because the History tab's time-window filters
- * (WBS 2.6.2 / FR9) are range scans over it -- `captured_at >= :from ORDER BY
- * captured_at DESC`. Without the index every filter change is a full table scan
- * plus a sort, which is invisible at a few dozen rows and unbearable at a few
- * thousand. The index moved the filtering into SQLite (schema v5) instead of
- * loading the whole table and filtering it in memory in Compose.
+ * `(user_id, captured_at)` is indexed because the History tab's time-window
+ * filters (WBS 2.6.2 / FR9) are range scans over one owner's rows -- `user_id =
+ * :userId AND captured_at >= :from ORDER BY captured_at DESC`. Without the
+ * index every filter change is a full table scan plus a sort, which is
+ * invisible at a few dozen rows and unbearable at a few thousand. The index
+ * moved the filtering into SQLite (schema v5, on `captured_at` alone until v10
+ * gave every row an owner) instead of loading the whole table and filtering it
+ * in memory in Compose.
  */
-@Entity(tableName = "scan_records", indices = [Index("captured_at")])
+@Entity(tableName = "scan_records", indices = [Index("user_id", "captured_at")])
 data class ScanRecordEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -44,4 +46,22 @@ data class ScanRecordEntity(
     /** `false` until the row has been uploaded to Firestore. */
     @ColumnInfo(name = "is_synced", defaultValue = "0")
     val isSynced: Boolean = false,
-)
+    /**
+     * Whose scan this is, since schema v10: a Firebase UID, or the device-local
+     * guest id. Every read filters on it, which is what keeps one account's
+     * history off the screen -- and out of the upload -- of the next one to
+     * sign in on the same phone.
+     *
+     * [UNCLAIMED] only on rows written before v10, which had no owner; the
+     * default is what [EcoSortDatabase.MIGRATION_9_10] back-fills them with,
+     * and [com.ecosort.app.data.LocalDataOwnership] hands them to whoever
+     * holds the device the first time it runs.
+     */
+    @ColumnInfo(name = "user_id", defaultValue = "")
+    val userId: String,
+) {
+    companion object {
+        /** The owner of a row nobody has claimed yet; never a real identity. */
+        const val UNCLAIMED = ""
+    }
+}

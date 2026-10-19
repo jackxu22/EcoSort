@@ -1,0 +1,45 @@
+name: Daily Quiz draw
+
+# Samples 5-10 questions from the daily_quiz_pool Firestore collection into
+# daily_quiz/{dateKey} (UTC) each day -- the automated replacement for manual
+# Daily Quiz question entry (Week 10 action item, SCRUM-60 follow-up). See
+# android/firestore-seed/draw-daily-quiz.cjs and android/FIRESTORE.md.
+#
+# Requires the repo secret FIREBASE_SERVICE_ACCOUNT_KEY: the base64-encoded
+# contents of a service-account JSON key for the ecosort-386b1 Firebase
+# project (the same kind of key used to run the seed scripts locally --
+# `base64 -w0 service-account.json` on Linux/macOS, or
+# `[Convert]::ToBase64String([IO.File]::ReadAllBytes("service-account.json"))`
+# in PowerShell -- then paste the result into the secret).
+
+on:
+  schedule:
+    # 00:05 UTC, just after the UTC day rolls over that dateKey is keyed to.
+    - cron: '5 0 * * *'
+  workflow_dispatch: {}
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android/firestore-seed
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Write service account key
+        run: echo "$FIREBASE_SERVICE_ACCOUNT_KEY_B64" | base64 -d > /tmp/firebase-service-account.json
+        env:
+          FIREBASE_SERVICE_ACCOUNT_KEY_B64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KEY }}
+
+      - name: Draw today's quiz
+        run: node draw-daily-quiz.cjs --write
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: /tmp/firebase-service-account.json

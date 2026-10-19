@@ -439,11 +439,21 @@ class ScanViewModel(
             frameWidth = frameWidth,
             frameHeight = frameHeight,
             onQuick = { _, _, _ ->
-                tracked
-                    .filterNot { it.isHeld }
-                    .filter { it.confidence >= CONFIDENCE_THRESHOLD }
-                    .filterNot { it.trackId in loggedTrackIds }
-                    .forEach { persist(it) }
+                // A frozen Sort scene must be exactly as undisturbed as a frozen
+                // Quiz one (see onLearn below) -- but unlike Learn Mode, Quick
+                // Mode auto-saves, so "undisturbed" has to be said explicitly
+                // here: without this guard the analyzer kept running underneath
+                // the still image (by design, SCRUM-54) and silently auto-saved
+                // and awarded XP for whatever walked past the camera while the
+                // user was looking at a paused screen, flashing the award
+                // overlay for scans they could not see happen.
+                if (_uiState.value.scanSnapshot == null) {
+                    tracked
+                        .filterNot { it.isHeld }
+                        .filter { it.confidence >= CONFIDENCE_THRESHOLD }
+                        .filterNot { it.trackId in loggedTrackIds }
+                        .forEach { persist(it) }
+                }
 
                 val canFreeze = tracked.isNotEmpty()
                 if (_uiState.value.canFreezeSortScene != canFreeze) {

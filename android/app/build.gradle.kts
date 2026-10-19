@@ -212,6 +212,12 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
+    // The recycle-point map: MapLibre draws it, fused location finds the
+    // user, geofire turns coordinates into the geohash Firestore range-queries on.
+    implementation(libs.maplibre.android.sdk)
+    implementation(libs.play.services.location)
+    implementation(libs.geofire.android.common)
+
     testImplementation(libs.junit)
     testImplementation(libs.mockito.core)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -9,6 +9,11 @@
     <!-- Normal permission, granted at install time — the correct-guess haptic in
          Learn Mode (ui/scan/LearnFeedback.kt, WBS 2.4.3) needs no runtime prompt. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The recycle map's "nearest point" origin (ui/map/). Asked at runtime
+         when the Map tab opens; either one is enough, and Android 12+ lets
+         the user grant only the coarse one. The map works without both. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:name=".EcoSortApplication"

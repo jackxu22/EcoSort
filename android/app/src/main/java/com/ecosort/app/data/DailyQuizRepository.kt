@@ -2,18 +2,19 @@ package com.ecosort.app.data
 
 import com.ecosort.app.model.DailyQuizLeaderboardEntry
 import com.ecosort.app.model.DailyQuizPayload
+import com.ecosort.app.model.DailyQuizPeriod
 
 /**
  * The cloud-synced Daily Quiz (WBS 2.4.4, SCRUM-60), replacing the
  * Multi-Sort Challenge's [LeaderboardRepository].
  *
- * There is no client-side question generation and no client-side "personal
- * best" gate here, unlike the Challenge it replaces: [fetchTodayQuiz] always
- * returns whatever the cloud published for the caller's current UTC day, and
- * [submitScore] always records the just-completed attempt as that day's
- * score for the player -- a Daily Quiz has exactly one attempt worth showing
- * per day, so there is nothing to compare a new run against before deciding
- * whether to write it.
+ * There is no client-side question generation here, unlike the Challenge it
+ * replaces: [fetchTodayQuiz] always returns whatever the cloud published for
+ * the caller's current UTC day. [submitScore] does keep a personal-best gate,
+ * because a day's set can be replayed: a run is recorded only when it beats
+ * what that player already has for the day, so the day's row holds that day's
+ * best rather than its most recent attempt. The Weekly ranking sums those
+ * per-day bests.
  */
 interface DailyQuizRepository {
 
@@ -30,8 +31,9 @@ interface DailyQuizRepository {
 
     /**
      * Records this run as [userId]'s Daily Quiz result for the UTC day
-     * containing [nowEpochMs], overwriting whatever that day already held for
-     * them.
+     * containing [nowEpochMs], but only when [score] beats what that day
+     * already holds for them: a lower or equal run leaves the stored best
+     * untouched. A day the player has not played yet always records.
      */
     suspend fun submitScore(
         userId: String,
@@ -43,8 +45,10 @@ interface DailyQuizRepository {
     )
 
     /**
-     * The top [limit] rows of today's Daily Quiz leaderboard, highest score
-     * first.
+     * The top [limit] rows of the [period] Daily Quiz leaderboard, highest
+     * score first -- today's ranking for [DailyQuizPeriod.DAILY], or the
+     * current ISO-8601 week's (UTC) summed ranking for
+     * [DailyQuizPeriod.WEEKLY].
      *
      * Backed by Firestore's persistent disk cache the same way the retired
      * [LeaderboardRepository.fetchLeaderboard] was: an offline query is served
@@ -53,6 +57,7 @@ interface DailyQuizRepository {
     suspend fun fetchLeaderboard(
         nowEpochMs: Long,
         limit: Int = DEFAULT_LIMIT,
+        period: DailyQuizPeriod = DailyQuizPeriod.DAILY,
     ): List<DailyQuizLeaderboardEntry>
 
     companion object {

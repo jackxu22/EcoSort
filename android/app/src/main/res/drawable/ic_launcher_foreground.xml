@@ -4,37 +4,46 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <!--
-        The brand mark: the two-leaf sprout from ui/common/Illustrations.kt
-        (SproutMark -> DrawScope.sprout, stemBottom=0.92, scale=1, centreX=0.5,
-        top=0.06), reproduced at the launcher's 108dp viewport. The unit-square
-        helpers map to x(f)=f*108 and y(f)=(0.06+f*0.86)*108, so the geometry is
-        the exact same stem + two cubic leaves, not a redrawn approximation.
+        The brand sprout inside a camera viewfinder: what the app does (point
+        the camera at an item) around what it is for. Master:
+        docs/icons/launcher.svg; change both together.
 
-        The group scales the mark into the adaptive-icon safe zone: a launcher
-        mask (circle, squircle, ...) crops the outer 18dp, so the full-bleed
-        sprout would lose a leaf tip. 0.56 about the centre keeps every point
-        inside the 66dp guaranteed-visible circle while filling it recognisably.
-        Deep green #2D6A4F (the theme's LightPrimary) on the light-green
-        background; the same silhouette doubles as the monochrome/themed layer.
+        Everything sits inside the adaptive icon's 66dp safe circle (r = 33
+        about 54,54), so no launcher mask crops it: the viewfinder corners are
+        a 42dp square, whose corners lie 29.7dp from the centre. The same
+        layer is the monochrome (themed) icon; its white and pale fills both
+        read as solid there.
+    -->
+    <!-- Viewfinder: four rounded corners, white, 4.2dp round-capped strokes. -->
+    <path
+        android:pathData="M33,42 V36.5 Q33,33 36.5,33 H42 M66,33 H71.5 Q75,33 75,36.5 V42 M75,66 V71.5 Q75,75 71.5,75 H66 M42,75 H36.5 Q33,75 33,71.5 V66"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.2" />
+    <!--
+        The sprout from ui/common/Illustrations.kt at the launcher viewport
+        (bounding-box centre 57.2,52.9), scaled to 0.3 and centred at 54.5,55.
+        The stem is drawn at 9 before scaling (2.7dp after) so it holds up at
+        home-screen size.
     -->
     <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="0.56"
-        android:scaleY="0.56">
-        <!-- Stem: round-capped line from the base up to the leaf junction. -->
+        android:pivotX="57.2"
+        android:pivotY="52.9"
+        android:scaleX="0.3"
+        android:scaleY="0.3"
+        android:translateX="-2.7"
+        android:translateY="2.1">
         <path
             android:pathData="M54,99.36 L54,45.49"
-            android:strokeColor="#2D6A4F"
+            android:strokeColor="#FFD8F3DC"
             android:strokeLineCap="round"
-            android:strokeWidth="5.4" />
-        <!-- Left leaf. -->
+            android:strokeWidth="9" />
         <path
-            android:fillColor="#2D6A4F"
+            android:fillColor="#FFD8F3DC"
             android:pathData="M54,64.07 C30.24,64.07 15.12,49.2 17.28,34.34 C38.88,34.34 54,45.49 54,64.07 Z" />
-        <!-- Right leaf. -->
         <path
-            android:fillColor="#2D6A4F"
+            android:fillColor="#FFD8F3DC"
             android:pathData="M54,49.2 C54,26.91 71.28,8.34 95.04,6.48 C97.2,28.77 79.92,49.2 54,49.2 Z" />
     </group>
 </vector>

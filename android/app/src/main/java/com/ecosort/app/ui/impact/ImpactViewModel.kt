@@ -65,8 +65,11 @@ class ImpactViewModel(
      *
      * Nothing else to do here: `authState` is the stream the header already
      * renders from, so the screen returns to its signed-out form on the next
-     * emission rather than being navigated anywhere. The local scans stay --
-     * signing out is not a request to forget what the device has recorded.
+     * emission rather than being navigated anywhere. The account's scans stay
+     * in the database -- signing out is not a request to forget what the
+     * device has recorded -- but they are filed under the account, so the
+     * totals and History switch to the guest's along with the profile and
+     * come back with the next sign-in.
      *
      * The confirmation the ticket asks for lives in the UI. This is the
      * irreversible half, and it does not get to decide whether the user meant

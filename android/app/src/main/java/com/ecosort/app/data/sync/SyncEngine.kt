@@ -27,6 +27,8 @@ sealed interface SyncOutcome {
         val uploadedDays: Int,
         val downloadedDays: Int,
         val profileRestored: Boolean,
+        /** Scans copied down from the cloud; non-zero only on an install's first sync. */
+        val restoredScans: Int = 0,
     ) : SyncOutcome
 
     /** Nobody is signed in, so there is no cloud path to write to. Not a failure. */
@@ -58,8 +60,19 @@ interface SyncEngine {
          */
         const val DEFAULT_BATCH_LIMIT = 50
 
-        /** Days of history a new or reinstalled device recovers. */
+        /**
+         * Days of history every run re-reads and reconciles. The first run on
+         * an install is not bounded by it; see [RESTORE_SCAN_LIMIT].
+         */
         const val DOWNLOAD_WINDOW_DAYS = 30L
+
+        /**
+         * Scans a new or reinstalled device gets back, newest first, on its
+         * first sync. Bounded because each one is a document read against a
+         * free-tier quota; a History longer than this still has its totals,
+         * which come from the day rows and are restored in full.
+         */
+        const val RESTORE_SCAN_LIMIT = 500
     }
 }
 
@@ -74,6 +87,7 @@ class DefaultSyncEngine(
     private val scanRecordDao: ScanRecordDao,
     private val dailyStatsDao: DailyStatsDao,
     private val userStateDao: UserStateDao,
+    private val restoreLog: RestoreLog,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val clock: Clock = Clock.system(zone),
 ) : SyncEngine {
@@ -93,6 +107,10 @@ class DefaultSyncEngine(
         val identity = identityProvider.currentIdentity()
         if (identity !is UserIdentity.Firebase) return SyncOutcome.SkippedSignedOut
 
+        // From here on only this user's rows are read or written. The device
+        // may hold another account's scans, some of them never uploaded; they
+        // are that account's to sync, the next time it is the one signed in.
+
         return try {
             val download = download(identity.id)
             val upload = upload(identity.id, batchLimit, download)
@@ -101,6 +119,7 @@ class DefaultSyncEngine(
                 uploadedDays = upload.days,
                 downloadedDays = download.days,
                 profileRestored = download.profileRestored,
+                restoredScans = download.restoredScans,
             )
         } catch (cancelled: CancellationException) {
             // WorkManager cancels a worker that overruns or loses its
@@ -135,6 +154,13 @@ class DefaultSyncEngine(
      * recovery budget the ticket asks for; upstream it means a day older than the
      * window is only ever in the cloud if it was uploaded when it happened, which
      * the pending-scan path already guarantees.
+     *
+     * **The first run on an install is a restore and is not bounded.** It reads
+     * every day the cloud holds and the scan history as well ([restoreHistory]),
+     * because that is the run a reinstall or a second phone depends on to look
+     * like the account it signed in to. Stopping at thirty days there left the
+     * lifetime total short; not fetching the scans at all left a History of two
+     * items under a total of a hundred.
      */
     private suspend fun download(userId: String): Download {
         val remoteState = syncApi.fetchUserState(userId)
@@ -159,10 +185,16 @@ class DefaultSyncEngine(
         // copy, and after an upsert only the database can answer that.
         val localAfter = userStateDao.getUserState(userId)?.toModel()
 
+        val restoring = !restoreLog.isRestored(userId)
+
         val endDate = DailyStats.todayKey(zone, clock)
-        val startDate = DailyStats.keyDaysBefore(endDate, SyncEngine.DOWNLOAD_WINDOW_DAYS - 1)
+        val startDate = if (restoring) {
+            FIRST_DAY_KEY
+        } else {
+            DailyStats.keyDaysBefore(endDate, SyncEngine.DOWNLOAD_WINDOW_DAYS - 1)
+        }
         val remoteDays = syncApi.fetchDailyStats(userId, startDate, endDate).associateBy { it.date }
-        val localDays = dailyStatsDao.getRange(startDate, endDate).associateBy { it.date }
+        val localDays = dailyStatsDao.getRange(userId, startDate, endDate).associateBy { it.date }
 
         // Every day either side knows about, joined. A day only one side has is
         // the interesting case: the cloud missing it means this device is the
@@ -178,15 +210,48 @@ class DefaultSyncEngine(
                 else -> local.mergedWith(remote)
             }
             if (merged != remote) aheadDates += date
-            if (merged != local) dailyStatsDao.upsert(merged.toEntity())
+            if (merged != local) dailyStatsDao.upsert(merged.toEntity(userId))
         }
+
+        // Recorded only once everything above has landed: a run that fails
+        // partway is a restore that has not happened yet, and the next one
+        // starts it again. Repeating it is safe -- days merge by maximum and
+        // scans are matched by key -- just not free.
+        val restoredScans = if (restoring) restoreHistory(userId) else 0
+        if (restoring) restoreLog.markRestored(userId)
 
         return Download(
             profileRestored = profileRestored,
             profileOutOfSync = localAfter != remoteState,
             days = remoteDays.size,
             aheadDates = aheadDates,
+            restoredScans = restoredScans,
         )
+    }
+
+    /**
+     * Copies the cloud's scans into the local History, skipping the ones this
+     * install already has.
+     *
+     * The rows are inserted directly, flagged synced, and never go through the
+     * ledger: they were counted when they were first scanned, and the XP, the
+     * streak and the day totals they earned have already come down with the
+     * profile and the day rows. Folding them in again would pay for every scan
+     * twice.
+     *
+     * @return rows added.
+     */
+    private suspend fun restoreHistory(userId: String): Int {
+        val remote = syncApi.fetchScans(userId, SyncEngine.RESTORE_SCAN_LIMIT)
+        // `add` is what keeps this to one row per key, whether the duplicate is
+        // a scan already on the device or two cloud documents for the same scan
+        // (one uploaded under the old row-id scheme, one under its key).
+        val known = scanRecordDao.getAll(userId).mapTo(HashSet()) { it.toModel().syncKey }
+        val missing = remote.filter { known.add(it.syncKey) }
+        if (missing.isEmpty()) return 0
+        // Oldest first, so the new row ids run in the order the scans happened.
+        scanRecordDao.insertAll(missing.asReversed().map { it.toEntity(userId).copy(id = 0, isSynced = true) })
+        return missing.size
     }
 
     /**
@@ -199,7 +264,7 @@ class DefaultSyncEngine(
      * without touching `scan_records` at all.
      */
     private suspend fun upload(userId: String, batchLimit: Int, download: Download): Upload {
-        val pending = scanRecordDao.getUnsyncedRecords(batchLimit)
+        val pending = scanRecordDao.getUnsyncedRecords(userId, batchLimit)
         // Worth a round trip only when the cloud is missing something: scans in
         // the backlog, a profile that disagrees with the copy up there, or a day
         // this device just merged ahead of it.
@@ -211,7 +276,7 @@ class DefaultSyncEngine(
         // goes up rather than the stale local one.
         val state = userStateDao.getUserState(userId)?.toModel()
         val dates = (touchedDates(pending) + download.aheadDates).distinct()
-        val days = dates.mapNotNull { date -> dailyStatsDao.getByDate(date)?.toModel() }
+        val days = dates.mapNotNull { date -> dailyStatsDao.getByDate(userId, date)?.toModel() }
         val batch = UploadBatch(
             scans = pending.map { it.toModel() },
             userState = state,
@@ -246,11 +311,17 @@ class DefaultSyncEngine(
         val profileOutOfSync: Boolean,
         val days: Int,
         val aheadDates: Set<String>,
+        val restoredScans: Int,
     )
 
     private data class Upload(val scans: Int, val days: Int) {
         companion object {
             val Empty = Upload(scans = 0, days = 0)
         }
+    }
+
+    private companion object {
+        /** Sorts before every ISO day key there can be: "from the beginning". */
+        const val FIRST_DAY_KEY = "0000-01-01"
     }
 }

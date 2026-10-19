@@ -33,6 +33,9 @@ interface UserStateDao {
     @Query("SELECT * FROM user_state ORDER BY last_active_at DESC")
     suspend fun getAll(): List<UserStateEntity>
 
+    @Query("DELETE FROM user_state WHERE user_id = :userId")
+    suspend fun delete(userId: String)
+
     @Query("DELETE FROM user_state")
     suspend fun deleteAll()
 }

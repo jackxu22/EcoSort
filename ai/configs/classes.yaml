@@ -25,9 +25,9 @@ classes:
   # Malaysia's Trashpedia lists PET, HDPE and PP as the plastics local
   # recyclers actually take, and polystyrene is absent from that list. So the
   # honest advice differs -- rinse and recycle one, bin the other -- and one
-  # class could only give both the same. (Trashpedia's coverage is Klang Valley
-  # practice, not a national standard; check locally before treating the
-  # recycle half as settled.)
+  # class could only give both the same. (Trashpedia names no region of its
+  # own, and Malaysia has no national standard -- collectors differ by area, so
+  # check locally before treating the recycle half as settled.)
   - plastic_food_container  # 2
   #
   # snack_bag: crisp and confectionery packaging. Kept out of plastic_bag on

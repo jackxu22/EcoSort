@@ -2,21 +2,27 @@ package com.ecosort.app.data.local
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
-import androidx.room.PrimaryKey
 
 /**
- * One local calendar day of sorting activity; the `daily_stats` row is what the
- * stats and impact screens read instead of re-aggregating `scan_records`.
+ * One local calendar day of one user's sorting activity; the `daily_stats` row
+ * is what the stats and impact screens read instead of re-aggregating
+ * `scan_records`.
  *
  * [date] is the ISO "YYYY-MM-DD" key produced by
  * [com.ecosort.app.model.DailyStats.Companion.dateKey] in the user's timezone.
- * Making it the primary key means a day can never exist twice, which is what
- * lets the sync engine upsert a row pulled from another device without a merge
- * step of its own.
+ * Together with [userId] it is the primary key (since schema v10; the day alone
+ * before that), so a user's day can never exist twice, which is what lets the
+ * sync engine upsert a row pulled from another device without a merge step of
+ * its own -- while two accounts used on one phone each keep their own Tuesday.
  */
-@Entity(tableName = "daily_stats")
+@Entity(tableName = "daily_stats", primaryKeys = ["user_id", "date"])
 data class DailyStatsEntity(
-    @PrimaryKey
+    /**
+     * Whose day this is: a Firebase UID, or the device-local guest id.
+     * [ScanRecordEntity.UNCLAIMED] only on rows that predate schema v10.
+     */
+    @ColumnInfo(name = "user_id")
+    val userId: String,
     val date: String,
     @ColumnInfo(name = "plastic_count")
     val plasticCount: Int = 0,

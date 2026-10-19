@@ -17,6 +17,12 @@ import androidx.room.PrimaryKey
  * split back into a list by `RoomTrashpediaRepository`'s mapping function.
  * None of the seeded step text contains a newline, so the join is unambiguous.
  *
+ * [parts] and [stepActions] (schema v9) are the curated visual guide: one
+ * part per line as `name|material|resinCode|DESTINATION` (resinCode empty
+ * when not a plastic), and the steps' actions comma-joined in step order.
+ * Both are null for entries nobody has curated yet; the seed data test pins
+ * that no field contains the separators.
+ *
  * [modelLabel] is nullable and looked up directly by the in-camera guidance
  * screen: an exact match against the raw detection label resolves straight to
  * one entry without scanning the whole table by category.
@@ -37,4 +43,7 @@ data class TrashpediaItemEntity(
     val note: String?,
     @ColumnInfo(name = "model_label")
     val modelLabel: String?,
+    val parts: String? = null,
+    @ColumnInfo(name = "step_actions")
+    val stepActions: String? = null,
 )

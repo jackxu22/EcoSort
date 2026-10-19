@@ -11,7 +11,10 @@ import com.ecosort.app.data.DailyQuizFailure
 import com.ecosort.app.data.DailyQuizLoadException
 import com.ecosort.app.data.DailyQuizRepository
 import com.ecosort.app.data.UserRepository
+import com.ecosort.app.data.remote.dailyQuizDateKey
+import com.ecosort.app.data.remote.dailyQuizWeekDateKeys
 import com.ecosort.app.model.DailyQuizLeaderboardEntry
+import com.ecosort.app.model.DailyQuizPeriod
 import java.io.IOException
 import java.time.Clock
 import kotlin.coroutines.coroutineContext
@@ -28,8 +31,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** One load of today's Daily Quiz leaderboard (WBS 2.4.4, SCRUM-60). */
+/** One load of the Daily Quiz leaderboard (WBS 2.4.4, SCRUM-60). */
 data class DailyQuizLeaderboardUiState(
+    val period: DailyQuizPeriod = DailyQuizPeriod.DAILY,
     val entries: List<DailyQuizLeaderboardEntry> = emptyList(),
     /** Whoever is looking at the screen, so it can highlight their own row. */
     val currentUserId: String? = null,
@@ -39,14 +43,19 @@ data class DailyQuizLeaderboardUiState(
 )
 
 /**
- * Loads today's Daily Quiz leaderboard, adapted from the retired
- * [com.ecosort.app.ui.leaderboard.LeaderboardViewModel] minus its
- * Daily/Weekly/All-time period switch: there is exactly one leaderboard here,
- * today's, so there is nothing to select between.
+ * Loads and reloads the Daily Quiz leaderboard as the user switches between
+ * the Daily/Weekly tabs, adapted from the retired
+ * [com.ecosort.app.ui.leaderboard.LeaderboardViewModel] minus its All-time
+ * option -- see [DailyQuizPeriod].
  *
  * The retry-with-backoff shape is kept as-is, since the failure classes it
  * reasons about ([DailyQuizFailure]) mirror the retired
- * [com.ecosort.app.data.LeaderboardFailure] one-for-one.
+ * [com.ecosort.app.data.LeaderboardFailure] one-for-one. Like that retired
+ * ViewModel, each period's rows are cached separately so switching tabs and
+ * back shows the other tab's last result instantly while a fresh load runs
+ * underneath, and a [loadJob] tracks the in-flight request so switching tabs
+ * (or retrying) can never let a slower, now-superseded request overwrite the
+ * tab the user is actually looking at.
  */
 class DailyQuizLeaderboardViewModel(
     private val dailyQuizRepository: DailyQuizRepository,
@@ -61,26 +70,49 @@ class DailyQuizLeaderboardViewModel(
     val uiState: StateFlow<DailyQuizLeaderboardUiState> = _uiState.asStateFlow()
 
     private var loadJob: Job? = null
-    private var cachedEntries: List<DailyQuizLeaderboardEntry>? = null
+    private data class CacheKey(val period: DailyQuizPeriod, val windowKey: String)
+    private val cachedEntries = mutableMapOf<CacheKey, List<DailyQuizLeaderboardEntry>>()
 
     init {
         viewModelScope.launch(ioDispatcher) {
             val userId = userRepository.currentIdentity().id
             _uiState.update { it.copy(currentUserId = userId) }
         }
-        load()
+        load(DailyQuizPeriod.DAILY)
     }
 
-    fun retry() = load()
+    fun selectPeriod(period: DailyQuizPeriod) {
+        if (period == _uiState.value.period) return
+        load(period)
+    }
 
-    private fun load() {
+    fun retry() = load(_uiState.value.period)
+
+    private fun load(period: DailyQuizPeriod) {
+        // Cancel any obsolete in-flight request before starting the new one, so a
+        // superseded load (a stale tab, or a slow retry) can never race back and
+        // clobber the state of whichever tab the user is now looking at.
         loadJob?.cancel()
-        val cached = cachedEntries
+        val now = clock.millis()
+        val key = CacheKey(
+            period,
+            when (period) {
+                DailyQuizPeriod.DAILY -> dailyQuizDateKey(now)
+                DailyQuizPeriod.WEEKLY -> dailyQuizWeekDateKeys(now).first()
+            },
+        )
+        val cached = cachedEntries[key]
         _uiState.update {
-            it.copy(entries = cached.orEmpty(), isLoading = cached == null, isError = false, failure = null)
+            it.copy(
+                period = period,
+                entries = cached.orEmpty(),
+                isLoading = cached == null,
+                isError = false,
+                failure = null,
+            )
         }
         loadJob = viewModelScope.launch {
-            val result = withContext(ioDispatcher) { fetchWithRetry() }
+            val result = withContext(ioDispatcher) { fetchWithRetry(period, now) }
             coroutineContext.ensureActive()
             val error = result.exceptionOrNull()
             if (error != null) {
@@ -95,17 +127,24 @@ class DailyQuizLeaderboardViewModel(
                 }
             } else {
                 val entries = result.getOrThrow()
-                cachedEntries = entries
+                // Keep at most one window cached per period, not an unbounded history.
+                cachedEntries.keys.removeAll { it.period == period }
+                cachedEntries[key] = entries
                 _uiState.update { it.copy(entries = entries, isLoading = false, isError = false) }
             }
         }
     }
 
-    private suspend fun fetchWithRetry(): Result<List<DailyQuizLeaderboardEntry>> {
+    private suspend fun fetchWithRetry(
+        period: DailyQuizPeriod,
+        nowEpochMs: Long,
+    ): Result<List<DailyQuizLeaderboardEntry>> {
         var attempt = 0
         while (true) {
             try {
-                return Result.success(dailyQuizRepository.fetchLeaderboard(nowEpochMs = clock.millis()))
+                return Result.success(
+                    dailyQuizRepository.fetchLeaderboard(nowEpochMs = nowEpochMs, period = period),
+                )
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {

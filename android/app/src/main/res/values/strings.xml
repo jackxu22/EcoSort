@@ -7,6 +7,7 @@
 
     <string name="destination_scan">Scan</string>
     <string name="destination_learn">Learn</string>
+    <string name="destination_map">Map</string>
     <string name="destination_history">History</string>
     <string name="destination_impact">Impact</string>
 
@@ -60,11 +61,27 @@
     <string name="trashpedia_recyclable_yes">Recyclable</string>
     <string name="trashpedia_recyclable_no">Not recyclable</string>
     <string name="trashpedia_recyclable_conditional">Depends</string>
-    <string name="trashpedia_section_what_it_is">What it is</string>
     <string name="trashpedia_section_how_to_dispose">How to dispose of it</string>
+    <!-- Under the disposal steps: opens the Map tab filtered to the item's stream. -->
+    <string name="trashpedia_find_where_to_recycle">Find where to recycle</string>
     <string name="trashpedia_section_why_it_matters">Why it matters</string>
     <string name="trashpedia_section_reduce_it">Reduce it</string>
-    <string name="trashpedia_note_label">Note</string>
+    <!-- Trashpedia visual guide (ui/trashpedia/TrashpediaGuide.kt). -->
+    <string name="trashpedia_section_parts">What it\'s made of</string>
+    <string name="trashpedia_dest_paper">Paper bin</string>
+    <string name="trashpedia_dest_plastic">Plastic bin</string>
+    <string name="trashpedia_dest_metal">Metal bin</string>
+    <string name="trashpedia_dest_glass">Glass bin</string>
+    <string name="trashpedia_dest_drop_off">Drop-off point</string>
+    <string name="trashpedia_dest_general">General waste</string>
+    <!-- %1$d is the step number. -->
+    <string name="trashpedia_step_label">STEP %1$d</string>
+    <!-- Screen-reader text for a resin code badge; %1$d the number, %2$s the plastic (PET, HDPE...). -->
+    <string name="trashpedia_resin_cd">Plastic number %1$d, %2$s</string>
+    <string name="trashpedia_plastic_codes_title">Check the number in the triangle</string>
+    <string name="trashpedia_plastic_codes_body">Green numbers (1, 2, 4, 5) go in the plastic bin; grey ones (3, 6, 7) go in general waste. That follows Zero Waste Malaysia\'s Trashpedia; collectors differ by area, so check locally.</string>
+    <!-- Title of the caveat card right under the disposal steps. -->
+    <string name="trashpedia_note_label">Good to know</string>
     <string name="trashpedia_not_found">No guidance found for this item.</string>
     <!-- Credits the external dataset the detail screen's content is adapted
          from (facts only, rewritten in EcoSort's own words, see
@@ -261,7 +278,7 @@
          confirmation exists because signing out is not undoable from the
          screen that offers it. -->
     <string name="auth_sign_out_confirm_title">Sign out?</string>
-    <string name="auth_sign_out_confirm_body">Your scans stay on this device. Sign in again to keep backing them up.</string>
+    <string name="auth_sign_out_confirm_body">Your scans and progress stay saved with this account and come back when you sign in again. Until then this device starts fresh as a guest.</string>
     <string name="auth_sign_out_confirm">Sign Out</string>
     <string name="auth_sign_out_cancel">Cancel</string>
     <string name="auth_guest_tag">Guest Account</string>
@@ -296,9 +313,13 @@
     <string name="dailyquiz_retry">Retry</string>
 
     <!-- Daily Quiz leaderboard (ui/dailyquiz/DailyQuizLeaderboardScreen.kt, WBS 2.4.4, SCRUM-60). -->
-    <string name="dailyquiz_leaderboard_title">Today\'s Leaderboard</string>
+    <string name="dailyquiz_leaderboard_title">Leaderboard</string>
+    <string name="dailyquiz_leaderboard_period_daily">Daily</string>
+    <string name="dailyquiz_leaderboard_period_weekly">Weekly</string>
     <string name="dailyquiz_leaderboard_list_title">Top players today</string>
     <string name="dailyquiz_leaderboard_list_subtitle">Ranked by today\'s score</string>
+    <string name="dailyquiz_leaderboard_list_title_weekly">Top players this week</string>
+    <string name="dailyquiz_leaderboard_list_subtitle_weekly">Ranked by this week\'s total score</string>
     <string name="dailyquiz_leaderboard_empty_title">No scores yet</string>
     <string name="dailyquiz_leaderboard_empty">Play today\'s quiz to be the first on the board.</string>
     <string name="dailyquiz_leaderboard_error_title">Couldn\'t load the leaderboard</string>
@@ -310,4 +331,59 @@
     <string name="dailyquiz_leaderboard_guest_name">Guest</string>
     <string name="dailyquiz_leaderboard_score_points">%1$d pts</string>
     <string name="dailyquiz_leaderboard_rank">#%1$d</string>
+
+    <!-- Recycle map tab (ui/map/RecycleMapScreen.kt). -->
+    <string name="recycle_map_title">Recycle map</string>
+    <string name="recycle_map_subtitle_idle">Finding recycling points near you…</string>
+    <!-- %1$d points shown, %2$d the search radius in km. -->
+    <string name="recycle_map_subtitle_count">%1$d recycling points within %2$d km</string>
+    <string name="recycle_map_subtitle_failed">Couldn\'t load recycling points</string>
+    <string name="recycle_map_filter_all">All</string>
+    <string name="recycle_map_locating">Finding your location…</string>
+    <string name="recycle_map_loading">Loading points…</string>
+    <string name="recycle_map_search_area">Search this area</string>
+    <string name="recycle_map_my_location">My location</string>
+    <string name="recycle_map_location_denied">Showing central Kuala Lumpur. Allow location to see points near you.</string>
+    <string name="recycle_map_location_unavailable">Couldn\'t get your location. Is location turned on?</string>
+    <string name="recycle_map_location_enable">Allow</string>
+    <string name="recycle_map_retry">Retry</string>
+    <!-- "Nearest" only when distances are measured from the user; otherwise from the map's search centre. -->
+    <string name="recycle_map_nearest">Go to nearest</string>
+    <string name="recycle_map_nearest_center">Closest here</string>
+    <string name="recycle_map_add_point">Add point</string>
+    <!-- %1$d is the search radius in km. -->
+    <string name="recycle_map_empty">No recycling points found within %1$d km. Know one? Add it.</string>
+    <string name="recycle_map_place_hint">Move the map so the pin sits on the recycling bins, then confirm.</string>
+    <string name="recycle_map_place_confirm">Use this spot</string>
+    <string name="recycle_map_cancel">Cancel</string>
+    <string name="recycle_map_close">Close</string>
+    <string name="recycle_map_type_centre">Recycling centre</string>
+    <string name="recycle_map_type_bin">Recycling bin</string>
+    <!-- %1$s is the point type, %2$s the distance. -->
+    <string name="recycle_map_type_distance">%1$s · %2$s away</string>
+    <string name="recycle_map_type_distance_center">%1$s · %2$s from map centre</string>
+    <string name="recycle_map_distance_m">%1$d m</string>
+    <string name="recycle_map_distance_km">%1$.1f km</string>
+    <string name="recycle_map_pending">Pending review · only you can see it</string>
+    <string name="recycle_map_streams_unknown">Accepted items not listed for this point.</string>
+    <string name="recycle_map_directions">Directions</string>
+    <!-- OpenStreetMap data is ODbL: this credit is required wherever the points are shown. -->
+    <string name="recycle_map_attribution">Points © OpenStreetMap contributors (ODbL) and EcoSort users</string>
+    <string name="recycle_map_submitted">Thanks! Your point is on the map for everyone now.</string>
+    <string name="recycle_map_sign_in_title">Sign in to add points</string>
+    <string name="recycle_map_sign_in_body">New points show up on everyone\'s map straight away, so they need an account behind them. Guest accounts can\'t add points.</string>
+    <string name="recycle_map_sign_in_action">Sign in</string>
+    <string name="recycle_map_add_title">Add a recycling point</string>
+    <string name="recycle_map_add_name">Name</string>
+    <string name="recycle_map_add_name_hint">e.g. Block B lobby recycling bins</string>
+    <string name="recycle_map_add_accepts">What does it accept?</string>
+    <string name="recycle_map_add_note">Note (optional)</string>
+    <string name="recycle_map_add_note_hint">Where exactly, opening hours…</string>
+    <string name="recycle_map_add_review_notice">Everyone will see this point as soon as you submit it, so check the details first.</string>
+    <string name="recycle_map_add_submit">Submit</string>
+    <string name="recycle_map_error_network">Couldn\'t reach the server. Check your connection.</string>
+    <string name="recycle_map_error_denied">The server refused this request.</string>
+    <string name="recycle_map_error_sign_in">Sign in with an account to do this.</string>
+    <string name="recycle_map_error_configuration">The map\'s database isn\'t set up yet.</string>
+    <string name="recycle_map_error_unknown">Something went wrong. Try again.</string>
 </resources>

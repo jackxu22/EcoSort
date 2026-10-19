@@ -2,7 +2,10 @@ package com.ecosort.app.data
 
 import com.ecosort.app.data.local.TrashpediaDao
 import com.ecosort.app.data.local.TrashpediaItemEntity
+import com.ecosort.app.model.ItemPart
+import com.ecosort.app.model.PartDestination
 import com.ecosort.app.model.Recyclability
+import com.ecosort.app.model.StepAction
 import com.ecosort.app.model.TrashpediaItem
 import com.ecosort.app.model.WasteCategory
 
@@ -13,11 +16,12 @@ import com.ecosort.app.model.WasteCategory
  * underlying facts only, rewritten in the app's own words; see
  * [TrashpediaItem]'s doc.
  *
- * [ensureSeeded] runs a `COUNT(*)` the first time this repository is asked
- * for anything, then never again for the life of the process -- cheap enough
- * that no app-startup wiring is needed. [TrashpediaDao.insertAll] is
- * conflict-ignoring, so a second process (or a test) racing to seed an
- * already-seeded table is a no-op rather than a primary-key crash.
+ * [ensureSeeded] writes [SEED_ITEMS] over the table the first time this
+ * repository is asked for anything, then never again for the life of the
+ * process -- a few dozen rows, cheap enough that no app-startup wiring is
+ * needed. Rewriting rather than seeding only an empty table is what lets an
+ * edit to the seed reach installs seeded by an older build without a schema
+ * bump; rows the seed no longer has are removed.
  */
 class RoomTrashpediaRepository(
     private val dao: TrashpediaDao,
@@ -44,9 +48,8 @@ class RoomTrashpediaRepository(
 
     private suspend fun ensureSeeded() {
         if (seeded) return
-        if (dao.count() == 0) {
-            dao.insertAll(SEED_ITEMS)
-        }
+        dao.upsertAll(SEED_ITEMS)
+        dao.deleteAllExcept(SEED_ITEMS.map { it.id })
         seeded = true
     }
 
@@ -71,13 +74,17 @@ class RoomTrashpediaRepository(
             // -- PAPER --------------------------------------------------------
             item(
                 "newspaper", "Newspaper", WasteCategory.PAPER, Recyclability.RECYCLABLE,
-                description = "Printed daily papers are still common in Malaysia -- roughly 1.3 million copies " +
-                    "come off the presses every day -- even though most get read in under an hour before being " +
+                description = "Printed daily papers are still common in Malaysia—roughly 1.3 million copies " +
+                    "come off the presses every day—even though most get read in under an hour before being " +
                     "set aside.",
                 steps = listOf(
                     "Keep it dry and free of food stains.",
                     "Bundle loose sheets together so they don't scatter.",
                     "Put the bundle in the paper recycling bin.",
+                ),
+                stepActions = listOf(StepAction.DRY, StepAction.BUNDLE, StepAction.RECYCLING_BIN),
+                parts = listOf(
+                    ItemPart("Newspaper", "Paper", destination = PartDestination.PAPER_BIN),
                 ),
                 impactFact = "A digital news subscription reaches a reader the moment a story is published, " +
                     "rather than waiting for a print run and a delivery round the next morning.",
@@ -92,12 +99,21 @@ class RoomTrashpediaRepository(
             ),
             item(
                 "cardboard_boxes", "Cardboard boxes", WasteCategory.PAPER, Recyclability.RECYCLABLE,
-                description = "Corrugated boxes used for shipping, moving house and general storage -- strong, " +
+                description = "Corrugated boxes used for shipping, moving house and general storage—strong, " +
                     "foldable, and one of the easiest paper products to recycle well.",
                 steps = listOf(
-                    "Peel off all tape, labels and straps.",
+                    "Peel off all tape, labels and straps. They go in general waste.",
                     "Flatten the box so it lies fully flat.",
                     "Place the flattened cardboard in the paper recycling bin.",
+                ),
+                stepActions = listOf(StepAction.PEEL, StepAction.FLATTEN, StepAction.RECYCLING_BIN),
+                parts = listOf(
+                    ItemPart("Box", "Corrugated cardboard", destination = PartDestination.PAPER_BIN),
+                    ItemPart(
+                        name = "Tape and labels",
+                        material = "Plastic film with adhesive",
+                        destination = PartDestination.GENERAL_WASTE,
+                    ),
                 ),
                 impactFact = "Recycling a tonne of cardboard uses around a quarter less energy and about half " +
                     "the water that making the same amount from fresh wood pulp would take. The folding box " +
@@ -130,7 +146,7 @@ class RoomTrashpediaRepository(
                     "Tear out the plastic window and bin it as plastic waste.",
                     "Recycle the paper part with paper waste.",
                 ),
-                note = "Mixed-material item -- separate before recycling.",
+                note = "Mixed-material item—separate before recycling.",
             ),
             item(
                 "receipt", "Receipt", WasteCategory.PAPER, Recyclability.CONDITIONAL,
@@ -146,7 +162,7 @@ class RoomTrashpediaRepository(
                 description = "Paper that's been cut into strips or confetti, usually for document security.",
                 steps = listOf(
                     "Bag the shredded paper rather than tipping it in loose.",
-                    "Check your local recycler accepts shredded paper before including it -- shredding " +
+                    "Check your local recycler accepts shredded paper before including it—shredding " +
                         "shortens the fibres, so some won't take it.",
                 ),
                 note = "Check local acceptance before including it with paper recycling.",
@@ -155,13 +171,32 @@ class RoomTrashpediaRepository(
             // -- PLASTIC ------------------------------------------------------
             item(
                 "plastic_bag", "Plastic bag", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
-                description = "The thin single-use bags handed out for groceries and takeaways -- convenient " +
+                description = "The thin single-use bags handed out for groceries and takeaways—convenient " +
                     "for a few minutes' carrying, and troublesome for a long time afterward.",
                 steps = listOf(
-                    "Rinse off any food residue and let it dry completely.",
-                    "Place the clean, dry bag in a soft-plastic/film collection point if one accepts it, " +
-                        "otherwise in general waste.",
+                    "Look for the number. An ordinary #4 LDPE bag can be recycled; a bag sold as " +
+                        "biodegradable or compostable (#7) can't.",
+                    "Shake out crumbs, rinse off any food and let it dry completely.",
+                    "Put clean #4 bags in the plastic recycling bin, several stuffed into one so " +
+                        "they stay together.",
                 ),
+                stepActions = listOf(StepAction.CHECK_NUMBER, StepAction.RINSE, StepAction.RECYCLING_BIN),
+                parts = listOf(
+                    ItemPart(
+                        name = "Ordinary carrier bag",
+                        material = "Low-density polyethylene film",
+                        resinCode = 4,
+                        destination = PartDestination.PLASTIC_BIN,
+                    ),
+                    ItemPart(
+                        name = "Biodegradable or compostable bag",
+                        material = "Plant-based plastic (PLA)",
+                        resinCode = 7,
+                        destination = PartDestination.GENERAL_WASTE,
+                    ),
+                ),
+                note = "Bags sold as biodegradable or compostable don't mix with recyclable " +
+                    "plastic. Keep them out of the plastic bin.",
                 impactFact = "A plastic bag can take up to a thousand years to break down once it's in a " +
                     "landfill, and the average Malaysian gets through around 300 of them a year.",
                 reductionTip = "Carrying a tote bag or backpack sturdy enough for heavier shopping means never " +
@@ -170,27 +205,73 @@ class RoomTrashpediaRepository(
             ),
             item(
                 "plastic_takeaway_container", "Plastic takeaway container", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
-                description = "Disposable containers used for food delivery and takeaway meals -- Malaysia got " +
+                description = "Disposable containers used for food delivery and takeaway meals—Malaysia got " +
                     "through about 148,000 tonnes of this kind of food packaging in 2020 alone.",
                 steps = listOf(
+                    "Find the number on the bottom. Only #5 PP goes in recycling; foam (#6) and " +
+                        "plastic-lined paper boxes go in general waste.",
+                    "Scrape out leftover food, rinse the container and let it dry.",
                     "Peel off any stick-on label.",
-                    "Rinse the container and let it dry fully.",
-                    "Place it in the plastic recycling bin.",
+                    "Place #5 containers in the plastic recycling bin.",
+                ),
+                stepActions = listOf(
+                    StepAction.CHECK_NUMBER, StepAction.RINSE, StepAction.PEEL, StepAction.RECYCLING_BIN,
+                ),
+                parts = listOf(
+                    ItemPart(
+                        name = "Clear or black tub",
+                        material = "Polypropylene",
+                        resinCode = 5,
+                        destination = PartDestination.PLASTIC_BIN,
+                    ),
+                    ItemPart(
+                        name = "Foam box",
+                        material = "Polystyrene foam",
+                        resinCode = 6,
+                        destination = PartDestination.GENERAL_WASTE,
+                    ),
+                    ItemPart(
+                        name = "Paper box with a plastic lining",
+                        material = "Plastic-coated paper",
+                        resinCode = 7,
+                        destination = PartDestination.GENERAL_WASTE,
+                    ),
                 ),
                 impactFact = "A meal can be fully digested in a day; the container it came in can sit in a " +
                     "landfill for centuries afterward.",
                 reductionTip = "Bringing your own container when picking up or ordering takeaway skips the " +
-                    "disposable one entirely -- some stalls even give a small discount for it.",
+                    "disposable one entirely—some stalls even give a small discount for it.",
                 modelLabel = "plastic_food_container",
             ),
             item(
                 "plastic_bottled_water", "Plastic bottled water", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
-                description = "The clear PET bottles used for bottled water and other drinks -- lightweight and " +
+                description = "The clear PET bottles used for bottled water and other drinks—lightweight and " +
                     "strong, which is exactly why they're everywhere.",
                 steps = listOf(
-                    "Peel off the label.",
-                    "Rinse the bottle and let it dry.",
-                    "Screw the cap back on and place it in the plastic recycling bin.",
+                    "Empty it and give it a quick rinse.",
+                    "Peel off the label. Labels go in general waste.",
+                    "Put the bottle and its cap in the plastic recycling bin.",
+                ),
+                stepActions = listOf(StepAction.RINSE, StepAction.PEEL, StepAction.RECYCLING_BIN),
+                parts = listOf(
+                    ItemPart(
+                        name = "Cap",
+                        material = "Polypropylene",
+                        resinCode = 5,
+                        destination = PartDestination.PLASTIC_BIN,
+                    ),
+                    ItemPart(
+                        name = "Bottle",
+                        material = "Polyethylene terephthalate",
+                        resinCode = 1,
+                        destination = PartDestination.PLASTIC_BIN,
+                    ),
+                    ItemPart(
+                        name = "Label",
+                        material = "PVC or PET film",
+                        resinCode = 3,
+                        destination = PartDestination.GENERAL_WASTE,
+                    ),
                 ),
                 impactFact = "Only around 16% of PET bottles used in Malaysia actually make it back into the " +
                     "recycling stream.",
@@ -205,14 +286,27 @@ class RoomTrashpediaRepository(
                 steps = listOf("Put used straws in general waste."),
             ),
             item(
+                // CONDITIONAL rather than NOT_RECYCLABLE (team decision, 2026-10):
+                // Zero Waste Malaysia files it under general waste, but a few
+                // soft-plastic collection points do take foil-lined film.
                 "snack_packaging", "Snack packaging", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
-                description = "The foil-lined wrappers and bags that chips, crackers and other snacks come in " +
-                    "-- built to stay sealed on a shelf for months, then used for minutes before being thrown " +
+                description = "The foil-lined wrappers and bags that chips, crackers and other snacks come in" +
+                    "—built to stay sealed on a shelf for months, then used for minutes before being thrown " +
                     "away.",
                 steps = listOf(
-                    "Make sure the wrapper is empty and reasonably clean.",
-                    "Place it in the general or soft-plastic bin, depending on what your local collection " +
-                        "accepts.",
+                    "Empty out any crumbs and wipe it clean.",
+                    "Usually it goes in general waste: the plastic and foil layers are fused together, " +
+                        "so most recyclers can't separate them.",
+                    "If a soft-plastic collection point near you takes foil-lined film, drop it off " +
+                        "there clean and dry instead.",
+                ),
+                stepActions = listOf(StepAction.EMPTY, StepAction.GENERAL_WASTE, StepAction.DROP_OFF),
+                parts = listOf(
+                    ItemPart(
+                        name = "Wrapper",
+                        material = "Plastic layers fused to aluminium foil",
+                        destination = PartDestination.GENERAL_WASTE,
+                    ),
                 ),
                 impactFact = "Packaging like this makes up close to half of all the plastic waste generated, " +
                     "precisely because so much of it is used once and discarded immediately.",
@@ -245,7 +339,7 @@ class RoomTrashpediaRepository(
                 description = "A single moulded piece of plastic that folds shut over its contents, common for " +
                     "produce and takeaway salads.",
                 steps = listOf("Most facilities can't sort this moulded plastic, so it usually goes to general waste."),
-                note = "Can have sharp edges -- handle carefully when discarding.",
+                note = "Can have sharp edges—handle carefully when discarding.",
             ),
             item(
                 "plastic_egg_carton", "Plastic egg carton", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
@@ -257,14 +351,14 @@ class RoomTrashpediaRepository(
             ),
             item(
                 "bubble_tea_cup", "Bubble tea cup", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
-                description = "A sealed plastic cup, straw and film lid sold together as one drink -- three " +
+                description = "A sealed plastic cup, straw and film lid sold together as one drink—three " +
                     "different pieces that need separating before any of them can be recycled.",
                 steps = listOf(
                     "Pull apart the cup, straw and sealing film.",
                     "Rinse the cup.",
                     "Sort each piece separately into the bin it belongs in.",
                 ),
-                note = "Multi-material item -- must be separated before recycling.",
+                note = "Multi-material item—must be separated before recycling.",
             ),
             item(
                 "bubble_wrap", "Bubble wrap", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
@@ -277,7 +371,7 @@ class RoomTrashpediaRepository(
             item(
                 "cling_wrap", "Cling wrap", WasteCategory.PLASTIC, Recyclability.NOT_RECYCLABLE,
                 description = "A thin, clingy plastic film used to cover food.",
-                steps = listOf("Not accepted by standard recycling programs -- put it in general waste."),
+                steps = listOf("Not accepted by standard recycling programs—put it in general waste."),
             ),
             item(
                 "mouthwash_bottle", "Mouthwash bottle", WasteCategory.PLASTIC, Recyclability.CONDITIONAL,
@@ -292,28 +386,41 @@ class RoomTrashpediaRepository(
             // -- METAL --------------------------------------------------------
             item(
                 "aluminium_can", "Aluminium can", WasteCategory.METAL, Recyclability.RECYCLABLE,
-                description = "Drink and food cans made of aluminium -- one of the most reliably recycled " +
+                description = "Drink and food cans made of aluminium—one of the most reliably recycled " +
                     "materials there is.",
                 steps = listOf(
                     "Empty the can and rinse it out.",
                     "Let it dry, then crush or flatten it to save space.",
                     "Place it in the metal recycling bin.",
                 ),
+                stepActions = listOf(StepAction.RINSE, StepAction.FLATTEN, StepAction.RECYCLING_BIN),
+                parts = listOf(
+                    ItemPart("Can", "Aluminium", destination = PartDestination.METAL_BIN),
+                ),
+                note = "Aluminium or steel? A magnet sticks to a steel can but not to an " +
+                    "aluminium one. Both go in the metal bin.",
                 impactFact = "Around three-quarters of all the aluminium ever made into cans is reportedly " +
                     "still in circulation today, because the metal can be melted down and reused indefinitely " +
                     "without losing quality.",
-                reductionTip = "Shopping from a list helps avoid impulse buys that add extra cans -- and extra " +
-                    "packaging -- you hadn't planned for.",
+                reductionTip = "Shopping from a list helps avoid impulse buys that add extra cans—and extra " +
+                    "packaging—you hadn't planned for.",
                 modelLabel = "aluminum_can",
             ),
             item(
                 "tin_can", "Tin can", WasteCategory.METAL, Recyclability.RECYCLABLE,
-                description = "Steel-based food cans -- soup, condensed milk and similar tinned goods -- which " +
+                description = "Steel-based food cans—soup, condensed milk and similar tinned goods—which " +
                     "hold up well and recycle just as well.",
                 steps = listOf(
                     "Empty and rinse the can.",
-                    "Separate any plastic lid or sleeve from the metal body.",
-                    "Put the lid back on loosely and place it in the metal recycling bin.",
+                    "Peel off the paper label. A clean one can go in the paper bin.",
+                    "Put the can in the metal recycling bin with the lid tucked inside, so its " +
+                        "edge can't cut anyone.",
+                ),
+                stepActions = listOf(StepAction.RINSE, StepAction.PEEL, StepAction.RECYCLING_BIN),
+                parts = listOf(
+                    ItemPart("Lid", "Tin-coated steel", destination = PartDestination.METAL_BIN),
+                    ItemPart("Can", "Tin-coated steel", destination = PartDestination.METAL_BIN),
+                    ItemPart("Label", "Paper", destination = PartDestination.PAPER_BIN),
                 ),
                 impactFact = "Tin and steel packaging can reportedly be recycled over and over without losing " +
                     "quality, while an unrecycled can takes around 50 years to break down on its own.",
@@ -349,22 +456,34 @@ class RoomTrashpediaRepository(
                     "Test with a magnet: magnetic staples can go to a metal recycling point.",
                     "Bin plastic-coated staples as general waste.",
                 ),
-                note = "Sharp -- handle and store carefully.",
+                note = "Sharp—handle and store carefully.",
             ),
 
             // -- GLASS --------------------------------------------------------
             item(
-                "glass_container", "Glass container", WasteCategory.GLASS, Recyclability.RECYCLABLE,
-                description = "Glass jars and bottles used for condiments, drinks, pickles and similar -- " +
-                    "durable, reusable, and still a long-lived waste item once it's actually discarded.",
+                // Was "glass_container" / "Glass container" until 2026-10: the
+                // model label is glass_bottle and the detector is trained on
+                // bottles, so the entry it opens is named for a bottle.
+                "glass_bottle", "Glass bottle", WasteCategory.GLASS, Recyclability.RECYCLABLE,
+                description = "Glass bottles for drinks, sauces and condiments—durable, reusable, and still a " +
+                    "long-lived waste item once it's actually discarded.",
                 steps = listOf(
+                    "Take off the cap. A metal cap goes in the metal bin, a plastic one in the " +
+                        "plastic bin.",
                     "Remove the label if it comes off easily.",
-                    "Rinse and dry the container.",
+                    "Rinse and dry the bottle.",
                     "Place it in the glass recycling bin.",
+                ),
+                stepActions = listOf(StepAction.SEPARATE, StepAction.PEEL, StepAction.RINSE, StepAction.RECYCLING_BIN),
+                parts = listOf(
+                    ItemPart("Metal cap", "Metal", destination = PartDestination.METAL_BIN),
+                    ItemPart("Plastic cap", "Plastic", destination = PartDestination.PLASTIC_BIN),
+                    ItemPart("Bottle", "Glass", destination = PartDestination.GLASS_BIN),
+                    ItemPart("Label", "Plastic film or paper", destination = PartDestination.GENERAL_WASTE),
                 ),
                 impactFact = "A glass bottle can take up to a million years to break down in the environment, " +
                     "and even longer once it's buried in a landfill.",
-                reductionTip = "Looking for refill options, or reusing the jar itself for storage, keeps it " +
+                reductionTip = "Looking for refill options, or reusing the bottle itself for storage, keeps it " +
                     "out of the bin for a while longer.",
                 modelLabel = "glass_bottle",
             ),
@@ -375,18 +494,26 @@ class RoomTrashpediaRepository(
                     "Collect the pieces in a clear container.",
                     "Label it \"broken glass\" and put it out with recycling so handlers know to take care.",
                 ),
-                note = "Sharp shards can injure waste collectors -- never put loose in a regular bin.",
+                note = "Sharp shards can injure waste collectors—never put loose in a regular bin.",
             ),
 
             // -- E_WASTE --------------------------------------------------------
             item(
                 "dry_cell_battery", "Dry cell battery", WasteCategory.E_WASTE, Recyclability.RECYCLABLE,
-                description = "Standard single-use household batteries -- AA, AAA and similar -- that power " +
+                description = "Standard single-use household batteries—AA, AAA and similar—that power " +
                     "most small electronics.",
                 steps = listOf(
                     "Tape the terminals, or collect several batteries together in a small box so they can't " +
                         "short against each other.",
                     "Drop them at a battery or e-waste collection point rather than a household bin.",
+                ),
+                stepActions = listOf(StepAction.TAPE, StepAction.DROP_OFF),
+                parts = listOf(
+                    ItemPart(
+                        name = "Battery",
+                        material = "Zinc, carbon and manganese dioxide",
+                        destination = PartDestination.DROP_OFF,
+                    ),
                 ),
                 impactFact = "A battery's casing can take over a century to break down, and the heavy metals " +
                     "inside can leach into groundwater and soil if it ends up in ordinary landfill.",
@@ -416,7 +543,7 @@ class RoomTrashpediaRepository(
                 "old_car_battery", "Old car battery", WasteCategory.E_WASTE, Recyclability.RECYCLABLE,
                 description = "A lead-acid vehicle battery, heavy and hazardous if handled carelessly.",
                 steps = listOf("Take it to a certified e-waste/battery drop-off point rather than household trash."),
-                note = "Contains lead and sulfuric acid -- hazardous, needs certified handling.",
+                note = "Contains lead and sulfuric acid—hazardous, needs certified handling.",
             ),
             item(
                 "printer_ink_cartridge", "Printer ink cartridge", WasteCategory.E_WASTE, Recyclability.CONDITIONAL,
@@ -446,6 +573,8 @@ class RoomTrashpediaRepository(
             reductionTip: String? = null,
             note: String? = null,
             modelLabel: String? = null,
+            parts: List<ItemPart> = emptyList(),
+            stepActions: List<StepAction> = emptyList(),
         ) = TrashpediaItemEntity(
             id = id,
             name = name,
@@ -457,7 +586,30 @@ class RoomTrashpediaRepository(
             reductionTip = reductionTip,
             note = note,
             modelLabel = modelLabel,
+            parts = parts.takeIf { it.isNotEmpty() }?.let(::encodeParts),
+            stepActions = stepActions.takeIf { it.isNotEmpty() }?.joinToString(",") { it.name },
         )
+
+        /** `name|material|resinCode|DESTINATION` per part, one per line; see [TrashpediaItemEntity.parts]. */
+        internal fun encodeParts(parts: List<ItemPart>): String = parts.joinToString("\n") { part ->
+            listOf(part.name, part.material, part.resinCode?.toString().orEmpty(), part.destination.name)
+                .joinToString(PART_FIELD_SEPARATOR)
+        }
+
+        internal fun decodeParts(encoded: String?): List<ItemPart> =
+            encoded?.split("\n")?.filter { it.isNotBlank() }?.mapNotNull { line ->
+                val fields = line.split(PART_FIELD_SEPARATOR)
+                if (fields.size != 4) return@mapNotNull null
+                val destination = PartDestination.entries.firstOrNull { it.name == fields[3] } ?: return@mapNotNull null
+                runCatching {
+                    ItemPart(fields[0], fields[1], fields[2].toIntOrNull(), destination)
+                }.getOrNull()
+            }.orEmpty()
+
+        internal fun decodeStepActions(encoded: String?): List<StepAction> =
+            encoded?.split(",")?.mapNotNull { name -> StepAction.entries.firstOrNull { it.name == name } }.orEmpty()
+
+        internal const val PART_FIELD_SEPARATOR = "|"
     }
 }
 
@@ -472,4 +624,6 @@ private fun TrashpediaItemEntity.toModel(): TrashpediaItem = TrashpediaItem(
     reductionTip = reductionTip,
     note = note,
     modelLabel = modelLabel,
+    parts = RoomTrashpediaRepository.decodeParts(parts),
+    stepActions = RoomTrashpediaRepository.decodeStepActions(stepActions),
 )

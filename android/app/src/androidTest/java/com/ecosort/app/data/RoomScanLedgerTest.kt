@@ -96,12 +96,12 @@ class RoomScanLedgerTest {
         val rowId = ledger.recordScanTransaction(scan("plastic_bottle", capturedAt))
 
         assertTrue(rowId > 0)
-        val saved = database.scanRecordDao().observeAll().first().single()
+        val saved = database.scanRecordDao().observeAll(UID).first().single()
         assertEquals("plastic_bottle", saved.label)
         // The sync engine's whole outbound queue is "rows with this flag clear".
         assertFalse(saved.isSynced)
 
-        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        val day = database.dailyStatsDao().getByDate(UID, "2026-03-10")!!
         assertEquals(1, day.plasticCount)
         assertEquals(1, day.totalScans)
 
@@ -120,7 +120,7 @@ class RoomScanLedgerTest {
         ledger.recordScanTransaction(scan("plastic_bottle", at(10, hour = 12)))
         ledger.recordScanTransaction(scan("aluminum_can", at(10, hour = 18)))
 
-        val days = database.dailyStatsDao().getRange("2026-01-01", "2026-12-31")
+        val days = database.dailyStatsDao().getRange(UID, "2026-01-01", "2026-12-31")
 
         assertEquals(1, days.size)
         val day = days.single()
@@ -149,8 +149,8 @@ class RoomScanLedgerTest {
         }
 
         assertNotNull(failure)
-        assertEquals(emptyList<String>(), database.scanRecordDao().observeAll().first().map { it.label })
-        assertNull(database.dailyStatsDao().getByDate("2026-03-10"))
+        assertEquals(emptyList<String>(), database.scanRecordDao().observeAll(UID).first().map { it.label })
+        assertNull(database.dailyStatsDao().getByDate(UID, "2026-03-10"))
         assertNull(database.userStateDao().getUserState(UID))
     }
 
@@ -167,7 +167,7 @@ class RoomScanLedgerTest {
         ledger.recordScanTransaction(scan("glass_bottle", at(10, hour = 23, minute = 59)))
         ledger.recordScanTransaction(scan("glass_bottle", at(11, hour = 0, minute = 10)))
 
-        val days = database.dailyStatsDao().getRange("2026-01-01", "2026-12-31")
+        val days = database.dailyStatsDao().getRange(UID, "2026-01-01", "2026-12-31")
         assertEquals(listOf("2026-03-10", "2026-03-11"), days.map { it.date })
         assertEquals(listOf(1, 1), days.map { it.totalScans })
 
@@ -220,7 +220,7 @@ class RoomScanLedgerTest {
     fun recordScanTransaction_awardsTheBonusForACorrectAnswer() = runTest {
         ledger.recordScanTransaction(scan("plastic_bottle", at(10), correctness = true))
 
-        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        val day = database.dailyStatsDao().getByDate(UID, "2026-03-10")!!
         assertEquals(1, day.correctCount)
         assertEquals(0, day.incorrectCount)
         assertEquals(
@@ -233,7 +233,7 @@ class RoomScanLedgerTest {
     fun recordScanTransaction_countsAnIncorrectAnswerWithoutTheBonus() = runTest {
         ledger.recordScanTransaction(scan("plastic_bottle", at(10), correctness = false))
 
-        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        val day = database.dailyStatsDao().getByDate(UID, "2026-03-10")!!
         assertEquals(0, day.correctCount)
         assertEquals(1, day.incorrectCount)
         assertEquals(1, day.totalScans)
@@ -245,7 +245,7 @@ class RoomScanLedgerTest {
     fun recordScanTransaction_leavesTheQuizCountersAloneForQuickMode() = runTest {
         ledger.recordScanTransaction(scan("plastic_bottle", at(10)))
 
-        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        val day = database.dailyStatsDao().getByDate(UID, "2026-03-10")!!
         assertEquals(0, day.correctCount)
         assertEquals(0, day.incorrectCount)
         assertEquals(1, day.totalScans)
@@ -265,7 +265,7 @@ class RoomScanLedgerTest {
             scan("glass_bottle", at(10, hour = 13), correctness = true, mode = ScanMode.LEARN)
         )
 
-        val rows = database.scanRecordDao().observeAll().first().associateBy { it.label }
+        val rows = database.scanRecordDao().observeAll(UID).first().associateBy { it.label }
         assertEquals("QUICK", rows.getValue("plastic_bottle").mode)
         assertEquals("LEARN", rows.getValue("glass_bottle").mode)
     }
@@ -286,8 +286,8 @@ class RoomScanLedgerTest {
             scan("aluminum_can", at(10, hour = 14), correctness = false, mode = ScanMode.LEARN)
         )
 
-        val rows = database.scanRecordDao().observeAll().first()
-        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        val rows = database.scanRecordDao().observeAll(UID).first()
+        val day = database.dailyStatsDao().getByDate(UID, "2026-03-10")!!
         assertEquals(rows.size, day.totalScans)
         assertEquals(rows.count { it.correctness == true }, day.correctCount)
         assertEquals(rows.count { it.correctness == false }, day.incorrectCount)
@@ -306,7 +306,7 @@ class RoomScanLedgerTest {
         ledger.recordScanTransaction(scan("aluminum_can", at(10)))
         ledger.recordScanTransaction(scan("cardboard_box", at(10)))
 
-        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        val day = database.dailyStatsDao().getByDate(UID, "2026-03-10")!!
         assertEquals(1, day.metalCount)
         assertEquals(1, day.paperCount)
         assertEquals(2, day.totalScans)
@@ -316,7 +316,7 @@ class RoomScanLedgerTest {
     fun recordScanTransaction_countsAnUnrecognisedLabelAsAScanWithoutABucket() = runTest {
         ledger.recordScanTransaction(scan("something_new", at(10)))
 
-        val day = database.dailyStatsDao().getByDate("2026-03-10")!!
+        val day = database.dailyStatsDao().getByDate(UID, "2026-03-10")!!
         assertEquals(1, day.totalScans)
         assertEquals(0, day.plasticCount + day.paperCount + day.metalCount + day.glassCount + day.eWasteCount)
 
@@ -325,10 +325,10 @@ class RoomScanLedgerTest {
         assertEquals(0.0, profile.totalCo2Saved, TOLERANCE)
     }
 
-    // --- whose profile it lands in --------------------------------------------
+    // --- whose rows they are --------------------------------------------------
 
     @Test
-    fun recordScanTransaction_attributesTheProfileToWhoeverIsSignedIn() = runTest {
+    fun recordScanTransaction_filesAllThreeTablesUnderWhoeverIsSignedIn() = runTest {
         ledger.recordScanTransaction(scan("plastic_bottle", at(10)))
 
         identity.identity = UserIdentity.Guest(GUEST_ID)
@@ -341,9 +341,14 @@ class RoomScanLedgerTest {
         assertEquals(UserState.XP_PER_SCAN, database.userStateDao().getUserState(UID)!!.accumulatedXp)
         assertEquals(UserState.XP_PER_SCAN, database.userStateDao().getUserState(GUEST_ID)!!.accumulatedXp)
 
-        // Both scans are in the same day's counters, which are device-wide rather
-        // than per-account: the day row is about what was sorted, not by whom.
-        assertEquals(2, database.dailyStatsDao().getByDate("2026-03-10")!!.totalScans)
+        // The day and the History follow the profile. They were device-wide
+        // before schema v10, which is how a signed-out phone came to show a
+        // zeroed level over the previous account's scans.
+        assertEquals(1, database.dailyStatsDao().getByDate(UID, "2026-03-10")!!.plasticCount)
+        assertEquals(1, database.dailyStatsDao().getByDate(UID, "2026-03-10")!!.totalScans)
+        assertEquals(1, database.dailyStatsDao().getByDate(GUEST_ID, "2026-03-10")!!.glassCount)
+        assertEquals(listOf("plastic_bottle"), database.scanRecordDao().observeAll(UID).first().map { it.label })
+        assertEquals(listOf("glass_bottle"), database.scanRecordDao().observeAll(GUEST_ID).first().map { it.label })
     }
 
     /** The ledger resolves the identity before the transaction, not inside it. */
@@ -359,6 +364,7 @@ class RoomScanLedgerTest {
     private class FailingDailyStatsDao(delegate: DailyStatsDao) : DailyStatsDao by delegate {
 
         override suspend fun incrementFor(
+            userId: String,
             date: String,
             plasticDelta: Int,
             paperDelta: Int,

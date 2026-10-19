@@ -6,7 +6,8 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Read/write access to the per-day aggregates.
+ * Read/write access to the per-day aggregates, one user's at a time: like
+ * [ScanRecordDao], every query names the owner whose days it means.
  *
  * Two write shapes on purpose:
  *
@@ -30,8 +31,9 @@ interface DailyStatsDao {
     suspend fun upsertAll(stats: List<DailyStatsEntity>)
 
     /**
-     * Adds the given deltas to one day in a single statement. Every delta may be
-     * `0`, which is how a scan that only touches one material bucket is expressed.
+     * Adds the given deltas to one of [userId]'s days in a single statement.
+     * Every delta may be `0`, which is how a scan that only touches one
+     * material bucket is expressed.
      *
      * @return rows updated; `0` means the day has no row yet.
      */
@@ -46,10 +48,11 @@ interface DailyStatsDao {
             total_scans = total_scans + :totalDelta,
             correct_count = correct_count + :correctDelta,
             incorrect_count = incorrect_count + :incorrectDelta
-        WHERE date = :date
+        WHERE user_id = :userId AND date = :date
         """
     )
     suspend fun incrementFor(
+        userId: String,
         date: String,
         plasticDelta: Int,
         paperDelta: Int,
@@ -62,20 +65,34 @@ interface DailyStatsDao {
     ): Int
 
     /** One day, or `null` while it has no row; emits again whenever the day changes. */
-    @Query("SELECT * FROM daily_stats WHERE date = :date")
-    fun observeByDate(date: String): Flow<DailyStatsEntity?>
+    @Query("SELECT * FROM daily_stats WHERE user_id = :userId AND date = :date")
+    fun observeByDate(userId: String, date: String): Flow<DailyStatsEntity?>
 
-    @Query("SELECT * FROM daily_stats WHERE date = :date")
-    suspend fun getByDate(date: String): DailyStatsEntity?
+    @Query("SELECT * FROM daily_stats WHERE user_id = :userId AND date = :date")
+    suspend fun getByDate(userId: String, date: String): DailyStatsEntity?
 
     /** Inclusive on both ends, oldest day first -- the order a chart wants. */
-    @Query("SELECT * FROM daily_stats WHERE date BETWEEN :startDate AND :endDate ORDER BY date ASC")
-    fun observeRange(startDate: String, endDate: String): Flow<List<DailyStatsEntity>>
+    @Query(
+        """
+        SELECT * FROM daily_stats
+        WHERE user_id = :userId AND date BETWEEN :startDate AND :endDate ORDER BY date ASC
+        """
+    )
+    fun observeRange(userId: String, startDate: String, endDate: String): Flow<List<DailyStatsEntity>>
 
     /** One-shot read of the same range, for callers already off the main thread. */
-    @Query("SELECT * FROM daily_stats WHERE date BETWEEN :startDate AND :endDate ORDER BY date ASC")
-    suspend fun getRange(startDate: String, endDate: String): List<DailyStatsEntity>
+    @Query(
+        """
+        SELECT * FROM daily_stats
+        WHERE user_id = :userId AND date BETWEEN :startDate AND :endDate ORDER BY date ASC
+        """
+    )
+    suspend fun getRange(userId: String, startDate: String, endDate: String): List<DailyStatsEntity>
 
-    @Query("DELETE FROM daily_stats")
-    suspend fun deleteAll()
+    /** Every day [userId] has a row for, oldest first. */
+    @Query("SELECT * FROM daily_stats WHERE user_id = :userId ORDER BY date ASC")
+    suspend fun getAll(userId: String): List<DailyStatsEntity>
+
+    @Query("DELETE FROM daily_stats WHERE user_id = :userId")
+    suspend fun deleteAll(userId: String)
 }

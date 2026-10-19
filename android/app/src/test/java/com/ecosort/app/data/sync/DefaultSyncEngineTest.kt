@@ -1,5 +1,6 @@
 package com.ecosort.app.data.sync
 
+import com.ecosort.app.data.LocalDataOwnership
 import com.ecosort.app.data.local.FakeDailyStatsDao
 import com.ecosort.app.data.local.FakeScanRecordDao
 import com.ecosort.app.data.local.FakeUserStateDao
@@ -59,6 +60,65 @@ class DefaultSyncEngineTest {
         assertEquals(1, device.unsyncedCount())
     }
 
+    // --- whose rows go where --------------------------------------------------
+
+    /**
+     * The bug this ownership exists to prevent: scans the first account never
+     * got to upload used to go up under whoever signed in next, and its days
+     * were merged into the second account's cloud copy.
+     */
+    @Test
+    fun `another account signing in uploads none of the first account's rows`() = runTest {
+        device.recordScan("plastic_bottle", MARCH_9_NOON)
+        device.recordScan("glass_bottle", MARCH_10_NOON)
+        device.signOut()
+        device.signIn(OTHER_UID)
+
+        val outcome = device.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(0, outcome.uploadedScans)
+        assertEquals(0, outcome.uploadedDays)
+        assertTrue(cloud.uploads.isEmpty())
+        assertNull(device.profile())
+        assertNull(device.day("2026-03-10"))
+    }
+
+    @Test
+    fun `rows left unsynced at sign-out go up when their own account returns`() = runTest {
+        val first = device.recordScan("plastic_bottle", MARCH_9_NOON)
+        val second = device.recordScan("glass_bottle", MARCH_10_NOON)
+        device.signOut()
+        device.signIn(OTHER_UID)
+        device.engine.synchronize()
+        device.signOut()
+        device.signIn(UID)
+
+        val outcome = device.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(2, outcome.uploadedScans)
+        assertEquals(listOf(UID), cloud.uploadedAs)
+        assertEquals(setOf(first, second), cloud.uploadedScanIds)
+        assertEquals(2 * UserState.XP_PER_SCAN, device.profile()!!.accumulatedXp)
+    }
+
+    /** A guest has no cloud path, so signing in is the first time these can go up. */
+    @Test
+    fun `what a guest scanned is uploaded under the account that signs in`() = runTest {
+        device.signOut()
+        val rowId = device.recordScan("plastic_bottle", MARCH_10_NOON)
+        device.engine.synchronize()
+        device.signIn(UID)
+
+        val outcome = device.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(1, outcome.uploadedScans)
+        assertEquals(listOf(UID), cloud.uploadedAs)
+        assertEquals(setOf(rowId), cloud.uploadedScanIds)
+        assertEquals(1, cloud.remoteDailyStats["2026-03-10"]!!.totalScans)
+        assertEquals(UserState.XP_PER_SCAN, cloud.remoteUserState!!.accumulatedXp)
+        assertEquals(UID, cloud.remoteUserState!!.userId)
+    }
+
     // --- upstream -------------------------------------------------------------
 
     @Test
@@ -70,7 +130,7 @@ class DefaultSyncEngineTest {
         assertEquals(1, outcome.uploadedScans)
         assertEquals(1, outcome.uploadedDays)
         assertFalse(outcome.profileRestored)
-        assertEquals(setOf(rowId), cloud.remoteScans.keys)
+        assertEquals(setOf(rowId), cloud.uploadedScanIds)
         assertEquals(0, device.unsyncedCount())
         assertEquals(listOf(listOf(rowId)), device.scanRecordDao.markedSynced)
     }
@@ -99,7 +159,7 @@ class DefaultSyncEngineTest {
         assertEquals(listOf(oldest, middle), cloud.uploads.single().scans.map(ScanRecord::id))
         // The newest stays in the backlog for the next run rather than being
         // dropped, which is what an offline-first app owes a user who keeps scanning.
-        assertEquals(listOf(newest), device.scanRecordDao.getUnsyncedRecords(10).map { it.id })
+        assertEquals(listOf(newest), device.scanRecordDao.getUnsyncedRecords(UID, 10).map { it.id })
     }
 
     @Test
@@ -131,7 +191,7 @@ class DefaultSyncEngineTest {
     fun `a day the cloud never saw is pushed even with nothing pending`() = runTest {
         device.seedProfile(UserState(userId = UID, accumulatedXp = 100, lastActiveTimestamp = 1_000))
         cloud.remoteUserState = device.profile()
-        device.dailyStatsDao.upsert(DailyStats(date = "2026-02-20", totalScans = 7).toEntity())
+        device.dailyStatsDao.upsert(DailyStats(date = "2026-02-20", totalScans = 7).toEntity(UID))
 
         val outcome = device.engine.synchronize() as SyncOutcome.Succeeded
 
@@ -143,7 +203,7 @@ class DefaultSyncEngineTest {
     fun `a day older than the recovery window is left alone`() = runTest {
         device.seedProfile(UserState(userId = UID, accumulatedXp = 100, lastActiveTimestamp = 1_000))
         cloud.remoteUserState = device.profile()
-        device.dailyStatsDao.upsert(DailyStats(date = "2026-01-01", totalScans = 3).toEntity())
+        device.dailyStatsDao.upsert(DailyStats(date = "2026-01-01", totalScans = 3).toEntity(UID))
 
         device.engine.synchronize()
 
@@ -253,7 +313,7 @@ class DefaultSyncEngineTest {
     @Test
     fun `a day both devices worked on keeps the larger of every counter`() = runTest {
         device.dailyStatsDao.upsert(
-            DailyStats(date = "2026-03-09", plasticCount = 4, totalScans = 4, correctCount = 3).toEntity()
+            DailyStats(date = "2026-03-09", plasticCount = 4, totalScans = 4, correctCount = 3).toEntity(UID)
         )
         cloud.remoteDailyStats["2026-03-09"] =
             DailyStats(date = "2026-03-09", paperCount = 5, totalScans = 5, incorrectCount = 2)
@@ -270,7 +330,7 @@ class DefaultSyncEngineTest {
 
     @Test
     fun `a merged day goes back up so the cloud converges`() = runTest {
-        device.dailyStatsDao.upsert(DailyStats(date = "2026-03-09", plasticCount = 4).toEntity())
+        device.dailyStatsDao.upsert(DailyStats(date = "2026-03-09", plasticCount = 4).toEntity(UID))
         cloud.remoteDailyStats["2026-03-09"] = DailyStats(date = "2026-03-09", paperCount = 5)
 
         device.engine.synchronize()
@@ -308,6 +368,158 @@ class DefaultSyncEngineTest {
         assertEquals(1, phone.day("2026-03-10")!!.totalScans)
         assertEquals(1, phone.day("2026-03-10")!!.metalCount)
         assertEquals(1, phone.day("2026-03-10")!!.glassCount)
+    }
+
+    // --- the first sync on an install ------------------------------------------
+
+    /**
+     * What a reinstall looked like before this: the totals came back and the
+     * list they describe did not, so History showed two items under a total of
+     * a hundred.
+     */
+    @Test
+    fun `a fresh install gets its scan history back along with the totals`() = runTest {
+        val old = Device(cloud, zone, clock)
+        old.recordScan("plastic_bottle", MARCH_8_NOON)
+        old.recordScan("glass_bottle", MARCH_9_NOON, correctness = true)
+        old.engine.synchronize()
+        val fresh = Device(cloud, zone, clock, restored = false)
+
+        val outcome = fresh.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(2, outcome.restoredScans)
+        assertEquals(listOf("glass_bottle", "plastic_bottle"), fresh.history())
+        assertEquals(true, fresh.scanRecordDao.getAll(UID).first().correctness)
+        // The scans were counted when they were made. Restoring them moves no
+        // number: the profile and the days are exactly the cloud's.
+        assertEquals(old.profile(), fresh.profile())
+        assertEquals(old.day("2026-03-09"), fresh.day("2026-03-09"))
+        // And they are already in the cloud, so nothing goes back up.
+        assertEquals(0, fresh.unsyncedCount())
+        assertEquals(1, cloud.uploads.size)
+    }
+
+    /**
+     * Both installs call their first scan row 1. Keyed by that id, the new
+     * install's upload replaced the old install's document; keyed by the scan
+     * itself, the cloud keeps both.
+     */
+    @Test
+    fun `scans made before the first sync are kept, uploaded, and overwrite nothing`() = runTest {
+        val old = Device(cloud, zone, clock)
+        val oldRow = old.recordScan("plastic_bottle", MARCH_8_NOON)
+        old.engine.synchronize()
+        val fresh = Device(cloud, zone, clock, restored = false)
+        val freshRow = fresh.recordScan("aluminum_can", MARCH_10_NOON)
+
+        fresh.engine.synchronize()
+        fresh.engine.synchronize()
+
+        assertEquals(oldRow, freshRow)
+        assertEquals(listOf("aluminum_can", "plastic_bottle"), fresh.history())
+        assertEquals(setOf("aluminum_can", "plastic_bottle"), cloud.remoteScans.values.map { it.label }.toSet())
+    }
+
+    /** An install that already has the scan -- it uploaded it -- gets no second copy. */
+    @Test
+    fun `a scan the device already has is not restored again`() = runTest {
+        val old = Device(cloud, zone, clock)
+        old.recordScan("plastic_bottle", MARCH_8_NOON)
+        old.engine.synchronize()
+        val phone = Device(cloud, zone, clock, restored = false)
+        phone.recordScan("plastic_bottle", MARCH_8_NOON)
+
+        val outcome = phone.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(0, outcome.restoredScans)
+        assertEquals(listOf("plastic_bottle"), phone.history())
+    }
+
+    /** The old row-id scheme and the key scheme can both hold a document for one scan. */
+    @Test
+    fun `two cloud documents for the same scan restore as one row`() = runTest {
+        val scan = ScanRecord(
+            id = 42,
+            label = "glass_bottle",
+            confidence = 0.8f,
+            capturedAt = MARCH_9_NOON,
+            modelVersion = "test",
+        )
+        cloud.remoteScans["42"] = scan
+        cloud.remoteScans[scan.syncKey] = scan
+        val fresh = Device(cloud, zone, clock, restored = false)
+
+        val outcome = fresh.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(1, outcome.restoredScans)
+        assertEquals(listOf("glass_bottle"), fresh.history())
+    }
+
+    @Test
+    fun `the first sync recovers days older than the thirty-day window`() = runTest {
+        cloud.remoteDailyStats["2026-01-01"] = DailyStats(date = "2026-01-01", totalScans = 99)
+        val fresh = Device(cloud, zone, clock, restored = false)
+
+        fresh.engine.synchronize()
+
+        assertEquals(99, fresh.day("2026-01-01")!!.totalScans)
+    }
+
+    /** A few hundred reads is fine once and wasteful on every scan. */
+    @Test
+    fun `the restore happens once, and later runs go back to the window`() = runTest {
+        val fresh = Device(cloud, zone, clock, restored = false)
+
+        repeat(3) { fresh.engine.synchronize() }
+
+        assertEquals(1, cloud.scanFetches)
+        assertEquals(
+            listOf("0000-01-01" to "2026-03-10", "2026-02-09" to "2026-03-10", "2026-02-09" to "2026-03-10"),
+            cloud.requestedWindows,
+        )
+    }
+
+    @Test
+    fun `a restore that fails is tried again on the next run`() = runTest {
+        val old = Device(cloud, zone, clock)
+        old.recordScan("plastic_bottle", MARCH_8_NOON)
+        old.engine.synchronize()
+        val fresh = Device(cloud, zone, clock, restored = false)
+        cloud.fetchScansError = SyncApiException("unavailable", retryable = true)
+
+        val failed = fresh.engine.synchronize() as SyncOutcome.Failed
+
+        assertTrue(failed.retryable)
+        assertTrue(fresh.history().isEmpty())
+
+        cloud.fetchScansError = null
+        val outcome = fresh.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(1, outcome.restoredScans)
+        assertEquals(listOf("plastic_bottle"), fresh.history())
+    }
+
+    @Test
+    fun `a long history is restored newest first and stops at the limit`() = runTest {
+        val extra = 5
+        repeat(SyncEngine.RESTORE_SCAN_LIMIT + extra) { index ->
+            val scan = ScanRecord(
+                label = "scan_$index",
+                confidence = 0.9f,
+                capturedAt = MARCH_8_NOON.plusSeconds(index.toLong()),
+                modelVersion = "test",
+            )
+            cloud.remoteScans[scan.syncKey] = scan
+        }
+        val fresh = Device(cloud, zone, clock, restored = false)
+
+        val outcome = fresh.engine.synchronize() as SyncOutcome.Succeeded
+
+        assertEquals(SyncEngine.RESTORE_SCAN_LIMIT, outcome.restoredScans)
+        val restored = fresh.history()
+        assertEquals("scan_${SyncEngine.RESTORE_SCAN_LIMIT + extra - 1}", restored.first())
+        // The five oldest are the ones left in the cloud.
+        assertEquals("scan_$extra", restored.last())
     }
 
     // --- failure classification -----------------------------------------------
@@ -368,13 +580,28 @@ class DefaultSyncEngineTest {
         cloud: SyncApi,
         private val zone: ZoneId,
         clock: Clock,
-        private val userId: String = UID,
+        userId: String = UID,
+        /**
+         * Whether this install has already had its first sync. True for most
+         * tests, which are about the steady state; a restore is its own section.
+         */
+        restored: Boolean = true,
     ) {
 
         val scanRecordDao = FakeScanRecordDao()
         val dailyStatsDao = FakeDailyStatsDao()
         val userStateDao = FakeUserStateDao()
-        private val identity = FakeUserIdentityProvider.signedIn(userId)
+        private val session = FakeUserIdentityProvider.signedIn(userId)
+
+        /** Wired as in production: nothing learns the identity except through this. */
+        private val identity = LocalDataOwnership(
+            delegate = session,
+            guestId = { FakeUserIdentityProvider.GUEST_ID },
+            scanRecordDao = scanRecordDao,
+            dailyStatsDao = dailyStatsDao,
+            userStateDao = userStateDao,
+            inTransaction = { block -> block() },
+        )
 
         val engine: SyncEngine = DefaultSyncEngine(
             identityProvider = identity,
@@ -382,23 +609,31 @@ class DefaultSyncEngineTest {
             scanRecordDao = scanRecordDao,
             dailyStatsDao = dailyStatsDao,
             userStateDao = userStateDao,
+            restoreLog = if (restored) FakeRestoreLog(UID, OTHER_UID) else FakeRestoreLog(),
             zone = zone,
             clock = clock,
         )
 
-        fun signOut() = identity.signOut()
+        fun signOut() = session.signOut()
+
+        fun signIn(uid: String) = session.signIn(uid)
+
+        /** Whoever the device belongs to right now; every helper below means their rows. */
+        private suspend fun ownerId(): String = identity.currentIdentity().id
 
         /**
          * Records a scan the way [com.ecosort.app.data.RoomScanLedger] does: the
-         * row lands unsynced, and the day and profile it belongs to are folded
-         * forward with the same domain rules. Seeding anything less would let the
-         * engine pass on rows production never produces.
+         * row lands unsynced under the current identity, and the day and profile
+         * it belongs to are folded forward with the same domain rules. Seeding
+         * anything less would let the engine pass on rows production never
+         * produces.
          */
         suspend fun recordScan(
             label: String,
             capturedAt: Instant,
             correctness: Boolean? = null,
         ): Long {
+            val ownerId = ownerId()
             val category = WasteCategory.fromLabel(label)
             val rowId = scanRecordDao.insert(
                 ScanRecordEntity(
@@ -407,14 +642,15 @@ class DefaultSyncEngineTest {
                     capturedAtEpochMs = capturedAt.toEpochMilli(),
                     modelVersion = "test",
                     correctness = correctness,
+                    userId = ownerId,
                 )
             )
             val date = DailyStats.dateKey(capturedAt, zone)
-            val day = (dailyStatsDao.getByDate(date)?.toModel() ?: DailyStats.empty(date))
+            val day = (dailyStatsDao.getByDate(ownerId, date)?.toModel() ?: DailyStats.empty(date))
                 .afterScan(category, correctness)
-            dailyStatsDao.upsert(day.toEntity())
+            dailyStatsDao.upsert(day.toEntity(ownerId))
 
-            val profile = (profile() ?: UserState.empty(userId))
+            val profile = (profile() ?: UserState.empty(ownerId))
                 .afterScan(category, correctness, capturedAt.toEpochMilli(), zone)
             userStateDao.upsert(profile.toEntity())
             return rowId
@@ -424,15 +660,19 @@ class DefaultSyncEngineTest {
             userStateDao.upsert(state.toEntity())
         }
 
-        suspend fun profile(): UserState? = userStateDao.getUserState(userId)?.toModel()
+        suspend fun profile(): UserState? = userStateDao.getUserState(ownerId())?.toModel()
 
-        suspend fun day(date: String): DailyStats? = dailyStatsDao.getByDate(date)?.toModel()
+        suspend fun day(date: String): DailyStats? = dailyStatsDao.getByDate(ownerId(), date)?.toModel()
 
-        suspend fun unsyncedCount(): Int = scanRecordDao.getUnsyncedRecords(Int.MAX_VALUE).size
+        suspend fun unsyncedCount(): Int = scanRecordDao.getUnsyncedRecords(ownerId(), Int.MAX_VALUE).size
+
+        /** The labels in the current user's History, newest first. */
+        suspend fun history(): List<String> = scanRecordDao.getAll(ownerId()).map { it.label }
     }
 
     private companion object {
         const val UID = "uid-1"
+        const val OTHER_UID = "uid-2"
 
         // 04:00Z is noon and 01:00Z is 9am in UTC+8, so none of these sit near a
         // day boundary by accident -- the boundary cases live in UserStateTest.

@@ -16,9 +16,9 @@ import androidx.core.content.edit
  *
  * The app has no sign-in gate and must not grow one for the sake of the sync
  * engine, so "who is this" always has an answer: the Firebase UID when there is
- * a session, and a UUID minted once per install otherwise. Both key the same
- * `user_state` row, which is why a guest can build a streak for a week, sign in,
- * and have the profile they earned still be the profile on screen.
+ * a session, and a UUID minted once per install otherwise. This class only
+ * reports which; moving a guest's rows to the account that signs in is
+ * [com.ecosort.app.data.LocalDataOwnership], which wraps it.
  */
 class FirebaseUserIdentityProvider(
     private val auth: FirebaseAuth,
@@ -34,20 +34,33 @@ class FirebaseUserIdentityProvider(
      * initial emission.
      */
     override fun observeIdentity(): Flow<UserIdentity> = callbackFlow {
-        val listener = FirebaseAuth.AuthStateListener { trySend(resolve()) }
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
+        val authListener = FirebaseAuth.AuthStateListener { trySend(resolve()) }
+        // Linking a guest session to a credential keeps its UID, so FirebaseAuth
+        // does not count it as an auth-state change. It does mint a new token,
+        // and that is the only signal that the session stopped being anonymous.
+        val tokenListener = object : FirebaseAuth.IdTokenListener {
+            override fun onIdTokenChanged(changed: FirebaseAuth) {
+                trySend(resolve())
+            }
+        }
+        auth.addAuthStateListener(authListener)
+        auth.addIdTokenListener(tokenListener)
+        awaitClose {
+            auth.removeAuthStateListener(authListener)
+            auth.removeIdTokenListener(tokenListener)
+        }
     }
 
     private fun resolve(): UserIdentity {
         // `auth.currentUser` throws IllegalStateException when FirebaseApp never
         // initialised -- a debug build without a valid google-services.json, say.
         // That is a reason not to sync, never a reason to refuse to save a scan.
-        val uid = runCatching { auth.currentUser?.uid }.getOrNull()
-        return if (uid.isNullOrBlank()) {
+        val user = runCatching { auth.currentUser }.getOrNull()
+        val uid = user?.uid
+        return if (user == null || uid.isNullOrBlank()) {
             UserIdentity.Guest(guestIds.guestId())
         } else {
-            UserIdentity.Firebase(uid)
+            UserIdentity.Firebase(uid, isAnonymous = user.isAnonymous)
         }
     }
 }

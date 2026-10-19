@@ -417,6 +417,49 @@ class UserStateTest {
         assertTrue(once.accumulatedXp >= local.accumulatedXp)
     }
 
+    // --- absorbing a guest ----------------------------------------------------
+
+    /** A guest's scans are nobody else's, so unlike a merge the totals add up. */
+    @Test
+    fun `absorbing a guest adds its xp and impact and recomputes the level`() {
+        val account = UserState(userId = USER, accumulatedXp = 900, totalCo2Saved = 2.0, totalWaterSaved = 30.0)
+        val guest = UserState(userId = "guest-1", accumulatedXp = 400, totalCo2Saved = 0.5, totalWaterSaved = 4.0)
+
+        val absorbed = account.absorbing(guest)
+
+        assertEquals(USER, absorbed.userId)
+        assertEquals(1_300, absorbed.accumulatedXp)
+        assertEquals(UserState.levelFor(1_300), absorbed.currentLevel)
+        assertEquals(2.5, absorbed.totalCo2Saved, TOLERANCE)
+        assertEquals(34.0, absorbed.totalWaterSaved, TOLERANCE)
+    }
+
+    @Test
+    fun `absorbing a guest keeps the run that was touched last`() {
+        val account = UserState(userId = USER, currentStreak = 12, longestStreak = 12, lastActiveTimestamp = 1_000)
+        val guest = UserState(userId = "guest-1", currentStreak = 2, longestStreak = 3, lastActiveTimestamp = 9_000)
+
+        val absorbed = account.absorbing(guest)
+
+        // The account's 12 days ended before the guest's run began: showing 12
+        // with the guest's timestamp would revive a streak that is over.
+        assertEquals(2, absorbed.currentStreak)
+        assertEquals(9_000, absorbed.lastActiveTimestamp)
+        assertEquals(12, absorbed.longestStreak)
+    }
+
+    @Test
+    fun `absorbing a guest that was used earlier leaves the account's run alone`() {
+        val account = UserState(userId = USER, currentStreak = 4, longestStreak = 4, lastActiveTimestamp = 9_000)
+        val guest = UserState(userId = "guest-1", currentStreak = 7, longestStreak = 7, lastActiveTimestamp = 1_000)
+
+        val absorbed = account.absorbing(guest)
+
+        assertEquals(4, absorbed.currentStreak)
+        assertEquals(9_000, absorbed.lastActiveTimestamp)
+        assertEquals(7, absorbed.longestStreak)
+    }
+
     private companion object {
         const val USER = "uid-1"
         const val TOLERANCE = 1e-9
