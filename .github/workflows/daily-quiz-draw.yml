@@ -13,9 +13,7 @@ name: Daily Quiz draw
 # in PowerShell -- then paste the result into the secret).
 
 on:
-  schedule:
-    # 00:05 UTC, just after the UTC day rolls over that dateKey is keyed to.
-    - cron: '5 0 * * *'
+  # Personal repository: run only when manually requested.
   workflow_dispatch: {}
 
 jobs:
